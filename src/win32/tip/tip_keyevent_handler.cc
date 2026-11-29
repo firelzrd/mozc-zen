@@ -72,6 +72,31 @@ using ::mozc::commands::SessionCommand;
 constexpr UINT kTouchKeyboardNextPage = 0xf003;
 constexpr UINT kTouchKeyboardPreviousPage = 0xf004;
 
+// Mozc Zen: a key that reaches us without a virtual key (0xFF), as some
+// remote desktop tools send Henkan and Muhenkan, gets the one its scan code
+// has in the keyboard layout, or the one of the Japanese keyboard.
+WPARAM WithVirtualKey(WPARAM wparam, LPARAM lparam) {
+  constexpr WPARAM kNoVirtualKey = 0xFF;
+  if (LOWORD(wparam) != kNoVirtualKey) {
+    return wparam;
+  }
+  const UINT scan_code = (lparam >> 16) & 0xFF;
+  const bool extended = (lparam >> 24) & 1;
+  const UINT vk = ::MapVirtualKeyW(extended ? (0xE000 | scan_code) : scan_code,
+                                   MAPVK_VSC_TO_VK_EX);
+  if (vk != 0 && vk != kNoVirtualKey) {
+    return vk;
+  }
+  switch (scan_code) {
+    case 0x79:
+      return VK_CONVERT;
+    case 0x7B:
+      return VK_NONCONVERT;
+    default:
+      return wparam;
+  }
+}
+
 // Unlike IMM32 Mozc which is marked as IME_PROP_ACCEPT_WIDE_VKEY,
 // TSF Mozc cannot always receive a VK_PACKET keyevent whose high word consists
 // of a Unicode character. To retrieve the underlaying Unicode character,
@@ -495,25 +520,29 @@ constexpr bool kKeyUp = false;
 HRESULT TipKeyeventHandler::OnTestKeyDown(TipTextService* text_service,
                                           ITfContext* context, WPARAM wparam,
                                           LPARAM lparam, BOOL* eaten) {
-  return OnTestKey(text_service, context, kKeyDown, wparam, lparam, eaten);
+  return OnTestKey(text_service, context, kKeyDown,
+                   WithVirtualKey(wparam, lparam), lparam, eaten);
 }
 
 HRESULT TipKeyeventHandler::OnTestKeyUp(TipTextService* text_service,
                                         ITfContext* context, WPARAM wparam,
                                         LPARAM lparam, BOOL* eaten) {
-  return OnTestKey(text_service, context, kKeyUp, wparam, lparam, eaten);
+  return OnTestKey(text_service, context, kKeyUp,
+                   WithVirtualKey(wparam, lparam), lparam, eaten);
 }
 
 HRESULT TipKeyeventHandler::OnKeyDown(TipTextService* text_service,
                                       ITfContext* context, WPARAM wparam,
                                       LPARAM lparam, BOOL* eaten) {
-  return OnKey(text_service, context, kKeyDown, wparam, lparam, eaten);
+  return OnKey(text_service, context, kKeyDown,
+               WithVirtualKey(wparam, lparam), lparam, eaten);
 }
 
 HRESULT TipKeyeventHandler::OnKeyUp(TipTextService* text_service,
                                     ITfContext* context, WPARAM wparam,
                                     LPARAM lparam, BOOL* eaten) {
-  return OnKey(text_service, context, kKeyUp, wparam, lparam, eaten);
+  return OnKey(text_service, context, kKeyUp,
+               WithVirtualKey(wparam, lparam), lparam, eaten);
 }
 
 }  // namespace tsf

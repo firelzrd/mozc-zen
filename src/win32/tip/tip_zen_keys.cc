@@ -376,7 +376,8 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
     if (zen.voice_enabled) PrepareVoice(text_service);
   }
   const HoldKeys::Key key = KeyOf(zen, wparam, lparam);
-  ZenLog("testkey vk=%u down=%d key=%d open=%d", static_cast<unsigned>(wparam),
+  ZenLog("testkey vk=%u lparam=%08lx down=%d key=%d open=%d",
+         static_cast<unsigned>(wparam), static_cast<unsigned long>(lparam),
          is_key_down, static_cast<int>(key), open);
   bool eat = false;
   switch (key) {
