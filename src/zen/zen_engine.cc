@@ -177,6 +177,10 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler() {
     g_user_dictionary->Reload();
     // zenz keeps the user's words (both belong to the modules).
     if (g_zenz) g_zenz->SetUserDictionary(g_user_dictionary);
+    // Background decodes need the worker, which starts with a callback: a
+    // frontend that is called back sets its own; clients of the server ask
+    // again instead (Output.refresh_after_ms).
+    if (g_zenz) g_zenz->SetUpdateCallback([] {});
   }
   auto engine = Engine::CreateEngine(std::move(modules.value()));
   DCHECK_OK(engine);

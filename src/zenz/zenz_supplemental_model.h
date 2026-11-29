@@ -138,6 +138,7 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   std::optional<prediction::Result> LiveConvert(
       const ConversionRequest& request,
       const prediction::Result& base) const override;
+  bool IsBackgroundBusy() const override;
 
  private:
   struct Async;

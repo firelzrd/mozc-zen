@@ -230,6 +230,11 @@ void ZenzSupplementalModel::SetUpdateCallback(std::function<void()> callback) {
   }
 }
 
+bool ZenzSupplementalModel::IsBackgroundBusy() const {
+  absl::MutexLock lock(async_->mutex);
+  return async_->running || async_->pending.has_value();
+}
+
 void ZenzSupplementalModel::WorkerLoop() {
   Async& a = *async_;
   while (true) {
@@ -262,9 +267,7 @@ void ZenzSupplementalModel::WorkerLoop() {
       job = *std::move(a.pending);
       a.pending.reset();
       a.cancel = false;
-    }
-    {
-      absl::MutexLock lock(a.mutex);
+      // In the same lock: never seen idle between waiting and running.
       a.running = true;
       a.running_job = job;
       a.running_since = std::chrono::steady_clock::now();

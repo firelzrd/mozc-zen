@@ -259,6 +259,9 @@ class EngineConverterInterface {
   // SetLiveContext().
   virtual live::ConversionProvider* GetLiveProvider() = 0;
   virtual void SetLiveContext(const commands::Context& context) = 0;
+  // The supplemental model is converting in the background: what is shown
+  // may still change (see Output.refresh_after_ms).
+  virtual bool IsBackgroundBusy() const = 0;
   // What is shown, as spans over the preedit: the live suggestion while
   // composing (romaji still being typed as the last span), the chosen
   // candidates while converting.

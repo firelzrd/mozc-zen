@@ -1279,6 +1279,12 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
   return spans;
 }
 
+bool EngineConverter::IsBackgroundBusy() const {
+  const engine::SupplementalModelInterface* model =
+      converter_->GetLoadedSupplementalModel();
+  return model != nullptr && model->IsBackgroundBusy();
+}
+
 std::vector<live::Span> EngineConverter::GetLiveSpans(
     const composer::Composer& composer) const {
   // Over the preedit's characters (the candidate's key is the query, whose

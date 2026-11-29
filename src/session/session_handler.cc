@@ -428,6 +428,24 @@ void SessionHandler::MaybeUpdateConfig(commands::Command* command) {
   Reload(command);
 }
 
+namespace {
+
+// Mozc Zen: while the supplemental model converts in the background, what
+// is shown may still change; clients that are not called back (the
+// server's) ask again after this long.
+constexpr int kRefreshAfterMs = 40;
+
+void MaybeAskForRefresh(const session::Session& session,
+                        commands::Command* command) {
+  commands::Output* output = command->mutable_output();
+  if (output->has_preedit() &&
+      session.context().converter().IsBackgroundBusy()) {
+    output->set_refresh_after_ms(kRefreshAfterMs);
+  }
+}
+
+}  // namespace
+
 bool SessionHandler::SendKey(commands::Command* command) {
   const SessionID id = command->input().id();
   std::unique_ptr<session::Session>* session = session_map_->MutableLookup(id);
@@ -436,6 +454,7 @@ bool SessionHandler::SendKey(commands::Command* command) {
     return false;
   }
   (*session)->SendKey(command);
+  MaybeAskForRefresh(**session, command);
   MaybeUpdateConfig(command);
   return true;
 }
@@ -459,6 +478,7 @@ bool SessionHandler::SendCommand(commands::Command* command) {
     return false;
   }
   (*session)->SendCommand(command);
+  MaybeAskForRefresh(**session, command);
   MaybeUpdateConfig(command);
   return true;
 }

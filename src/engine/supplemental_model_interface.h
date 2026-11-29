@@ -102,6 +102,9 @@ class SupplementalModelInterface {
       bool start) const {
     return std::nullopt;
   }
+  // Mozc Zen: a decode runs or waits in the background (its update callback
+  // follows), for frontends that ask again instead of being called back.
+  virtual bool IsBackgroundBusy() const { return false; }
   // Its full conversion of `base`'s key (waiting for it).
   virtual std::optional<prediction::Result> LiveConvert(
       const ConversionRequest& request, const prediction::Result& base) const {

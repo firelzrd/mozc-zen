@@ -220,6 +220,7 @@ class EngineConverter : public EngineConverterInterface,
   void SegmentWidthExpand(const composer::Composer& composer) override;
   void SegmentWidthShrink(const composer::Composer& composer) override;
   live::ConversionProvider* GetLiveProvider() override { return this; }
+  bool IsBackgroundBusy() const override;
   void SetLiveContext(const commands::Context& context) override {
     live_context_ = context;
   }

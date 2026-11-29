@@ -30,7 +30,7 @@
 
 # Mozc Zen's settings and engine, shared by the fcitx5 addon and the server.
 
-load("//:build_defs.bzl", "mozc_cc_library")
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library")
 
 package(default_visibility = ["//:__subpackages__"])
 
@@ -65,5 +65,20 @@ mozc_cc_library(
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_binary(
+    name = "zen_client_main",
+    srcs = ["zen_client_main.cc"],
+    deps = [
+        ":zen_engine",
+        "//base:init_mozc",
+        "//base:system_util",
+        "//protocol:commands_cc_proto",
+        "//session:session_handler",
+        "//zenz:zenz_supplemental_model",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
     ],
 )
