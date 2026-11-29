@@ -74,7 +74,10 @@ constexpr UINT kTouchKeyboardPreviousPage = 0xf004;
 
 // Mozc Zen: a key that reaches us without a virtual key (0xFF), as some
 // remote desktop tools send Henkan and Muhenkan, gets the one its scan code
-// has in the keyboard layout, or the one of the Japanese keyboard.
+// has in the keyboard layout, or the one of the Japanese keyboard. RustDesk
+// sends them as LANG1 (0x72) and LANG2 (0x71), the keys on both sides of
+// the space bar of Korean keyboards (Hangul, Hanja) and the Mac's Kana and
+// Eisu: those are Henkan and Muhenkan as well.
 WPARAM WithVirtualKey(WPARAM wparam, LPARAM lparam) {
   constexpr WPARAM kNoVirtualKey = 0xFF;
   if (LOWORD(wparam) != kNoVirtualKey) {
@@ -88,9 +91,11 @@ WPARAM WithVirtualKey(WPARAM wparam, LPARAM lparam) {
     return vk;
   }
   switch (scan_code) {
-    case 0x79:
+    case 0x79:  // Henkan
+    case 0x72:  // LANG1
       return VK_CONVERT;
-    case 0x7B:
+    case 0x7B:  // Muhenkan
+    case 0x71:  // LANG2
       return VK_NONCONVERT;
     default:
       return wparam;
