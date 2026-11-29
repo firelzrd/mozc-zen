@@ -66,6 +66,9 @@ class TipZenKeys {
 
   // The task window's timers (TipTextService::SetZenTimer()).
   static bool IsTimer(UINT_PTR timer);
+  // True while a held-back key goes through the usual handling outside a
+  // key event (from a timer): its output needs an async edit session.
+  static bool OutputAsync();
   // `context`: the focused one (may be null).
   static void OnTimer(TipTextService* text_service, ITfContext* context,
                       UINT_PTR timer);

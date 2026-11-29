@@ -56,6 +56,10 @@ using ::mozc::zen::HoldKeys;
 
 constexpr UINT_PTR kVoiceHoldTimer = 2;  // the hold time of Space
 constexpr UINT_PTR kVoicePollTimer = 3;  // asks the voice process
+constexpr UINT_PTR kVoiceReleaseTimer = 4;  // a release of the held key
+// How long a release of the held voice key waits for a press that makes it
+// a repeat (remote control tools send a held key as releases and presses).
+constexpr int kReleaseSettleMs = 120;
 constexpr int kPollWhileTalkingMs = 200;
 constexpr int kPollWhileRecognizingMs = 100;
 constexpr int kMaxFailedPolls = 50;
@@ -64,6 +68,10 @@ constexpr LPARAM kSpaceDownLParam = 1 | (0x39 << 16);
 
 // Inside a held-back key sent through the usual handling (which calls us).
 thread_local bool g_tapping = false;
+// The usual key handling, for a release handled later (kVoiceReleaseTimer).
+thread_local TipZenKeys::UsualOnKey g_usual = nullptr;
+// Inside SettleRelease() from the timer: no key event to edit within.
+thread_local bool g_output_async = false;
 
 // Diagnostics: appended to %TEMP%\mozc-zen-tip.log when that file exists.
 void ZenLog(const char* format, ...) {
@@ -203,6 +211,22 @@ bool Apply(TipTextService* text_service, ITfContext* context,
   return true;
 }
 
+// The voice key's release that was waiting (kVoiceReleaseTimer).
+void SettleRelease(TipTextService* text_service, ITfContext* context,
+                   bool from_timer) {
+  TipThreadContext::Zen& zen = ZenOf(text_service);
+  text_service->KillZenTimer(kVoiceReleaseTimer);
+  if (!zen.release_pending) return;
+  zen.release_pending = false;
+  zen.voice_key_down = false;
+  ZenLog("release settled");
+  const HoldKeys::Effects effects = zen.hold_keys.OnKey(
+      HoldKeys::Key::kVoice, /*release=*/true, ContextOf(zen, /*open=*/true));
+  g_output_async = from_timer;
+  Apply(text_service, context, effects, g_usual);
+  g_output_async = false;
+}
+
 }  // namespace
 
 bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
@@ -259,6 +283,24 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
          static_cast<unsigned>(wparam), is_key_down, open,
          zen.hold_keys.holding_voice(), zen.hold_keys.listening(),
          zen.swallow_voice_key, zen.voice_key_down);
+  g_usual = usual;
+  if (zen.release_pending) {
+    if (voice_key && is_key_down) {
+      // Released and pressed again at once: a repeat of the held key.
+      text_service->KillZenTimer(kVoiceReleaseTimer);
+      zen.release_pending = false;
+      *eaten = TRUE;
+      return true;
+    }
+    SettleRelease(text_service, context, /*from_timer=*/false);  // first
+  }
+  if (voice_key && !is_key_down && zen.hold_keys.holding_voice()) {
+    // The release waits a moment for a press that makes it a repeat.
+    zen.release_pending = true;
+    text_service->SetZenTimer(kVoiceReleaseTimer, kReleaseSettleMs);
+    *eaten = TRUE;
+    return true;
+  }
   if (voice_key && (zen.swallow_voice_key ||
                     (zen.voice_key_down && !zen.hold_keys.holding_voice()))) {
     // The voice input could not record this press, or ended while it is
@@ -291,13 +333,20 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   return false;
 }
 
+bool TipZenKeys::OutputAsync() { return g_output_async; }
+
 bool TipZenKeys::IsTimer(UINT_PTR timer) {
-  return timer == kVoiceHoldTimer || timer == kVoicePollTimer;
+  return timer == kVoiceHoldTimer || timer == kVoicePollTimer ||
+         timer == kVoiceReleaseTimer;
 }
 
 void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
                          UINT_PTR timer) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
+  if (timer == kVoiceReleaseTimer) {
+    SettleRelease(text_service, context, /*from_timer=*/true);
+    return;
+  }
   if (timer == kVoiceHoldTimer) {
     ZenLog("hold timer recording=%llu holding=%d", zen.recording,
            zen.hold_keys.holding_voice());

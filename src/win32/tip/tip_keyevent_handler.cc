@@ -474,7 +474,14 @@ HRESULT OnKey(TipTextService* text_service, ITfContext* context,
 
   // TSF spec guarantees that key event handling can always be a synchronous
   // operation.
-  TipEditSession::OnOutputReceivedSync(text_service, context, temporal_output);
+  // (Mozc Zen: but a held-back key from a timer has no key event to edit in.)
+  if (TipZenKeys::OutputAsync()) {
+    TipEditSession::OnOutputReceivedAsync(text_service, context,
+                                          temporal_output);
+  } else {
+    TipEditSession::OnOutputReceivedSync(text_service, context,
+                                         temporal_output);
+  }
   *eaten = !ignore_this_keyevent ? TRUE : FALSE;
 
   return S_OK;
