@@ -116,15 +116,32 @@ jobs:
         run: |
           "MOZC_LLAMA_PREFIX=$("$env:RUNNER_TEMP\llama-prefix" -replace '\\', '/')" >> $env:GITHUB_ENV
 
+      # sherpa-onnx's own Windows DLLs (voice input) and its C API header,
+      # at the version packaging/fetch.sh pins.
+      - name: Get sherpa-onnx
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path packaging\fetch.sh -Pattern '^SHERPA_V=(.*)$').Matches[0].Groups[1].Value
+          $name = "sherpa-onnx-v$v-win-x64-shared-MD-Release-no-tts-lib"
+          $root = "$env:RUNNER_TEMP\sherpa"
+          New-Item -ItemType Directory -Force "$root\include\sherpa-onnx\c-api" | Out-Null
+          curl.exe -sSL -o "$env:RUNNER_TEMP\sherpa.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$v/$name.tar.bz2"
+          tar -xf "$env:RUNNER_TEMP\sherpa.tar.bz2" -C "$env:RUNNER_TEMP"
+          Move-Item "$env:RUNNER_TEMP\$name\lib" "$root\lib"
+          curl.exe -sSL -o "$root\include\sherpa-onnx\c-api\c-api.h" "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$v/sherpa-onnx/c-api/c-api.h"
+          Get-ChildItem "$root\lib"
+          "MOZC_SHERPA_PREFIX=$($root -replace '\\', '/')" >> $env:GITHUB_ENV
+
       - name: Build Mozc Zen
         shell: pwsh
         working-directory: .\src
         env:
           ANDROID_NDK_HOME: ""
         run: |
-          bazelisk build package //zen:zen_client_main //zen:hold_keys //zen:peek //voice:microphone --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
+          bazelisk build package //zen:zen_client_main //zen:hold_keys //zen:peek //voice:mozc_voice //voice:voice_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX --repo_env=MOZC_SHERPA_PREFIX=$env:MOZC_SHERPA_PREFIX
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe out
+          Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe, bazel-bin\voice\mozc_voice.exe, bazel-bin\voice\voice_client_main.exe out
+          Copy-Item "$env:MOZC_SHERPA_PREFIX\lib\*.dll" out
           $out = (Resolve-Path out).Path
           cmd /c "dir /s /b bazel-out\*mozc_server*.pdb bazel-out\*mozc_server*.exe bazel-out\*zen_client_main*.pdb" | ForEach-Object { $_; $c = (Split-Path (Split-Path (Split-Path $_)) -Leaf); Copy-Item $_ (Join-Path $out ($c + '-' + (Split-Path $_ -Leaf))) }
           exit 0
