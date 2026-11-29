@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -133,6 +134,14 @@ TEST_F(ConfigHandlerTest, SetConfig) {
   EXPECT_TRUE(output.general_config().has_upload_usage_stats());
   EXPECT_EQ(output.general_config().upload_usage_stats(),
             kExpectedUploadUsageStats);
+}
+
+TEST_F(ConfigHandlerTest, HenkanAndMuhenkanTurnTheImeOnAndOffByDefault) {
+  // Mozc Zen's default: the overlay over every keymap style.
+  const Config& config = ConfigHandler::DefaultConfig();
+  ASSERT_EQ(config.overlay_keymaps_size(), 1);
+  EXPECT_EQ(config.overlay_keymaps(0),
+            Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF);
 }
 
 TEST_F(ConfigHandlerTest, SetMetadata) {

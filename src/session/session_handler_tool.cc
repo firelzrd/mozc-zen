@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -344,7 +345,10 @@ SessionHandlerInterpreter::~SessionHandlerInterpreter() {
 }
 
 void SessionHandlerInterpreter::ClearState() {
-  const Config& config = ConfigHandler::DefaultConfig();
+  Config config = ConfigHandler::DefaultConfig();
+  // Mozc Zen's default overlay (Henkan / Muhenkan turn the IME on / off) is
+  // left out: the scenarios test the keymap styles themselves.
+  config.clear_overlay_keymaps();
   ConfigHandler::SetConfig(config);
 
   // CharacterFormManager is not automatically updated when the config is

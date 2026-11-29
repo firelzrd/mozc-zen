@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -79,6 +80,8 @@ constexpr bool GetPlatformSpecificDefaultEmojiSetting() {
 Config CreateDefaultConfig() {
   Config config;
   config.set_session_keymap(ConfigHandler::GetDefaultKeyMap());
+  // Mozc Zen: Henkan turns the IME on and Muhenkan off, over any keymap.
+  config.add_overlay_keymaps(Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF);
 
   constexpr Config::CharacterForm kFullWidth = Config::FULL_WIDTH;
   constexpr Config::CharacterForm kLastForm = Config::LAST_FORM;
