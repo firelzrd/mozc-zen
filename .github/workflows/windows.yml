@@ -1,0 +1,85 @@
+# Mozc Zen for Windows: the installer (Mozc64.msi) with zenz (llama.cpp),
+# built as in docs/build_mozc_in_windows.md. Runs on pushes to the windows
+# branch and by hand (Actions tab); the installer is an artifact.
+name: Windows build
+
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Restore the update_deps cache
+        uses: actions/cache@v4
+        with:
+          path: src/third_party_cache
+          key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
+
+      # update_deps.py needs Python 3.14+ for the smaller Zstandard archives.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies
+        shell: pwsh
+        working-directory: .\src
+        run: python build_tools/update_deps.py
+
+      - name: Build Qt
+        shell: pwsh
+        working-directory: .\src
+        run: |
+          python build_tools/build_qt.py --release --confirm_license
+          Remove-Item third_party\qt_src -Recurse -Force
+
+      # llama.cpp at the commit packaging/fetch.sh pins, patched for zenz's
+      # pre-tokenizer; static, with the dynamic CRT as mozc_server.
+      - name: Build llama.cpp
+        shell: pwsh
+        run: |
+          $commit = (Select-String -Path packaging\fetch.sh -Pattern '^LLAMA_COMMIT=(.*)$').Matches[0].Groups[1].Value
+          $src = "$env:RUNNER_TEMP\llama.cpp"
+          git clone -q --filter=blob:none https://github.com/ggml-org/llama.cpp.git $src
+          git -C $src checkout -q $commit
+          git -C $src apply "$env:GITHUB_WORKSPACE\src\experiments\zenz\llama_zenz.patch"
+          cmake -S $src -B "$src\build" -G "Visual Studio 17 2022" -A x64 `
+            -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON `
+            -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_AVX512=OFF `
+            -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF `
+            -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF `
+            -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_COMMON=OFF
+          cmake --build "$src\build" --config Release --target llama -j 4
+          $prefix = "$env:RUNNER_TEMP\llama-prefix"
+          New-Item -ItemType Directory -Force "$prefix\include", "$prefix\lib" | Out-Null
+          Copy-Item "$src\include\llama.h", "$src\ggml\include\*.h" "$prefix\include"
+          Get-ChildItem "$src\build" -Recurse -Filter *.lib | Copy-Item -Destination "$prefix\lib"
+          Get-ChildItem "$prefix\lib"
+          "MOZC_LLAMA_PREFIX=$($prefix -replace '\\', '/')" >> $env:GITHUB_ENV
+
+      - name: Build Mozc Zen
+        shell: pwsh
+        working-directory: .\src
+        env:
+          ANDROID_NDK_HOME: ""
+        run: bazelisk build package --config release_build --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mozc64.msi
+          path: src/bazel-bin/win32/installer/Mozc64.msi
+          if-no-files-found: error

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -41,11 +42,11 @@
 #include "absl/time/time.h"
 #include "base/port.h"
 #include "base/vlog.h"
-#include "engine/engine_factory.h"
 #include "ipc/ipc.h"
 #include "ipc/named_event.h"
 #include "protocol/commands.pb.h"
 #include "session/session_handler.h"
+#include "zen/zen_engine.h"
 
 namespace {
 
@@ -64,8 +65,8 @@ namespace mozc {
 
 SessionServer::SessionServer()
     : IPCServer(kSessionName, kNumConnections, kTimeOut),
-      session_handler_(
-          std::make_unique<SessionHandler>(EngineFactory::Create().value())) {
+      // Mozc Zen's engine (zenz, its words and request).
+      session_handler_(zen::CreateZenSessionHandler()) {
   // start session watch dog timer
   session_handler_->StartWatchDog();
 

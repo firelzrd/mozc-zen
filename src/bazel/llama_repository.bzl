@@ -34,7 +34,9 @@ Set MOZC_LLAMA_PREFIX (e.g. with --repo_env=MOZC_LLAMA_PREFIX=/path) to a
 directory with include/llama.h, include/ggml*.h and lib/libllama.a,
 lib/libggml.a, lib/libggml-cpu.a, lib/libggml-base.a, built with
 -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DGGML_OPENMP=OFF
-(see experiments/zenz/setup.sh). Without it, @llama//:llama is empty and
+(see experiments/zenz/setup.sh); on Windows lib/llama.lib, lib/ggml.lib,
+lib/ggml-cpu.lib, lib/ggml-base.lib, built by MSVC with the dynamic CRT
+(/MD, CMake's default), as the server links it. Without it, @llama//:llama is empty and
 MOZC_HAVE_LLAMA is not defined, so Mozc builds without zenz.
 """
 
@@ -60,6 +62,26 @@ cc_library(
 )
 """
 
+_BUILD_WINDOWS = """
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "llama",
+    hdrs = glob(["include/*.h"]),
+    includes = ["include"],
+    srcs = [
+        "lib/llama.lib",
+        "lib/ggml.lib",
+        "lib/ggml-cpu.lib",
+        "lib/ggml-base.lib",
+    ],
+    defines = ["MOZC_HAVE_LLAMA"],
+    linkstatic = True,
+)
+"""
+
 _BUILD_EMPTY = """
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
@@ -75,7 +97,8 @@ def _llama_repository_impl(repo_ctx):
         return
     repo_ctx.symlink(prefix + "/include", "include")
     repo_ctx.symlink(prefix + "/lib", "lib")
-    repo_ctx.file("BUILD.bazel", _BUILD)
+    windows = repo_ctx.os.name.lower().startswith("windows")
+    repo_ctx.file("BUILD.bazel", _BUILD_WINDOWS if windows else _BUILD)
 
 llama_repository = repository_rule(
     implementation = _llama_repository_impl,

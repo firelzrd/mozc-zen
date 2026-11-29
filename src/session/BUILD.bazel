@@ -286,7 +286,7 @@ mozc_cc_library(
         ":session_handler",
         "//base:port",
         "//base:vlog",
-        "//engine:engine_factory",
+        "//zen:zen_engine",
         "//ipc",
         "//ipc:named_event",
         "//protocol:commands_cc_proto",
