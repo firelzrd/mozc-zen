@@ -45,6 +45,7 @@
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "unix/fcitx5/mozc_client_interface.h"
+#include "zen/hold_keys.h"
 
 namespace fcitx {
 inline const int32_t kBadCandidateId = -12345;
@@ -177,11 +178,26 @@ class MozcState : public InputContextProperty {
   mozc::commands::SessionCommand::CommandType peek_commit_ =
       mozc::commands::SessionCommand::NONE;
   int32_t peek_candidate_id_ = 0;
-  bool peeking_ = false;
   // Keys held down (by keycode), to mark automatic repeats.
   std::set<uint32_t> pressed_keys_;
-  // Handles right Shift / Enter for the peek. Returns true if consumed.
-  bool MaybeProcessPeek(KeySym sym, bool is_key_up);
+  // The keys that act when held (zen/hold_keys.h): voice input, the
+  // completion and the peek. Returns true if the key is consumed.
+  bool ProcessHoldKeys(KeySym sym, uint32_t keycode, KeyStates state,
+                       bool layout_is_jp, bool is_key_up);
+  mozc::zen::HoldKeys::Context HoldContext() const;
+  KeySym HoldKeySym(mozc::zen::HoldKeys::Key key) const;
+  // Does what the hold keys say; false if the voice could not start (the
+  // key then goes on as usual).
+  bool ApplyHoldEffects(const mozc::zen::HoldKeys::Effects& effects,
+                        bool layout_is_jp, uint32_t keycode);
+  // A key that was held back, sent now (with its release if `release`).
+  void TapHeldKey(mozc::zen::HoldKeys::Key key, bool release,
+                  bool layout_is_jp, uint32_t keycode);
+  void StartVoice();
+  void FinishVoice();
+  void CommitPeek();
+  std::unique_ptr<EventSourceTime>& HoldTimer(mozc::zen::HoldKeys::Timer t);
+  mozc::zen::HoldKeys hold_keys_;
 
   // Key handling after the voice input and the peek.
   bool ProcessKeyEventBody(KeySym sym, uint32_t keycode, KeyStates state,
@@ -191,9 +207,7 @@ class MozcState : public InputContextProperty {
   // records from the microphone until it is released; the recognized text
   // goes at the end of the composition. A shorter press is a Space press
   // (sent on release). Recording starts on the press, so the beginning of
-  // the speech is kept. Returns true if the key is consumed.
-  bool MaybeProcessVoiceKey(KeySym sym, uint32_t keycode, KeyStates state,
-                            bool layout_is_jp, bool is_key_up);
+  // the speech is kept.
   void CancelVoice();
   // INSERT_SPOKEN_TEXT; `reading` empty: found by the engine.
   void InsertSpokenText(const std::string& text,
@@ -205,17 +219,11 @@ class MozcState : public InputContextProperty {
   // Space for voice) inserts it like spoken text. A Tab tap meanwhile is a
   // Tab press, sent on release; with no completion Tab is not held back.
   void UpdateCompletion(const mozc::commands::Output& output);
-  bool MaybeProcessTabKey(KeySym sym, uint32_t keycode, KeyStates state,
-                          bool layout_is_jp, bool is_key_up);
   void ClearCompletion();
   std::string completion_reading_;
   std::string completion_value_;
   uint64_t completion_seq_ = 0;
-  bool tab_pressed_ = false;   // held back, not yet a tap or a hold
-  bool tab_accepted_ = false;  // the hold accepted; swallow until release
   std::unique_ptr<EventSourceTime> tab_timer_;
-  enum class VoiceState { kIdle, kPressed, kTalking, kRecognizing };
-  VoiceState voice_state_ = VoiceState::kIdle;
   std::unique_ptr<EventSourceTime> voice_timer_;
   std::string voice_partial_;
   // A recording's results are dropped once it is cancelled (focus out etc.).

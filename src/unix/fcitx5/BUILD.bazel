@@ -118,6 +118,8 @@ mozc_cc_library(
     deps = [
         ":fcitx_key_util",
         ":i18nwrapper",
+        "//zen:hold_keys",
+        "//zen:peek",
         "//zen:zen_settings",
         ":mozc_client_pool",
         ":surrounding_text_util",

@@ -43,6 +43,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -58,6 +59,7 @@
 #include "unix/fcitx5/mozc_engine.h"
 #include "unix/fcitx5/mozc_state.h"
 #include "unix/fcitx5/surrounding_text_util.h"
+#include "zen/peek.h"
 
 namespace fcitx {
 
@@ -487,41 +489,15 @@ void MozcResponseParser::ParseCandidates(
 
 void MozcResponseParser::ParsePeek(const mozc::commands::Output& response,
                                    InputContext* ic) const {
-  // Only while composing; a conversion with a focused segment has its own
-  // operations.
-  std::string key, value;
-  for (const auto& segment : response.preedit().segment()) {
-    if (segment.annotation() == mozc::commands::Preedit::Segment::HIGHLIGHT) {
-      return;
-    }
-    key += segment.key();
-    value += segment.value();
-  }
-  if (value.empty()) {
+  const std::optional<mozc::zen::Peek> peek = mozc::zen::PeekOf(response);
+  if (!peek.has_value()) {
     return;
   }
-  auto* mozc_state = engine_->mozcState(ic);
-  auto underlined = [](const std::string& text) {
-    Text t;
-    t.append(text, TextFormatFlag::Underline);
-    t.setCursor(text.size());
-    return t;
-  };
-  if (!key.empty() && key != value) {
-    // Live conversion shows a conversion: peek at the reading.
-    mozc_state->SetPeek(underlined(key),
-                        mozc::commands::SessionCommand::COMMIT_READING);
-    return;
-  }
-  // Kana is shown: peek at the conversion for the whole reading, if any.
-  for (const auto& candidate : response.all_candidate_words().candidates()) {
-    if (candidate.key() == value && candidate.value() != value) {
-      mozc_state->SetPeek(underlined(candidate.value()),
-                          mozc::commands::SessionCommand::SUBMIT_CANDIDATE,
-                          candidate.id());
-      return;
-    }
-  }
+  Text text;
+  text.append(peek->text, TextFormatFlag::Underline);
+  text.setCursor(peek->text.size());
+  engine_->mozcState(ic)->SetPeek(std::move(text), peek->commit,
+                                  peek->candidate_id);
 }
 
 void MozcResponseParser::ParsePreedit(const mozc::commands::Preedit& preedit,

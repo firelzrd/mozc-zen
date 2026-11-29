@@ -99,3 +99,10 @@ mozc_cc_test(
         "//testing:gunit_main",
     ],
 )
+
+mozc_cc_library(
+    name = "peek",
+    srcs = ["peek.cc"],
+    hdrs = ["peek.h"],
+    deps = ["//protocol:commands_cc_proto"],
+)
