@@ -99,10 +99,28 @@ HoldKeys::Context ContextOf(TipThreadContext::Zen& zen, bool open) {
   return {.ime_on = open, .voice_available = zen.voice_enabled};
 }
 
-void Redraw(TipTextService* text_service, ITfContext* context) {
-  if (context != nullptr) {
-    TipEditSession::RedrawAsync(text_service, context);
+// The microphone and what is heard after the composition (the server's
+// preedit), or not.
+void ShowListening(TipTextService* text_service, ITfContext* context) {
+  TipThreadContext::Zen& zen = ZenOf(text_service);
+  if (context == nullptr) return;
+  if (zen.hold_keys.listening()) {
+    TipEditSession::VoiceOverlayAsync(text_service, context, /*show=*/true,
+                                      zen.partial);
+  } else {
+    TipEditSession::VoiceOverlayAsync(text_service, context, /*show=*/false,
+                                      "");
   }
+}
+
+// The voice process, started ahead of the first recording (it loads its
+// model), checked now and then.
+void PrepareVoice(TipTextService* text_service) {
+  TipThreadContext::Zen& zen = ZenOf(text_service);
+  const uint64_t now = ::GetTickCount64();
+  if (zen.prepared_ms != 0 && now - zen.prepared_ms < 10000) return;
+  zen.prepared_ms = now;
+  voice::VoiceClient().Prepare();
 }
 
 // Does what the hold keys say; false if the recording could not start.
@@ -133,16 +151,11 @@ bool Apply(TipTextService* text_service, ITfContext* context,
     }
   }
   if (effects.start_voice) {
+    // 0: the voice process is not there yet (being started); the press is
+    // held back all the same, and the hold time tries again.
     zen.recording = voice::VoiceClient().Start();
     zen.partial.clear();
     zen.failed_polls = 0;
-    if (zen.recording == 0) {
-      // No voice process (yet: it is being started) or no microphone.
-      HoldKeys::Effects cancel = zen.hold_keys.CancelVoice();
-      cancel.redraw = false;
-      Apply(text_service, context, cancel, nullptr);
-      return false;
-    }
   }
   if (effects.finish_voice && zen.recording != 0) {
     voice::VoiceClient().Finish(zen.recording);
@@ -155,7 +168,7 @@ bool Apply(TipTextService* text_service, ITfContext* context,
     }
   }
   if (effects.redraw) {
-    Redraw(text_service, context);
+    ShowListening(text_service, context);
   }
   return true;
 }
@@ -170,7 +183,7 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
   if (IsVoiceKey(wparam)) {
-    if (zen.hold_keys.holding_voice()) {
+    if (zen.hold_keys.holding_voice() || zen.swallow_voice_key) {
       *eaten = TRUE;  // repeats and the release while held
       return true;
     }
@@ -182,6 +195,10 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
       }
     }
     return false;
+  }
+  if (open && is_key_down) {
+    ReadSettings(text_service, context);
+    if (zen.voice_enabled) PrepareVoice(text_service);
   }
   if (is_key_down && zen.hold_keys.holding_voice() &&
       !zen.hold_keys.listening()) {
@@ -201,6 +218,12 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
   const bool voice_key = IsVoiceKey(wparam);
+  if (voice_key && zen.swallow_voice_key) {
+    // The voice process could not record this press: no Space flood.
+    if (!is_key_down) zen.swallow_voice_key = false;
+    *eaten = TRUE;
+    return true;
+  }
   if (!voice_key && !zen.hold_keys.holding_voice()) {
     return false;
   }
@@ -210,9 +233,7 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   const HoldKeys::Effects effects = zen.hold_keys.OnKey(
       voice_key ? HoldKeys::Key::kVoice : HoldKeys::Key::kOther, !is_key_down,
       ContextOf(zen, open));
-  if (!Apply(text_service, context, effects, usual)) {
-    return false;  // Space as usual
-  }
+  Apply(text_service, context, effects, usual);
   if (effects.consumed) {
     *eaten = TRUE;
     return true;
@@ -229,12 +250,23 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
   TipThreadContext::Zen& zen = ZenOf(text_service);
   if (timer == kVoiceHoldTimer) {
     text_service->KillZenTimer(kVoiceHoldTimer);
+    if (zen.hold_keys.holding_voice() && zen.recording == 0) {
+      // Not recording yet (the voice process was starting): once more.
+      zen.recording = voice::VoiceClient().Start();
+      if (zen.recording == 0) {
+        HoldKeys::Effects cancel = zen.hold_keys.CancelVoice();
+        cancel.redraw = false;
+        Apply(text_service, context, cancel, nullptr);
+        zen.swallow_voice_key = true;  // until the release
+        return;
+      }
+    }
     const HoldKeys::Effects effects = zen.hold_keys.OnTimer(
         HoldKeys::Timer::kVoice, ContextOf(zen, /*open=*/true));
     if (effects.redraw) {
       // Listening: the microphone shows; what is heard follows.
       text_service->SetZenTimer(kVoicePollTimer, kPollWhileTalkingMs);
-      Redraw(text_service, context);
+      ShowListening(text_service, context);
     }
     return;
   }
@@ -253,8 +285,9 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
       text_service->KillZenTimer(kVoicePollTimer);
       zen.hold_keys.OnRecognized();
       HoldKeys::Effects cancel = zen.hold_keys.CancelVoice();
+      cancel.redraw = false;
       Apply(text_service, context, cancel, nullptr);
-      Redraw(text_service, context);
+      ShowListening(text_service, context);  // hides it
     }
     return;
   }
@@ -265,16 +298,17 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
     zen.recording = 0;
     zen.partial.clear();
     if (!state->text.empty() && context != nullptr) {
+      // The server ends the microphone with it.
       TipEditSession::InsertSpokenTextAsync(text_service, context,
                                             state->text);
     } else {
-      Redraw(text_service, context);
+      ShowListening(text_service, context);  // hides it
     }
     return;
   }
   if (zen.hold_keys.listening() && state->partial != zen.partial) {
     zen.partial = state->partial;
-    Redraw(text_service, context);
+    ShowListening(text_service, context);
   }
 }
 

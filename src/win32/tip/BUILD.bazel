@@ -507,9 +507,7 @@ mozc_cc_library(
     deps = [
         ":tip_input_mode_manager",
         "//base:system_util",
-        "//base:util",
         "//base/win32:win_util",
-        "//protocol:commands_cc_proto",
         "//zen:hold_keys",
     ],
 )

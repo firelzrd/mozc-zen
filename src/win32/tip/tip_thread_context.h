@@ -34,7 +34,6 @@
 #include <cstdint>
 #include <string>
 
-#include "protocol/commands.pb.h"
 #include "win32/tip/tip_input_mode_manager.h"
 #include "zen/hold_keys.h"
 
@@ -65,15 +64,16 @@ class TipThreadContext {
     uint64_t recording = 0;
     std::string partial;
     int failed_polls = 0;
+    // The voice process could not record for this press of the voice key:
+    // the rest of it (repeats, the release) is swallowed.
+    bool swallow_voice_key = false;
+    uint64_t prepared_ms = 0;  // the voice process checked for
     // The voice settings, read now and then from the server.
     bool voice_enabled = false;
     int hold_ms = 250;
     uint64_t settings_read_ms = 0;
   };
   Zen& zen() { return zen_; }
-  // While listening: `output` with the microphone and what is recognized
-  // so far after the composition (shown, not kept as the last output).
-  void DecorateForVoice(commands::Output* output) const;
 
  private:
   TipInputModeManager input_mode_manager_;

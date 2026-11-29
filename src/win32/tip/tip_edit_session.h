@@ -90,9 +90,12 @@ class TipEditSession {
   // is shown (REFRESH_SUGGESTION), when it converted in the background.
   static bool RefreshAsync(TipTextService* text_service, ITfContext* context);
 
-  // Mozc Zen: begins an async edit session to show the last output again
-  // (with the microphone while listening, see TipThreadContext).
-  static bool RedrawAsync(TipTextService* text_service, ITfContext* context);
+  // Mozc Zen: begins an async edit session to show (`show`: with `text`,
+  // what is recognized so far) or hide the microphone after the
+  // composition; the server adds it to the preedit (SHOW_VOICE_OVERLAY).
+  static bool VoiceOverlayAsync(TipTextService* text_service,
+                                ITfContext* context, bool show,
+                                std::string text);
   // Mozc Zen: begins an async edit session to insert recognized speech
   // (INSERT_SPOKEN_TEXT).
   static bool InsertSpokenTextAsync(TipTextService* text_service,

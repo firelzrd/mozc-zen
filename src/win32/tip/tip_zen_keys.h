@@ -34,7 +34,8 @@
 // Space records speech through the voice process (voice/voice_client.h)
 // and inserts what it recognized; a short press is a Space press on the
 // release. While recording, the composition shows a microphone and what
-// is recognized so far (TipThreadContext::DecorateForVoice).
+// is recognized so far: the server puts them in the preedit
+// (SHOW_VOICE_OVERLAY), so that what the TIP keeps is what is shown.
 
 #include <msctf.h>
 #include <windows.h>

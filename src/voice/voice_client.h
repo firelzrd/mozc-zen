@@ -46,6 +46,9 @@ namespace voice {
 
 class VoiceClient {
  public:
+  // Makes sure the voice process runs (starts it if not), so that the
+  // first recording does not wait for it.
+  void Prepare();
   // Starts recording: the recording's number, or 0 (no voice process yet,
   // or no microphone).
   uint64_t Start();

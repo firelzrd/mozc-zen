@@ -75,6 +75,13 @@ bool VoiceClient::Call(const VoiceRequest& request, VoiceResponse* response) {
          response->ParseFromString(data);
 }
 
+void VoiceClient::Prepare() {
+  IPCClient client("voice", "");
+  if (!client.Connected()) {
+    MaybeStartVoiceProcess();
+  }
+}
+
 uint64_t VoiceClient::Start() {
   VoiceRequest request;
   request.set_type(VoiceRequest::START);
