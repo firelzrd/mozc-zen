@@ -503,10 +503,10 @@ class VoiceInputImpl : public VoiceInput {
 
   void Load() {
     const std::filesystem::path dir(options_.model_dir);
-    const std::string encoder = dir / "encoder-epoch-99-avg-1.int8.onnx";
-    const std::string decoder = dir / "decoder-epoch-99-avg-1.int8.onnx";
-    const std::string joiner = dir / "joiner-epoch-99-avg-1.int8.onnx";
-    const std::string tokens = dir / "tokens.txt";
+    const std::string encoder = (dir / "encoder-epoch-99-avg-1.int8.onnx").string();
+    const std::string decoder = (dir / "decoder-epoch-99-avg-1.int8.onnx").string();
+    const std::string joiner = (dir / "joiner-epoch-99-avg-1.int8.onnx").string();
+    const std::string tokens = (dir / "tokens.txt").string();
     SherpaOnnxOfflineRecognizerConfig config = {};
     config.feat_config.sample_rate = kSampleRate;
     config.feat_config.feature_dim = 80;
