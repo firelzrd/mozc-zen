@@ -1,4 +1,5 @@
 # Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -172,4 +173,15 @@ proto_library(
 cc_proto_library(
     name = "engine_builder_cc_proto",
     deps = [":engine_builder_proto"],
+)
+
+# Mozc Zen: the voice process's protocol (voice/voice_server_main.cc).
+proto_library(
+    name = "voice_proto",
+    srcs = ["voice.proto"],
+)
+
+cc_proto_library(
+    name = "voice_cc_proto",
+    deps = [":voice_proto"],
 )

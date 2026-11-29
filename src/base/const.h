@@ -66,6 +66,7 @@ inline constexpr char kMozcTIP64X[] = "GoogleIMEJaTIP64X.dll";
 inline constexpr char kMozcBroker[] = "GoogleIMEJaBroker.exe";
 inline constexpr char kMozcTool[] = "GoogleIMEJaTool.exe";
 inline constexpr char kMozcRenderer[] = "GoogleIMEJaRenderer.exe";
+inline constexpr char kMozcVoice[] = "GoogleIMEJaVoice.exe";
 inline constexpr char kMozcCacheServiceExeName[] =
     "GoogleIMEJaCacheService.exe";
 inline constexpr wchar_t kMozcCacheServiceName[] = L"GoogleIMEJaCacheService";
@@ -111,6 +112,8 @@ inline constexpr char kMozcTIP64X[] = "mozc_tip64x.dll";
 inline constexpr char kMozcBroker[] = "mozc_broker.exe";
 inline constexpr char kMozcTool[] = "mozc_tool.exe";
 inline constexpr char kMozcRenderer[] = "mozc_renderer.exe";
+// Mozc Zen: the voice process (voice/voice_server_main.cc).
+inline constexpr char kMozcVoice[] = "mozc_voice.exe";
 inline constexpr char kMozcCacheServiceExeName[] = "mozc_cache_service.exe";
 inline constexpr wchar_t kMozcCacheServiceName[] = L"MozcZenCacheService";
 inline constexpr wchar_t kMessageReceiverMessageName[] =

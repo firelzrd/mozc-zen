@@ -27,7 +27,7 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-load("//:build_defs.bzl", "mozc_cc_library", "mozc_select")
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library", "mozc_select")
 
 package(default_visibility = ["//:__subpackages__"])
 
@@ -60,5 +60,53 @@ mozc_cc_library(
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/synchronization",
         "@sherpa_onnx",
+    ],
+)
+
+# The voice process (for input methods that cannot record in their own
+# process: the Windows TIP) and its client.
+mozc_cc_binary(
+    name = "mozc_voice",
+    srcs = ["voice_server_main.cc"],
+    # No console window when the input method starts it.
+    linkopts = mozc_select(windows = [
+        "/SUBSYSTEM:WINDOWS",
+        "/ENTRY:mainCRTStartup",
+    ]),
+    deps = [
+        ":voice_input",
+        "//base:init_mozc",
+        "//ipc",
+        "//protocol:voice_cc_proto",
+        "//zen:zen_settings",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/synchronization",
+        "@com_google_absl//absl/time",
+    ],
+)
+
+mozc_cc_library(
+    name = "voice_client",
+    srcs = ["voice_client.cc"],
+    hdrs = ["voice_client.h"],
+    deps = [
+        "//base:const",
+        "//base:process",
+        "//ipc",
+        "//protocol:voice_cc_proto",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/time",
+    ],
+)
+
+mozc_cc_binary(
+    name = "voice_client_main",
+    srcs = ["voice_client_main.cc"],
+    deps = [
+        ":voice_client",
+        "//base:init_mozc",
+        "@com_google_absl//absl/flags:flag",
     ],
 )
