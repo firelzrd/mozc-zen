@@ -1,4 +1,5 @@
-# Mozc Zen release packages: built in a container of each distribution, and
+# Mozc Zen release packages: built in a container of each distribution (and
+# the Windows installer, windows.yml), and
 # attached to a draft release when a tag vX.Y.Z (= packaging/VERSION) is
 # pushed. Can also be run by hand (Actions tab) to get the packages as
 # artifacts.
@@ -54,8 +55,12 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # The Windows installer (mozc-zen-VERSION-x64.msi).
+  windows:
+    uses: ./.github/workflows/windows.yml
+
   release:
-    needs: build
+    needs: [build, windows]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -71,6 +76,8 @@ jobs:
         run: |
           mkdir dist
           for f in artifacts/*/*; do
+            # Of the Windows build, the installer only (not the tools, PDBs).
+            case "$f" in artifacts/mozc-zen-windows/*.msi) ;; artifacts/mozc-zen-windows/*) continue ;; esac
             [ -e "dist/$(basename "$f")" ] || cp "$f" dist/
           done
           for f in dist/*.deb; do ar t "$f" > /dev/null || { echo "bad $f"; exit 1; }; done
@@ -81,5 +88,5 @@ jobs:
           ls -la dist
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
             --title "Mozc Zen ${GITHUB_REF_NAME#v}" \
-            --notes "Packages: fcitx5-mozc-zen for each distribution (deb: Ubuntu 22.04 / 24.04, Debian 12; rpm: Fedora; pkg.tar.zst: Arch Linux), works by itself; mozc-zen-lm (neural conversion models) and mozc-zen-voice (voice input models) are recommended." \
+            --notes "Windows: mozc-zen-${GITHUB_REF_NAME#v}-x64.msi, everything in one installer. Linux packages: fcitx5-mozc-zen for each distribution (deb: Ubuntu 22.04 / 24.04, Debian 12; rpm: Fedora; pkg.tar.zst: Arch Linux), works by itself; mozc-zen-lm (neural conversion models) and mozc-zen-voice (voice input models) are recommended." \
             dist/*

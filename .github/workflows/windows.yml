@@ -9,6 +9,8 @@ on:
   push:
     branches: [windows]
   workflow_dispatch:
+  # The release (release.yml) takes the installer from here.
+  workflow_call:
 
 permissions:
   contents: read
