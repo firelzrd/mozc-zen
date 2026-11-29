@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -31,8 +32,11 @@
 #define MOZC_WIN32_TIP_TIP_THREAD_CONTEXT_H_
 
 #include <cstdint>
+#include <string>
 
+#include "protocol/commands.pb.h"
 #include "win32/tip/tip_input_mode_manager.h"
+#include "zen/hold_keys.h"
 
 namespace mozc {
 namespace win32 {
@@ -54,6 +58,23 @@ class TipThreadContext {
     return use_async_lock_in_key_handler_;
   }
 
+  // Mozc Zen's keys that act when held (see tip_zen_keys.h): their state,
+  // the recording of the voice process and what it has recognized so far.
+  struct Zen {
+    zen::HoldKeys hold_keys;
+    uint64_t recording = 0;
+    std::string partial;
+    int failed_polls = 0;
+    // The voice settings, read now and then from the server.
+    bool voice_enabled = false;
+    int hold_ms = 250;
+    uint64_t settings_read_ms = 0;
+  };
+  Zen& zen() { return zen_; }
+  // While listening: `output` with the microphone and what is recognized
+  // so far after the composition (shown, not kept as the last output).
+  void DecorateForVoice(commands::Output* output) const;
+
  private:
   TipInputModeManager input_mode_manager_;
   int32_t focus_revision_ = 0;
@@ -62,6 +83,7 @@ class TipThreadContext {
   // See https://github.com/google/mozc/issues/819 for details.
   // TODO(https://github.com/google/mozc/issues/821): Remove this workaround.
   bool use_async_lock_in_key_handler_ = false;
+  Zen zen_;
 };
 
 }  // namespace tsf

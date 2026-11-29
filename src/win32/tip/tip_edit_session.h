@@ -90,6 +90,14 @@ class TipEditSession {
   // is shown (REFRESH_SUGGESTION), when it converted in the background.
   static bool RefreshAsync(TipTextService* text_service, ITfContext* context);
 
+  // Mozc Zen: begins an async edit session to show the last output again
+  // (with the microphone while listening, see TipThreadContext).
+  static bool RedrawAsync(TipTextService* text_service, ITfContext* context);
+  // Mozc Zen: begins an async edit session to insert recognized speech
+  // (INSERT_SPOKEN_TEXT).
+  static bool InsertSpokenTextAsync(TipTextService* text_service,
+                                    ITfContext* context, std::string text);
+
   // Begins an async edit session to submit the current candidate.
   static bool SubmitAsync(TipTextService* text_service, ITfContext* context);
   // Begins an async edit session to cancel the current composition.

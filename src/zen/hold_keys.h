@@ -99,6 +99,10 @@ class HoldKeys {
     return voice_ == Voice::kTalking || voice_ == Voice::kRecognizing;
   }
   bool peeking() const { return peeking_; }
+  // The voice key is down and held back (before or after the hold time).
+  bool holding_voice() const {
+    return voice_ == Voice::kPressed || voice_ == Voice::kTalking;
+  }
 
  private:
   enum class Voice { kIdle, kPressed, kTalking, kRecognizing };

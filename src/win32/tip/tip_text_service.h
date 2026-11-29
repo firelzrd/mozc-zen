@@ -66,6 +66,10 @@ class TipTextService : public IUnknown {
   // context after `delay_ms`, as Output.refresh_after_ms says (the server
   // converts in the background and cannot call back).
   virtual void ScheduleRefresh(int delay_ms) = 0;
+  // Mozc Zen: the timers of the keys that act when held (tip_zen_keys.h);
+  // a timer repeats until it is stopped.
+  virtual void SetZenTimer(UINT_PTR timer, int delay_ms) = 0;
+  virtual void KillZenTimer(UINT_PTR timer) = 0;
 
   // Returns the GUID atom for the display attributes.
   virtual TfGuidAtom input_attribute() const = 0;

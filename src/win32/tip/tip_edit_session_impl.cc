@@ -472,8 +472,11 @@ HRESULT DoEditSessionInComposition(TipTextService* text_service,
   if (FAILED(result)) {
     return result;
   }
+  // Mozc Zen: the microphone while listening, shown but not kept.
+  Output shown = output;
+  text_service->GetThreadContext()->DecorateForVoice(&shown);
   return UpdatePreeditAndComposition(text_service, context, write_cookie,
-                                     output);
+                                     shown);
 }
 
 HRESULT DoEditSessionAfterComposition(TipTextService* text_service,

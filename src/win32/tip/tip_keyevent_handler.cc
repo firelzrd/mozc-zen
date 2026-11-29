@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -55,6 +56,7 @@
 #include "win32/tip/tip_surrounding_text.h"
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
+#include "win32/tip/tip_zen_keys.h"
 
 namespace mozc {
 namespace win32 {
@@ -175,6 +177,12 @@ HRESULT OnTestKey(TipTextService* text_service, ITfContext* context,
   if (!GetOpenAndMode(text_service, context, &open, &logical_mode,
                       &visible_mode)) {
     *eaten = FALSE;
+    return S_OK;
+  }
+
+  // Mozc Zen: the keys that act when held (Space for voice input).
+  if (TipZenKeys::OnTestKey(text_service, context, open, is_key_down, wparam,
+                            eaten)) {
     return S_OK;
   }
 
@@ -314,6 +322,13 @@ HRESULT OnKey(TipTextService* text_service, ITfContext* context,
   if (!GetOpenAndMode(text_service, context, &open, &logical_mode,
                       &visible_mode)) {
     *eaten = FALSE;
+    return S_OK;
+  }
+
+  // Mozc Zen: the keys that act when held (Space for voice input); the
+  // usual handling (this function) for the keys they hold back.
+  if (TipZenKeys::OnKey(text_service, context, open, is_key_down, wparam,
+                        lparam, eaten, &OnKey)) {
     return S_OK;
   }
 

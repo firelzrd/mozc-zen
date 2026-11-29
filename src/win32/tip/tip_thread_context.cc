@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -32,7 +33,9 @@
 #include <cstdint>
 #include <limits>
 
+#include "base/util.h"
 #include "base/win32/win_util.h"
+#include "protocol/commands.pb.h"
 #include "win32/tip/tip_input_mode_manager.h"
 
 namespace mozc {
@@ -50,6 +53,24 @@ TipInputModeManager::Config GetConfig() {
 }  // namespace
 
 TipThreadContext::TipThreadContext() : input_mode_manager_(GetConfig()) {}
+
+void TipThreadContext::DecorateForVoice(commands::Output* output) const {
+  if (!zen_.hold_keys.listening()) {
+    return;
+  }
+  commands::Preedit* preedit = output->mutable_preedit();
+  commands::Preedit::Segment* segment = preedit->add_segment();
+  const std::string text = "🎤" + zen_.partial;
+  segment->set_annotation(commands::Preedit::Segment::UNDERLINE);
+  segment->set_value(text);
+  segment->set_value_length(Util::CharsLen(text));
+  segment->set_key("");
+  uint32_t length = 0;
+  for (const auto& s : preedit->segment()) {
+    length += s.value_length();
+  }
+  preedit->set_cursor(length);
+}
 
 void TipThreadContext::IncrementFocusRevision() {
   if (focus_revision_ < std::numeric_limits<int32_t>::max()) {

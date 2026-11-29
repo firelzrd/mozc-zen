@@ -76,6 +76,7 @@
 #include "win32/tip/tip_status.h"
 #include "win32/tip/tip_thread_context.h"
 #include "win32/tip/tip_ui_handler.h"
+#include "win32/tip/tip_zen_keys.h"
 
 namespace mozc {
 namespace win32 {
@@ -976,6 +977,19 @@ class TipTextServiceImpl
     PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
   }
 
+  void SetZenTimer(UINT_PTR timer, int delay_ms) override {
+    if (::IsWindow(task_window_handle_)) {
+      ::SetTimer(task_window_handle_, timer,
+                 static_cast<UINT>(std::max(delay_ms, 1)), nullptr);
+    }
+  }
+
+  void KillZenTimer(UINT_PTR timer) override {
+    if (::IsWindow(task_window_handle_)) {
+      ::KillTimer(task_window_handle_, timer);
+    }
+  }
+
   void ScheduleRefresh(int delay_ms) override {
     if (!::IsWindow(task_window_handle_)) {
       return;
@@ -1366,8 +1380,22 @@ class TipTextServiceImpl
         self->OnRefresh();
         return 0;
       }
+      if (message == WM_TIMER && TipZenKeys::IsTimer(wparam)) {
+        self->OnZenTimer(wparam);
+        return 0;
+      }
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
+  }
+
+  void OnZenTimer(UINT_PTR timer) {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (SUCCEEDED(thread_mgr_->GetFocus(&document_manager)) &&
+        document_manager) {
+      document_manager->GetBase(&context);
+    }
+    TipZenKeys::OnTimer(this, context.get(), timer);
   }
 
   void OnRefresh() {
