@@ -33,8 +33,9 @@ Set MOZC_SHERPA_PREFIX (e.g. with --repo_env=MOZC_SHERPA_PREFIX=/path) to a
 directory with include/sherpa-onnx/c-api/c-api.h (see
 experiments/asr/setup_sherpa.sh). The library itself,
 libsherpa-onnx-mozczen.so, is loaded at run time (voice/voice_input.cc), so
-ONNX Runtime's own abseil and protobuf stay apart from Mozc's. Voice input
-also links PulseAudio (libpulse-simple). Without the prefix,
+ONNX Runtime's own abseil and protobuf stay apart from Mozc's (on Windows
+sherpa-onnx-c-api.dll). The microphone is //voice:microphone. Without the
+prefix,
 @sherpa_onnx//:sherpa_onnx is empty and MOZC_HAVE_SHERPA is not defined, so
 Mozc builds without voice input.
 """
@@ -49,7 +50,10 @@ cc_library(
     hdrs = ["include/sherpa-onnx/c-api/c-api.h"],
     includes = ["include"],
     defines = ["MOZC_HAVE_SHERPA"],
-    linkopts = ["-lpulse-simple", "-lpulse", "-ldl"],
+    linkopts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["-ldl"],
+    }),
 )
 """
 

@@ -37,9 +37,11 @@
 #include "absl/log/log.h"
 
 #ifdef MOZC_HAVE_SHERPA
+#ifdef _WIN32
+#include <windows.h>
+#else  // _WIN32
 #include <dlfcn.h>
-#include <pulse/error.h>
-#include <pulse/simple.h>
+#endif  // _WIN32
 
 #include <algorithm>
 #include <chrono>
@@ -56,6 +58,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
 #include "sherpa-onnx/c-api/c-api.h"
+#include "voice/microphone.h"
 #endif  // MOZC_HAVE_SHERPA
 
 namespace mozc::voice {
@@ -63,7 +66,7 @@ namespace mozc::voice {
 #ifdef MOZC_HAVE_SHERPA
 namespace {
 
-constexpr int kSampleRate = 16000;
+constexpr int kSampleRate = Microphone::kSampleRate;
 // Microphone reads: small, so that stopping is quick.
 constexpr int kReadSamples = kSampleRate / 50;  // 20 ms
 // Kept recording after the key is released: the end of the last word.
@@ -80,7 +83,8 @@ constexpr float kMinSilenceSeconds = 0.4f;
 constexpr int kCutAfterSpeech = static_cast<int>(kSampleRate * 0.2f);
 
 // The sherpa-onnx C API from libsherpa-onnx-mozczen.so (see
-// experiments/asr/setup_sherpa.sh), loaded at run time.
+// experiments/asr/setup_sherpa.sh; on Windows sherpa-onnx-c-api.dll next to
+// the program), loaded at run time.
 struct Sherpa {
   decltype(&SherpaOnnxCreateOfflineRecognizer) create_recognizer;
   decltype(&SherpaOnnxDestroyOfflineRecognizer) destroy_recognizer;
@@ -101,30 +105,53 @@ struct Sherpa {
   decltype(&SherpaOnnxDestroySpeechSegment) destroy_segment;
 };
 
-// First found of $MOZC_ZEN_SHERPA_LIB and
-// /usr{/local,}/lib/mozc-zen/libsherpa-onnx-mozczen.so; never unloaded.
+#ifdef _WIN32
+using LibraryHandle = HMODULE;
+LibraryHandle OpenLibrary(const std::string& path) {
+  return ::LoadLibraryA(path.c_str());
+}
+void* Symbol(LibraryHandle handle, const char* name) {
+  return reinterpret_cast<void*>(::GetProcAddress(handle, name));
+}
+#else   // _WIN32
+using LibraryHandle = void*;
+LibraryHandle OpenLibrary(const std::string& path) {
+  return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+}
+void* Symbol(LibraryHandle handle, const char* name) {
+  return dlsym(handle, name);
+}
+#endif  // _WIN32
+
+// First found of $MOZC_ZEN_SHERPA_LIB and, on Linux,
+// /usr{/local,}/lib/mozc-zen/libsherpa-onnx-mozczen.so, on Windows
+// sherpa-onnx-c-api.dll (from the program's directory); never unloaded.
 const Sherpa* LoadSherpa() {
   static const Sherpa* const sherpa = []() -> const Sherpa* {
     std::vector<std::string> paths;
     if (const char* env = std::getenv("MOZC_ZEN_SHERPA_LIB"); env && *env) {
       paths.push_back(env);
     }
+#ifdef _WIN32
+    paths.push_back("sherpa-onnx-c-api.dll");
+#else   // _WIN32
     paths.push_back("/usr/local/lib/mozc-zen/libsherpa-onnx-mozczen.so");
     paths.push_back("/usr/lib/mozc-zen/libsherpa-onnx-mozczen.so");
-    void* handle = nullptr;
+#endif  // _WIN32
+    LibraryHandle handle = nullptr;
     for (const std::string& path : paths) {
-      handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+      handle = OpenLibrary(path);
       if (handle != nullptr) break;
     }
     if (handle == nullptr) {
-      LOG(INFO) << "voice input disabled: no libsherpa-onnx-mozczen.so";
+      LOG(INFO) << "voice input disabled: no sherpa-onnx library";
       return nullptr;
     }
     auto* s = new Sherpa;
     bool ok = true;
     auto get = [&](auto& fn, const char* name) {
       fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(
-          dlsym(handle, name));
+          Symbol(handle, name));
       ok = ok && fn != nullptr;
     };
     get(s->create_recognizer, "SherpaOnnxCreateOfflineRecognizer");
@@ -145,7 +172,7 @@ const Sherpa* LoadSherpa() {
     get(s->vad_reset, "SherpaOnnxVoiceActivityDetectorReset");
     get(s->destroy_segment, "SherpaOnnxDestroySpeechSegment");
     if (!ok) {
-      LOG(WARNING) << "voice input disabled: libsherpa-onnx-mozczen.so lacks "
+      LOG(WARNING) << "voice input disabled: the sherpa-onnx library lacks "
                       "the C API";
       delete s;
       return nullptr;
@@ -154,6 +181,26 @@ const Sherpa* LoadSherpa() {
   }();
   return sherpa;
 }
+
+// For tests: samples played as the microphone, at real-time pace; silence
+// after the end.
+class FakeMicrophone : public Microphone {
+ public:
+  explicit FakeMicrophone(const std::vector<float>& samples)
+      : samples_(samples) {}
+  bool Read(float* samples, size_t count) override {
+    std::this_thread::sleep_for(
+        std::chrono::milliseconds(1000 * count / kSampleRate));
+    for (size_t i = 0; i < count; ++i) {
+      samples[i] = pos_ < samples_.size() ? samples_[pos_++] : 0.0f;
+    }
+    return true;
+  }
+
+ private:
+  const std::vector<float>& samples_;
+  size_t pos_ = 0;
+};
 
 float PeakFrameRms(const float* samples, size_t size) {
   float peak = 0;
@@ -297,38 +344,14 @@ class VoiceInputImpl : public VoiceInput {
   void CaptureLoop(uint64_t session,
                    const SherpaOnnxVoiceActivityDetector* vad) {
     if (vad != nullptr) sherpa_.vad_reset(vad);
-    const pa_sample_spec spec = {PA_SAMPLE_FLOAT32LE, kSampleRate, 1};
-    pa_buffer_attr attr = {};
-    attr.maxlength = static_cast<uint32_t>(-1);
-    attr.fragsize = kReadSamples * sizeof(float);
-    int error = 0;
-    pa_simple* stream = nullptr;
-    const bool fake = !options_.fake_microphone.empty();
-    size_t fake_pos = 0;
-    if (!fake) {
-      stream = pa_simple_new(nullptr, "Mozc Zen", PA_STREAM_RECORD, nullptr,
-                             "voice input", &spec, nullptr, &attr, &error);
-      if (stream == nullptr) {
-        LOG(WARNING) << "voice input: cannot open the microphone: "
-                     << pa_strerror(error);
-      }
-    }
+    std::unique_ptr<Microphone> microphone =
+        options_.fake_microphone.empty()
+            ? OpenMicrophone()
+            : std::make_unique<FakeMicrophone>(options_.fake_microphone);
     std::vector<float> chunk(kReadSamples);
     bool ended = false;  // by Finish(), not cancelled
-    while (stream != nullptr || fake) {
-      if (fake) {
-        // Real-time pace; silence after the end.
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        for (float& v : chunk) {
-          v = fake_pos < options_.fake_microphone.size()
-                  ? options_.fake_microphone[fake_pos++]
-                  : 0.0f;
-        }
-      } else if (pa_simple_read(stream, chunk.data(),
-                                chunk.size() * sizeof(float), &error) < 0) {
-        LOG(WARNING) << "voice input: " << pa_strerror(error);
-        break;
-      }
+    while (microphone != nullptr &&
+           microphone->Read(chunk.data(), chunk.size())) {
       // The VAD is used by this thread only (one recording at a time).
       if (vad != nullptr) {
         sherpa_.vad_accept(vad, chunk.data(),
@@ -351,7 +374,7 @@ class VoiceInputImpl : public VoiceInput {
         jobs_.push_back({.session = session_, .kind = Job::kPartial});
       }
     }
-    if (stream != nullptr) pa_simple_free(stream);
+    microphone.reset();
     if (vad != nullptr && ended) sherpa_.vad_flush(vad);
     absl::MutexLock lock(mutex_);
     if (vad != nullptr && ended && session == session_) TakeSegments(vad);

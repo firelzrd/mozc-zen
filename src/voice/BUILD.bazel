@@ -27,15 +27,34 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-load("//:build_defs.bzl", "mozc_cc_library")
+load("//:build_defs.bzl", "mozc_cc_library", "mozc_select")
 
 package(default_visibility = ["//:__subpackages__"])
+
+# The default microphone: PulseAudio on Linux, WASAPI on Windows.
+mozc_cc_library(
+    name = "microphone",
+    srcs = mozc_select(
+        linux = ["microphone_pulse.cc"],
+        windows = ["microphone_wasapi.cc"],
+    ),
+    hdrs = ["microphone.h"],
+    linkopts = mozc_select(
+        linux = [
+            "-lpulse-simple",
+            "-lpulse",
+        ],
+        windows = ["ole32.lib"],
+    ),
+    deps = ["@com_google_absl//absl/log"],
+)
 
 mozc_cc_library(
     name = "voice_input",
     srcs = ["voice_input.cc"],
     hdrs = ["voice_input.h"],
     deps = [
+        ":microphone",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/strings",
