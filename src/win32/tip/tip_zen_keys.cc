@@ -32,7 +32,9 @@
 #include <msctf.h>
 #include <windows.h>
 
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <utility>
@@ -62,6 +64,28 @@ constexpr LPARAM kSpaceDownLParam = 1 | (0x39 << 16);
 
 // Inside a held-back key sent through the usual handling (which calls us).
 thread_local bool g_tapping = false;
+
+// Diagnostics: appended to %TEMP%\mozc-zen-tip.log when that file exists.
+void ZenLog(const char* format, ...) {
+  static const std::wstring path = [] {
+    wchar_t dir[MAX_PATH] = {};
+    const DWORD n = ::GetTempPathW(MAX_PATH, dir);
+    return n == 0 ? std::wstring() : std::wstring(dir) + L"mozc-zen-tip.log";
+  }();
+  if (path.empty() ||
+      ::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    return;
+  }
+  FILE* file = nullptr;
+  if (_wfopen_s(&file, path.c_str(), L"a") != 0 || file == nullptr) return;
+  std::fprintf(file, "%llu %lu ", ::GetTickCount64(), ::GetCurrentThreadId());
+  va_list args;
+  va_start(args, format);
+  std::vfprintf(file, format, args);
+  va_end(args);
+  std::fputc('\n', file);
+  std::fclose(file);
+}
 
 bool IsDown(int vk) { return (::GetKeyState(vk) & 0x8000) != 0; }
 
@@ -103,6 +127,8 @@ HoldKeys::Context ContextOf(TipThreadContext::Zen& zen, bool open) {
 // preedit), or not.
 void ShowListening(TipTextService* text_service, ITfContext* context) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
+  ZenLog("show listening=%d context=%d partial=%zu", zen.hold_keys.listening(),
+         context != nullptr, zen.partial.size());
   if (context == nullptr) return;
   if (zen.hold_keys.listening()) {
     TipEditSession::VoiceOverlayAsync(text_service, context, /*show=*/true,
@@ -127,6 +153,9 @@ void PrepareVoice(TipTextService* text_service) {
 bool Apply(TipTextService* text_service, ITfContext* context,
            const HoldKeys::Effects& effects, TipZenKeys::UsualOnKey usual) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
+  ZenLog("apply cancel=%d taps=%zu start=%d finish=%d redraw=%d consumed=%d",
+         effects.cancel_voice, effects.taps.size(), effects.start_voice,
+         effects.finish_voice, effects.redraw, effects.consumed);
   for (const HoldKeys::Timer timer : effects.stop_timers) {
     if (timer == HoldKeys::Timer::kVoice) {
       text_service->KillZenTimer(kVoiceHoldTimer);
@@ -156,6 +185,7 @@ bool Apply(TipTextService* text_service, ITfContext* context,
     zen.recording = voice::VoiceClient().Start();
     zen.partial.clear();
     zen.failed_polls = 0;
+    ZenLog("start recording=%llu", zen.recording);
   }
   if (effects.finish_voice && zen.recording != 0) {
     voice::VoiceClient().Finish(zen.recording);
@@ -182,8 +212,14 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
     return false;
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
+  ZenLog("testkey vk=%u down=%d open=%d holding=%d listening=%d swallow=%d "
+         "voice_down=%d",
+         static_cast<unsigned>(wparam), is_key_down, open,
+         zen.hold_keys.holding_voice(), zen.hold_keys.listening(),
+         zen.swallow_voice_key, zen.voice_key_down);
   if (IsVoiceKey(wparam)) {
-    if (zen.hold_keys.holding_voice() || zen.swallow_voice_key) {
+    if (zen.hold_keys.holding_voice() || zen.swallow_voice_key ||
+        zen.voice_key_down) {
       *eaten = TRUE;  // repeats and the release while held
       return true;
     }
@@ -218,9 +254,19 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
   const bool voice_key = IsVoiceKey(wparam);
-  if (voice_key && zen.swallow_voice_key) {
-    // The voice process could not record this press: no Space flood.
-    if (!is_key_down) zen.swallow_voice_key = false;
+  ZenLog("key vk=%u down=%d open=%d holding=%d listening=%d swallow=%d "
+         "voice_down=%d",
+         static_cast<unsigned>(wparam), is_key_down, open,
+         zen.hold_keys.holding_voice(), zen.hold_keys.listening(),
+         zen.swallow_voice_key, zen.voice_key_down);
+  if (voice_key && (zen.swallow_voice_key ||
+                    (zen.voice_key_down && !zen.hold_keys.holding_voice()))) {
+    // The voice input could not record this press, or ended while it is
+    // held: its repeats and release are swallowed (no Space flood).
+    if (!is_key_down) {
+      zen.swallow_voice_key = false;
+      zen.voice_key_down = false;
+    }
     *eaten = TRUE;
     return true;
   }
@@ -234,6 +280,10 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
       voice_key ? HoldKeys::Key::kVoice : HoldKeys::Key::kOther, !is_key_down,
       ContextOf(zen, open));
   Apply(text_service, context, effects, usual);
+  if (voice_key) {
+    // Down while the voice input has this press; up ends it.
+    zen.voice_key_down = is_key_down && zen.hold_keys.holding_voice();
+  }
   if (effects.consumed) {
     *eaten = TRUE;
     return true;
@@ -249,6 +299,8 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
                          UINT_PTR timer) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
   if (timer == kVoiceHoldTimer) {
+    ZenLog("hold timer recording=%llu holding=%d", zen.recording,
+           zen.hold_keys.holding_voice());
     text_service->KillZenTimer(kVoiceHoldTimer);
     if (zen.hold_keys.holding_voice() && zen.recording == 0) {
       // Not recording yet (the voice process was starting): once more.
@@ -279,6 +331,9 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
   }
   const std::optional<voice::VoiceClient::State> state =
       voice::VoiceClient().Poll(zen.recording);
+  ZenLog("poll recording=%llu ok=%d done=%d partial=%zu failed=%d",
+         zen.recording, state.has_value(), state.has_value() && state->done,
+         state.has_value() ? state->partial.size() : 0, zen.failed_polls);
   if (!state.has_value()) {
     if (++zen.failed_polls > kMaxFailedPolls) {
       // The voice process is gone: give up on this recording.

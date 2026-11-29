@@ -67,6 +67,9 @@ class TipThreadContext {
     // The voice process could not record for this press of the voice key:
     // the rest of it (repeats, the release) is swallowed.
     bool swallow_voice_key = false;
+    // A press of the voice key that the voice input took is still down: its
+    // repeats and release are swallowed even after the voice input ended.
+    bool voice_key_down = false;
     uint64_t prepared_ms = 0;  // the voice process checked for
     // The voice settings, read now and then from the server.
     bool voice_enabled = false;
