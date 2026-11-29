@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -29,6 +30,7 @@
 
 #include "session/key_info_util.h"
 
+#include <algorithm>
 #include <istream>
 #include <memory>
 #include <sstream>
@@ -106,20 +108,42 @@ std::vector<KeyInformation> ExtractSortedDirectModeKeysFromFile(
 
 std::vector<KeyInformation> KeyInfoUtil::ExtractSortedDirectModeKeys(
     const config::Config& config) {
+  std::vector<KeyInformation> result;
   const config::Config::SessionKeymap& keymap = config.session_keymap();
-  if (keymap == Config::CUSTOM) {
-    const std::string& custom_keymap_table = config.custom_keymap_table();
-    if (custom_keymap_table.empty()) {
+  if (keymap == Config::CUSTOM && !config.custom_keymap_table().empty()) {
+    std::istringstream ifs(config.custom_keymap_table());
+    result = ExtractSortedDirectModeKeysFromStream(&ifs);
+  } else {
+    if (keymap == Config::CUSTOM) {
       LOG(WARNING) << "custom_keymap_table is empty. use default setting";
-      const char* default_keymapfile = keymap::KeyMapManager::GetKeyMapFileName(
-          config::ConfigHandler::GetDefaultKeyMap());
-      return ExtractSortedDirectModeKeysFromFile(default_keymapfile);
     }
-    std::istringstream ifs(custom_keymap_table);
-    return ExtractSortedDirectModeKeysFromStream(&ifs);
+    const char* keymap_file = keymap::KeyMapManager::GetKeyMapFileName(
+        keymap == Config::CUSTOM ? config::ConfigHandler::GetDefaultKeyMap()
+                                 : keymap);
+    result = ExtractSortedDirectModeKeysFromFile(keymap_file);
   }
-  const char* keymap_file = keymap::KeyMapManager::GetKeyMapFileName(keymap);
-  return ExtractSortedDirectModeKeysFromFile(keymap_file);
+
+  // The overlays add keys as KeyMapManager(config) applies them; Mozc Zen's
+  // Henkan / Muhenkan overlay is applied whatever the keymap when it is on.
+  std::vector<Config::SessionKeymap> overlays;
+  for (const int overlay : config.overlay_keymaps()) {
+    overlays.push_back(static_cast<Config::SessionKeymap>(overlay));
+  }
+  if (config.zen_config().henkan_muhenkan_on_off()) {
+    overlays.push_back(Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF);
+  }
+  for (const Config::SessionKeymap overlay : overlays) {
+    if (const char* file = keymap::KeyMapManager::GetKeyMapFileName(overlay);
+        file != nullptr) {
+      const std::vector<KeyInformation> keys =
+          ExtractSortedDirectModeKeysFromFile(file);
+      result.insert(result.end(), keys.begin(), keys.end());
+    }
+  }
+
+  absl::c_sort(result);
+  result.erase(std::unique(result.begin(), result.end()), result.end());
+  return result;
 }
 
 bool KeyInfoUtil::ContainsKey(absl::Span<const KeyInformation> sorted_keys,

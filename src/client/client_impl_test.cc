@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -426,6 +427,8 @@ TEST_F(ClientImplTest, IsDirectModeCommandPresetTest) {
   SetMockOutput(mock_output);
 
   config::Config config = config::ConfigHandler::DefaultConfig();
+  // The presets' own keys, without Mozc Zen's Henkan / Muhenkan overlay.
+  config.mutable_zen_config()->set_henkan_muhenkan_on_off(false);
   config.set_session_keymap(config::Config::ATOK);
   client_->SetConfig(config);
   {

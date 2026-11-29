@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -86,6 +87,31 @@ TEST(KeyInfoUtilTest, ExtractSortedDirectModeKeys) {
   for (size_t i = 0; i < expected.size(); ++i) {
     EXPECT_EQ(actual[i], expected[i]);
   }
+}
+
+TEST(KeyInfoUtilTest, HenkanTurnsTheImeOnOverAnyKeymap) {
+  Config config;
+  ConfigHandler::GetDefaultConfig(&config);
+  config.set_session_keymap(Config::CUSTOM);
+  config.set_custom_keymap_table(
+      "status\tkey\tcommand\n"
+      "DirectInput\tCtrl j\tIMEOn\n");
+  commands::KeyEvent henkan;
+  ASSERT_TRUE(KeyParser::ParseKey("Henkan", &henkan));
+
+  config.mutable_zen_config()->set_henkan_muhenkan_on_off(false);
+  EXPECT_FALSE(KeyInfoUtil::ContainsKey(
+      KeyInfoUtil::ExtractSortedDirectModeKeys(config), henkan));
+
+  config.mutable_zen_config()->set_henkan_muhenkan_on_off(true);
+  EXPECT_TRUE(KeyInfoUtil::ContainsKey(
+      KeyInfoUtil::ExtractSortedDirectModeKeys(config), henkan));
+
+  // The overlay chosen in the keymap settings counts as well.
+  config.mutable_zen_config()->set_henkan_muhenkan_on_off(false);
+  config.add_overlay_keymaps(Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF);
+  EXPECT_TRUE(KeyInfoUtil::ContainsKey(
+      KeyInfoUtil::ExtractSortedDirectModeKeys(config), henkan));
 }
 
 TEST(KeyInfoUtilTest, ContainsKey) {
