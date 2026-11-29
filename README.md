@@ -7,7 +7,7 @@ https://github.com/user-attachments/assets/5d4c5889-e742-4c3b-bb3b-748eb3e39be7
 
 （変換と音声認識の結果は、Mozc Zen 1.0.0 のエンジンが実際に出したものを再生しています。音声は VOICEVOX:春日部つむぎ。）
 
-Mozc Zen は、Linux（fcitx5）向けの日本語入力システムです。
+Mozc Zen は、Windows と Linux（fcitx5）向けの日本語入力システムです。
 [Mozc](https://github.com/google/mozc) をもとに、ニューラルかな漢字変換と音声入力を組み合わせています。
 
 打つそばから変換された文が表示され、Enter を押せば確定します。
@@ -79,7 +79,21 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 パッケージ
 ----------
 
-[Releases](https://github.com/firelzrd/mozc-zen/releases) に、次のディストリビューション向けのパッケージがあります。
+[Releases](https://github.com/firelzrd/mozc-zen/releases) に、Windows 用のインストーラーと Linux 用のパッケージがあります。
+
+### Windows
+
+`mozc-zen-X.Y.Z-x64.msi` 一つに、本体、変換モデル、音声認識のモデルがすべて入っています（約 240 MB）。
+
+実行してインストールしたら、サインインし直してください（以前の版を入れていたときは、再起動を求められることがあります）。
+入力方式の一覧に「Mozc Zen」が加わります。
+
+動作環境：Windows 10 1809 以降または Windows 11 の x64 版、AVX2 対応の CPU。
+インストーラーには署名がないので、初回は Windows SmartScreen の警告が出ることがあります。
+
+### Linux
+
+次のディストリビューション向けのパッケージがあります。
 
 | ディストリビューション | 形式 |
 |---|---|
@@ -104,6 +118,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 古い CPU や低電力の CPU では、設定ツールで変換モデルを軽い方（XSmall）にしてください。
 
 使い方の詳細（キー操作、設定、ユーザーデータの場所など）は [packaging/README](packaging/README) にあります。
+Windows でもキー操作と設定は同じで、設定ツールは入力モードの表示（タスクバーの「あ」など）を右クリックしたメニューから開けます。
 
 ビルド
 ------
@@ -112,7 +127,9 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 対応ディストリビューションの新しいコンテナでは、`packaging/install_deps.sh` が必要なものを入れます。
 ダウンロードするものは、`packaging/fetch.sh` で版とチェックサムを固定しています。
 
-`vX.Y.Z` のタグを push すると、`.github/workflows/release.yml` がすべてのディストリビューション向けにビルドし、リリースの下書きを作ります。
+Windows 用のインストーラーは、`.github/workflows/windows.yml`（GitHub Actions）でビルドします。
+
+`vX.Y.Z` のタグを push すると、`.github/workflows/release.yml` が Windows とすべてのディストリビューション向けにビルドし、リリースの下書きを作ります。
 `scripts/release patch|minor|major|X.Y.Z` は、版の更新からリリースの公開までを一度に行います（`--dry-run` で内容だけ確認できます）。
 
 ライセンス
@@ -124,7 +141,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 - パッケージには、llama.cpp（MIT）、sherpa-onnx（Apache-2.0）と ONNX Runtime（MIT）およびその依存物を含みます。
 - モデルのライセンスは、zenz-v3.2 が CC-BY-SA 4.0、ReazonSpeech k2 v2 が Apache-2.0、Silero VAD が MIT です。
 
-詳しくは各パッケージの copyright ファイルを見てください。
+詳しくは各パッケージの copyright ファイル（Windows 版はインストール先の licenses フォルダー）を見てください。
 
 謝辞
 ----
