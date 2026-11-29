@@ -1,0 +1,134 @@
+// Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of Google Inc. nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#ifndef MOZC_ZENZ_ZENZ_MODEL_H_
+#define MOZC_ZENZ_ZENZ_MODEL_H_
+
+#include <atomic>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "absl/base/thread_annotations.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/string_view.h"
+#include "absl/synchronization/mutex.h"
+
+namespace mozc::zenz {
+
+// Kana-kanji conversion with a zenz model (GPT-2, GGUF) on llama.cpp.
+// https://huggingface.co/Miwa-Keita (zenz-v3.x; CC-BY-SA 4.0)
+//
+// Prompt (zenz-v3; empty parts are omitted, right context needs v3.2):
+//   <left context><right context><katakana><output></s>
+//
+// Thread-safe: calls are serialized by a mutex.
+class ZenzModel {
+ public:
+  struct Options {
+    int n_threads = 4;
+    // Context characters kept from the left / right context.
+    int max_left_context_chars = 40;
+    int max_right_context_chars = 40;
+  };
+
+  struct Candidate {
+    std::string value;
+    // Log probability of the whole output including </s>.
+    double log_prob = 0.0;
+  };
+
+  // Returns an error if MOZC_HAVE_LLAMA is not defined or loading fails.
+  static absl::StatusOr<std::unique_ptr<ZenzModel>> Create(
+      const std::string& gguf_path, const Options& options);
+
+  ZenzModel(const ZenzModel&) = delete;
+  ZenzModel& operator=(const ZenzModel&) = delete;
+  ~ZenzModel();
+
+  struct GreedyResult {
+    std::string value;
+    // Probability of each character of `value` (a character made of several
+    // byte tokens gets their product; the end-of-output probability is not
+    // included).
+    std::vector<double> char_probs;
+  };
+
+  // Greedy decoding for live conversion, cheap enough for every keystroke:
+  // the key/value cache of the previous call is reused for the common prompt
+  // prefix, and the previous output is verified as a draft in one batch (its
+  // longest prefix that greedy decoding would produce is accepted, decoding
+  // continues from the first mismatch), so the result is exactly that of
+  // plain greedy decoding.
+  //
+  // If `cancel` becomes true while decoding, returns an empty result early
+  // (the cache stays consistent and serves as the draft next time).
+  GreedyResult ConvertGreedy(absl::string_view left_context,
+                             absl::string_view right_context,
+                             absl::string_view reading,
+                             const std::atomic<bool>* cancel = nullptr)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+  struct Prediction {
+    std::string reading;  // hiragana (katakana-only words become hiragana)
+    // Product of the characters' probabilities.
+    double prob = 0.0;
+  };
+  // Predicts how the reading goes on after `reading` (hiragana, may be
+  // empty): the model continues the input (as azooKey's input prediction),
+  // greedily, up to and including the next punctuation (one right at the
+  // start goes on to the next), at most `max_chars` characters. Clears the
+  // greedy cache.
+  Prediction PredictReading(absl::string_view left_context,
+                            absl::string_view reading, int max_chars,
+                            const std::atomic<bool>* cancel = nullptr)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Beam search. `reading` is hiragana (other characters are passed as is).
+  // Returns up to `beam_width` finished outputs, best first.
+  std::vector<Candidate> Convert(absl::string_view left_context,
+                                 absl::string_view right_context,
+                                 absl::string_view reading, int beam_width)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+ private:
+  struct Impl;
+  explicit ZenzModel(std::unique_ptr<Impl> impl);
+
+  absl::Mutex mutex_;
+  std::unique_ptr<Impl> impl_ ABSL_GUARDED_BY(mutex_);
+};
+
+// Hiragana -> katakana (zenz takes katakana input).
+std::string HiraganaToKatakana(absl::string_view s);
+
+}  // namespace mozc::zenz
+
+#endif  // MOZC_ZENZ_ZENZ_MODEL_H_

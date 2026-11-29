@@ -57,6 +57,10 @@ mozc_cc_library(
         "//prediction:__pkg__",
         # For //rewriter:language_aware_rewriter.
         "//rewriter:__pkg__",
+        # For //zenz:zenz_supplemental_model (user dictionary words).
+        "//zenz:__pkg__",
+        # For //unix/fcitx5:mozc_direct_client (user dictionary reload).
+        "//unix/fcitx5:__pkg__",
     ],
     deps = [
         ":dictionary_token",
@@ -133,6 +137,8 @@ mozc_cc_library(
         "//rewriter:__pkg__",
     ],
     deps = [
+        "@com_google_absl//absl/synchronization",
+        "@com_google_absl//absl/base:core_headers",
         ":dictionary_interface",
         ":dictionary_token",
         ":pos_matcher",
@@ -169,6 +175,7 @@ mozc_cc_test(
         "user_dictionary_test.cc",
     ],
     deps = [
+        "//base:system_util",
         ":dictionary_interface",
         ":dictionary_mock",
         ":dictionary_test_util",
@@ -209,6 +216,8 @@ mozc_cc_library(
     hdrs = ["dictionary_token.h"],
     visibility = [
         "//converter:__subpackages__",
+        # For //zenz:zenz_supplemental_model (user dictionary words).
+        "//zenz:__pkg__",
         "//dictionary/system:__subpackages__",
         # For //prediction:dictionary_predictor.
         "//prediction:__pkg__",

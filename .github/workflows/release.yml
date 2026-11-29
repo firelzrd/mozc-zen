@@ -1,0 +1,85 @@
+# Mozc Zen release packages: built in a container of each distribution, and
+# attached to a draft release when a tag vX.Y.Z (= packaging/VERSION) is
+# pushed. Can also be run by hand (Actions tab) to get the packages as
+# artifacts.
+name: Release packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.distro }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { distro: ubuntu22.04, image: 'ubuntu:22.04', format: deb }
+          - { distro: ubuntu24.04, image: 'ubuntu:24.04', format: deb }
+          - { distro: debian12, image: 'debian:12', format: deb }
+          - { distro: fedora, image: 'fedora:latest', format: rpm }
+          - { distro: arch, image: 'archlinux:latest', format: arch }
+    env:
+      MOZC_ZEN_CACHE: /github/home/mozc-zen-cache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          test "v$(cat packaging/VERSION)" = "${GITHUB_REF_NAME}" ||
+            { echo "tag ${GITHUB_REF_NAME} != packaging/VERSION"; exit 1; }
+      - name: Install build dependencies
+        run: packaging/install_deps.sh ${{ matrix.distro }} | tail -1 | tr ' ' '\n' >> "$GITHUB_ENV"
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            /github/home/mozc-zen-cache/bin
+            /github/home/mozc-zen-cache/models
+            /github/home/mozc-zen-cache/src
+          key: mozc-zen-fetch-${{ hashFiles('packaging/fetch.sh', 'src/experiments/zenz/llama_zenz.patch') }}
+      - name: Build
+        run: packaging/build.sh ${{ matrix.format }} out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.distro }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      # Each distribution's packages in a directory of their own: the model
+      # packages (mozc-zen-lm, mozc-zen-voice) of the three deb builds have
+      # the same names, and merging them into one directory wrote them over
+      # each other (a shorter file over a longer one left its tail: apt
+      # refused the .deb). One copy of each name is taken.
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: One file per name
+        run: |
+          mkdir dist
+          for f in artifacts/*/*; do
+            [ -e "dist/$(basename "$f")" ] || cp "$f" dist/
+          done
+          for f in dist/*.deb; do ar t "$f" > /dev/null || { echo "bad $f"; exit 1; }; done
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "Mozc Zen ${GITHUB_REF_NAME#v}" \
+            --notes "Packages: fcitx5-mozc-zen for each distribution (deb: Ubuntu 22.04 / 24.04, Debian 12; rpm: Fedora; pkg.tar.zst: Arch Linux), works by itself; mozc-zen-lm (neural conversion models) and mozc-zen-voice (voice input models) are recommended." \
+            dist/*

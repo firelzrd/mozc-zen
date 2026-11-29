@@ -308,6 +308,10 @@ message KeyEvent {
 
   // Timestamp of this key event in millisecond.
   optional int64 timestamp_msec = 10;
+
+  // The key is held down and this event is an automatic repeat (Mozc Zen:
+  // moving the cut point wraps around at an end only on a fresh press).
+  optional bool is_auto_repeat = 11;
 }
 
 message SessionCommand {
@@ -452,6 +456,19 @@ message SessionCommand {
     // Note: This command resets the internal states (history segments) of the
     // converter.
     REQUEST_NWP = 27;
+
+    // Commit the reading (kana) of the composition as is, even when live
+    // conversion shows a converted text.
+    COMMIT_READING = 28;
+
+    // Recompute the suggestion for the current composition without changing
+    // it, e.g. when a background model has finished (Mozc Zen).
+    REFRESH_SUGGESTION = 29;
+    // Appends text recognized from speech (in text) to the composition: its
+    // reading (in reading, or by reverse conversion) is composed and the
+    // text is kept as the conversion of that part. Also used for accepted
+    // completions.
+    INSERT_SPOKEN_TEXT = 30;
   }
   required CommandType type = 1;
 
@@ -489,6 +506,10 @@ message SessionCommand {
   // Assumes that the entries are sorted by the probability.
   // The most probable event should be at the top.
   repeated CompositionEvent composition_events = 11;
+
+  // The reading of text, for INSERT_SPOKEN_TEXT (else found by reverse
+  // conversion).
+  optional string reading = 12;
 }
 
 message Context {
@@ -705,7 +726,7 @@ message DecoderExperimentParams {
 // Users cannot modify this.
 // In the future each request may be able to be overwritten by Config.
 // The server does not have to obey this request.
-// Next ID: 26
+// Next ID: 28
 message Request {
   // Enable zero query suggestion.
   optional bool zero_query_suggestion = 1
@@ -947,6 +968,14 @@ message Request {
   // e.g. The candidate window should be always visible to propagate the
   // candidate words to TalkBack.
   optional bool is_a11y_talkback_enabled = 25 [default = false];
+
+  // Live conversion: while composing, show the top suggestion as the preedit
+  // when it covers the whole reading, and commit it on Enter (Mozc Zen).
+  optional bool enable_live_conversion = 26 [default = false];
+
+  // No longer used: under live conversion the arrows decide which of the
+  // cut and the blocks they move (Session::LiveIsBlockKey).
+  optional bool live_conversion_swap_segment_keys = 27 [deprecated = true];
 
   // Additional Character Group represents certain group of characters, that can
   // be additionaly requested from the client side, based on font-availability
@@ -1462,6 +1491,10 @@ message Output {
     optional string data_version = 2;
   }
   optional VersionInfo server_version = 26;
+
+  // Mozc Zen, live conversion: while the cut point is placed, how to leave
+  // it ("Esc 解除"), for the frontend to show.
+  optional string live_guide = 100;
 }
 
 message Command {

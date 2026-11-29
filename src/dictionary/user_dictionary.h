@@ -40,6 +40,8 @@
 
 #include "absl/log/check.h"
 #include "absl/strings/string_view.h"
+#include "absl/base/thread_annotations.h"
+#include "absl/synchronization/mutex.h"
 #include "base/thread.h"
 #include "dictionary/dictionary_interface.h"
 #include "dictionary/dictionary_token.h"
@@ -93,9 +95,13 @@ class UserDictionary : public UserDictionaryInterface {
 
   // Streams dictionary entries directly from `ifs`.
   bool Load(std::istream& ifs);
+  // With these entries in addition.
+  bool Load(std::istream& ifs,
+            const std::vector<user_dictionary::UserDictionary::Entry>& extra);
 
   // Reloads dictionary asynchronously
   bool Reload() override;
+  void SetExtraWordFiles(std::vector<std::string> paths) override;
 
   // Waits until reloader finishes
   void WaitForReloader() override;
@@ -122,6 +128,14 @@ class UserDictionary : public UserDictionaryInterface {
   };
 
   void ReloadThreadMain();
+  // The entries of the extra word files.
+  std::vector<user_dictionary::UserDictionary::Entry> ReadExtraWords() const;
+  // A stamp of the files' modification times (the dictionary's and the
+  // extra ones'), 0 if there is none.
+  uint64_t FilesStamp() const;
+
+  mutable absl::Mutex extra_files_mutex_;
+  std::vector<std::string> extra_files_ ABSL_GUARDED_BY(extra_files_mutex_);
 
   std::shared_ptr<const TokensIndex> GetTokens() const {
     return tokens_.load();

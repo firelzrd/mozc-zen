@@ -304,6 +304,13 @@ class UserDictionaryInterface : public DictionaryInterface {
 
   // Reload dictionary data from local disk.
   virtual bool Reload() { return true; }
+
+  // Text files of words loaded with the user dictionary (never written):
+  // "reading<TAB>word[<TAB>part of speech[<TAB>comment]]" per line as the
+  // dictionary tool imports them ('#' starts a comment line; 名詞 if the
+  // part of speech is missing or unknown). Takes effect on the next
+  // Reload(), which also notices when they change.
+  virtual void SetExtraWordFiles(std::vector<std::string> paths) {}
 };
 
 }  // namespace dictionary

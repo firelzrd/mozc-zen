@@ -1,81 +1,139 @@
-[Mozc - a Japanese Input Method Editor designed for multi-platform](https://github.com/google/mozc)
-===================================
+Mozc Zen
+========
 
-Copyright 2010-2026 Google LLC
+**考えるのを邪魔しない日本語入力。**
 
-Mozc is a Japanese Input Method Editor (IME) designed for multi-platform such as
-Android OS, Apple macOS, Chromium OS, GNU/Linux and Microsoft Windows.  This
-OpenSource project originates from
-[Google Japanese Input](http://www.google.com/intl/ja/ime/).
+https://github.com/user-attachments/assets/38519e9e-d12b-4c30-bd92-14ebd1c07f80
 
-Mozc is not an officially supported Google product.
+（変換と音声認識の結果は、Mozc Zen 1.0.0 のエンジンが実際に出したものを再生しています。音声は VOICEVOX:春日部つむぎ。）
 
-Build Status
-------------
+Mozc Zen は、Linux（fcitx5）向けの日本語入力システムです。
+[Mozc](https://github.com/google/mozc) をもとに、ニューラルかな漢字変換と音声入力を組み合わせています。
 
-| Linux | Windows | macOS | Android lib |
-|:-----:|:-------:|:-----:|:-----------:|
-| [![Linux](https://github.com/google/mozc/actions/workflows/linux.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/linux.yaml) | [![Windows](https://github.com/google/mozc/actions/workflows/windows.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/windows.yaml) | [![macOS](https://github.com/google/mozc/actions/workflows/macos.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/macos.yaml) | [![Android lib](https://github.com/google/mozc/actions/workflows/android.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/android.yaml) |
+打つそばから変換された文が表示され、Enter を押せば確定します。
+言いやすいところは話し、難しい言葉は打ち、それを同じ一つの入力の中で混ぜられます。
+長くなれば書き終えた文から自動で確定していきます。
+「変換する」「確定する」という操作を意識せず、書くことだけに集中できる入力を目指しています。
 
+Mozc Zen は非公式のフォークで、Google とは関係がありません。
+もとの Mozc の README は [README.mozc.md](README.mozc.md) にあります。
 
-What's Mozc?
-------------
-For historical reasons, the project name *Mozc* has two different meanings:
+特長
+----
 
-1. Internal code name of Google Japanese Input that is still commonly used
-   inside Google.
-2. Project name to release a subset of Google Japanese Input in the form of
-   source code under OSS license without any warranty nor user support.
+### 1. Space を押さない入力：ライブ変換
 
-In this repository, *Mozc* means the second definition unless otherwise noted.
+- かなを打つと、その場で漢字かな交じりの文に変換されて表示されます。
+  Enter を押せば、表示されているとおりに確定します。
+- **確信の持てないところは、かなのまま残します。**
+  変換モデルが迷う箇所（「からだ」が「体」なのか「から だ」なのか、など）を無理に漢字にせず、どちらの意味でも誤りにならないかなで見せます。
+  打ったそばから勝手な漢字に化けるという、ライブ変換によくある不満を抑えます。
+- Space は「別の候補を見る」ためのキーになり、普段は押す必要がありません。
 
-Detailed differences between Google Japanese Input and Mozc are described in [About Branding](docs/about_branding.md).
+### 2. 文脈を読む、精度の高い変換
 
-For policies on vocabulary and conversion results, see
-[Vocabulary Policy](VOCABULARY_POLICY.md).
+- 変換には、日本語の変換のために学習された言語モデル [zenz](https://huggingface.co/Miwa-Keita)（zenz-v3.2、GPT-2 系）を使います。
+  [llama.cpp](https://github.com/ggml-org/llama.cpp) により、CPU だけで動きます。
+- 入力中の文の前にある文章（アプリ側の文章や、直前に確定した文）を文脈として読むので、「高い精度／高い制度」「完了する／官僚する」のような取り違えに強くなっています。
+- 公開の評価データ [AJIMEE-Bench](https://github.com/azooKey/AJIMEE-Bench)（200 問）では、文全体が一度で正しく変換された割合が、Mozc 単体の 52.5% に対して **85.5%** でした。
+  評価データと学習データが一部重なっている可能性があり、実際の文章では差が縮まることもあります。
+- Mozc の辞書とユーザー辞書は生かしたままです。
+  登録した単語は、登録したとおりに変換に残ります。
+- 打鍵ごとの変換はバックグラウンドで行い、長い文章でも書いている文だけを変換し直すので、入力が重くなりません。
 
-Build Instructions
-------------------
+### 3. 直しやすい：区切りとブロック
 
-* [How to build Mozc for Android](docs/build_mozc_for_android.md): for Android library (`libmozc.so`)
-* [How to build Mozc for Linux](docs/build_mozc_for_linux.md): for Linux desktop
-* [How to build Mozc for macOS](docs/build_mozc_in_osx.md): for macOS build
-* [How to build Mozc for Windows](docs/build_mozc_in_windows.md): for Windows
+- Shift + ← → で区切りを動かすと、区切りの前のブロックがかなに戻り、普通の入力と同じように直せます。
+  Backspace／Delete で消し、文字を打てば差し込み、Space で変換して候補を選べます。
+- 区切りはブロックの先頭（長さ 0）にも置けるので、最初の一文字から打ち直せます。
+- ← → で文節（ブロック）を移り、Enter で**今いるブロックまでだけを確定**します。残りは入力中のまま続けられます。
+  入力した直後でも、← → で見ていた文節のまま移って、そこだけ候補を選び直せます。
+- キーは Mozc のキー設定のスタイルに従います（ATOK 風なら ← → で区切りを動かし、Shift + ← → で文節を移ります）。
+- 右 Shift を押している間は読みを表示し、そのまま Enter でかなのまま確定できます。
 
-Release Plan
-------------
+### 4. 話して、打って、混ぜる：音声入力
 
-tl;dr. **There is no stable version.**
+- **Space を長押ししている間だけ**マイクが開き、話した言葉が入力の途中に入ります。
+  打った部分と話した部分を、一つの文の中で自由に混ぜられます。
+- 音声認識には [ReazonSpeech](https://huggingface.co/reazon-research/reazonspeech-k2-v2)（[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)）を使います。
+  話した部分は認識したとおりに残し、打った部分だけを変換します。
+- 息継ぎで区切って認識するので、長く話しても文の頭が抜けません。
+  話している間も、聞き取れたところまでが表示されます。
+- **すべてこの PC の中で処理します。** 音声も文章も外へ送られることはなく、ネットワークがなくても使えます。
 
-As described in [About Branding](docs/about_branding.md) page, Google does
-not promise any official QA for OSS Mozc project.  Because of this,
-Mozc does not have a concept of *Stable Release*.  Instead we change version
-number every time when we introduce non-trivial change.  If you are
-interested in packaging Mozc source code, or developing your own products
-based on Mozc, feel free to pick up any version.  They should be equally
-stable (or equally unstable) in terms of no official QA process.
+### 5. 書き続けられる：自動確定と続きの補完
 
-[Release History](docs/release_history.md) page may have additional
-information and useful links about recent changes.
+- 入力が長くなると（初期設定では 80 文字を超えると）、書き終えた文から順に自動で確定し、確定した文は次の変換の文脈になります。
+  Enter を押さずに、何段落でも書き続けられます。
+  句読点のないまま長く続いたときも、入力の上限に達する前に文節の切れ目で確定します。
+- 書いている文の続きを予測して表示し（「お世話になって」→「おります。」）、Tab を長押しすれば入ります。
 
-License
--------
+### 6. その他
 
-All Mozc code written by Google is released under
-[The BSD 3-Clause License](http://opensource.org/licenses/BSD-3-Clause).
-For third party code under [src/third_party](src/third_party) directory,
-see each sub directory to find the copyright notice.  Note also that
-outside [src/third_party](src/third_party) following directories contain
-third party code.
+- 新しい言葉（ChatGPT、Kubernetes など）と、よくある読み間違い（「ちゃっとじーてぃーぴー」→ ChatGPT、「ふいんき」→ 雰囲気）の辞書を同梱しています。
+  自分の単語の一覧も追加できます。
+- ディストリビューションの Mozc と並べて入れられ、設定やユーザー辞書も引き継ぎます。
+  もとの Mozc の設定は書き換えません。
+- Mozc Zen 固有の設定は、Mozc の設定ツールの「Mozc Zen」タブにまとめてあります。
 
-### [src/data/dictionary_oss/](src/data/dictionary_oss)
-Mixed.
-See [src/data/dictionary_oss/README.txt](src/data/dictionary_oss/README.txt)
+パッケージ
+----------
 
-### [src/data/test/dictionary/](src/data/test/dictionary)
-The same as [src/data/dictionary_oss/](src/data/dictionary_oss).
-See [src/data/dictionary_oss/README.txt](src/data/dictionary_oss/README.txt)
+[Releases](https://github.com/firelzrd/mozc-zen/releases) に、次のディストリビューション向けのパッケージがあります。
 
-### [src/data/test/stress_test/](src/data/test/stress_test)
-Public Domain.  See the comment in
-[src/data/test/stress_test/sentences.txt](src/data/test/stress_test/sentences.txt)
+| ディストリビューション | 形式 |
+|---|---|
+| Ubuntu 22.04 / 24.04、Debian 12（と、Linux Mint や Zorin OS などその派生） | .deb |
+| Fedora | .rpm |
+| Arch Linux | .pkg.tar.zst と PKGBUILD |
+
+パッケージは三つに分かれています。
+
+| パッケージ | 内容 | 大きさ |
+|---|---|---|
+| `fcitx5-mozc-zen` | 本体。これだけでも、Mozc の変換でライブ変換などが使えます。 | 約 23 MB |
+| `mozc-zen-lm` | 変換モデル（zenz）。入れると変換の精度が大きく上がり、続きの補完が使えます。 | 約 86 MB |
+| `mozc-zen-voice` | 音声認識のモデル。入れると音声入力が使えます。 | 約 119 MB |
+
+`mozc-zen-lm` と `mozc-zen-voice` は推奨パッケージで、普通に入れれば一緒に入ります。
+モデルのパッケージは中身が変わったときだけ更新されるので、本体の更新のたびにダウンロードし直す必要はありません。
+
+入れたら fcitx5 を再起動し（ログインし直すか、`fcitx5 -r -d`）、fcitx5-configtool で「Mozc Zen」を追加してください。
+
+動作環境：x86-64（AVX2 対応の CPU）、fcitx5。
+古い CPU や低電力の CPU では、設定ツールで変換モデルを軽い方（XSmall）にしてください。
+
+使い方の詳細（キー操作、設定、ユーザーデータの場所など）は [packaging/README](packaging/README) にあります。
+
+ビルド
+------
+
+`packaging/build.sh deb|rpm|arch OUT_DIR` で、実行したシステム向けのパッケージを作れます。
+対応ディストリビューションの新しいコンテナでは、`packaging/install_deps.sh` が必要なものを入れます。
+ダウンロードするものは、`packaging/fetch.sh` で版とチェックサムを固定しています。
+
+`vX.Y.Z` のタグを push すると、`.github/workflows/release.yml` がすべてのディストリビューション向けにビルドし、リリースの下書きを作ります。
+`scripts/release patch|minor|major|X.Y.Z` は、版の更新からリリースの公開までを一度に行います（`--dry-run` で内容だけ確認できます）。
+
+ライセンス
+----------
+
+- Mozc Zen 自身の変更は、Mozc と同じ BSD-3-Clause です（Copyright Google LLC、変更部分は Copyright Masahito Suzuki）。
+- fcitx5 のフロントエンド（`src/unix/fcitx5`）は LGPL-2.1-or-later です。
+- Mozc の辞書データのライセンスは `src/data/dictionary_oss/README.txt` にあります。
+- パッケージには、llama.cpp（MIT）、sherpa-onnx（Apache-2.0）と ONNX Runtime（MIT）およびその依存物を含みます。
+- モデルのライセンスは、zenz-v3.2 が CC-BY-SA 4.0、ReazonSpeech k2 v2 が Apache-2.0、Silero VAD が MIT です。
+
+詳しくは各パッケージの copyright ファイルを見てください。
+
+謝辞
+----
+
+Mozc Zen は、次のものの上に成り立っています。
+
+- [Mozc](https://github.com/google/mozc)（Google）と、その fcitx5 フロントエンド（[fcitx/mozc](https://github.com/fcitx/mozc)）
+- 変換モデル [zenz](https://huggingface.co/Miwa-Keita)（Miwa Keita さん、[azooKey](https://github.com/azooKey/azooKey) プロジェクト）
+- 音声認識モデル [ReazonSpeech](https://huggingface.co/reazon-research/reazonspeech-k2-v2)（株式会社レアゾン・ホールディングス）
+- [llama.cpp](https://github.com/ggml-org/llama.cpp)、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[Silero VAD](https://github.com/snakers4/silero-vad)
+
+「Google 日本語入力」は Google LLC の商標です。

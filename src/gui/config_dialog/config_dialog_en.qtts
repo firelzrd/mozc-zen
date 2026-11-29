@@ -667,6 +667,138 @@
         <translation></translation>
     </message>
     <message>
+        <source>Live conversion (show the conversion while typing)</source>
+        <translation>Live conversion (show the conversion while typing)</translation>
+    </message>
+    <message>
+        <source>Neural conversion (zenz)</source>
+        <translation>Neural conversion (zenz)</translation>
+    </message>
+    <message>
+        <source>Small (standard)</source>
+        <translation>Small (standard)</translation>
+    </message>
+    <message>
+        <source>XSmall (for slow CPUs)</source>
+        <translation>XSmall (for slow CPUs)</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Next-phrase completion</source>
+        <translation>Next-phrase completion</translation>
+    </message>
+    <message>
+        <source>Voice input</source>
+        <translation>Voice input</translation>
+    </message>
+    <message>
+        <source> ms</source>
+        <translation> ms</translation>
+    </message>
+    <message>
+        <source>Conversion model:</source>
+        <translation>Conversion model:</translation>
+    </message>
+    <message>
+        <source>Conversion threads:</source>
+        <translation>Conversion threads:</translation>
+    </message>
+    <message>
+        <source>Offer completions from:</source>
+        <translation>Offer completions from:</translation>
+    </message>
+    <message>
+        <source>Hold to accept a completion:</source>
+        <translation>Hold to accept a completion:</translation>
+    </message>
+    <message>
+        <source>Hold to talk:</source>
+        <translation>Hold to talk:</translation>
+    </message>
+    <message>
+        <source>Hold time:</source>
+        <translation>Hold time:</translation>
+    </message>
+    <message>
+        <source>Speech recognition threads:</source>
+        <translation>Speech recognition threads:</translation>
+    </message>
+    <message>
+        <source>Silence level (quieter recordings are dropped):</source>
+        <translation>Silence level (quieter recordings are dropped):</translation>
+    </message>
+    <message>
+        <source>Hold to show the reading:</source>
+        <translation>Hold to show the reading:</translation>
+    </message>
+    <message>
+        <source>Commit finished sentences of long input by themselves</source>
+        <translation>Commit finished sentences of long input by themselves</translation>
+    </message>
+    <message>
+        <source> characters</source>
+        <translation> characters</translation>
+    </message>
+    <message>
+        <source>Show how to cancel the cut point while it is placed</source>
+        <translation>Show how to cancel the cut point while it is placed</translation>
+    </message>
+    <message>
+        <source>When the input is longer than:</source>
+        <translation>When the input is longer than:</translation>
+    </message>
+    <message>
+        <source>The models, the threads and voice input change when the input method restarts (e.g. after logging in again).</source>
+        <translation>The models, the threads and voice input change when the input method restarts (e.g. after logging in again).</translation>
+    </message>
+    <message>
+        <source>Mozc Zen</source>
+        <translation>Mozc Zen</translation>
+    </message>
+    <message>
+        <source>Space</source>
+        <translation>Space</translation>
+    </message>
+    <message>
+        <source>Tab</source>
+        <translation>Tab</translation>
+    </message>
+    <message>
+        <source>Henkan</source>
+        <translation>Henkan</translation>
+    </message>
+    <message>
+        <source>Muhenkan</source>
+        <translation>Muhenkan</translation>
+    </message>
+    <message>
+        <source>Right Shift</source>
+        <translation>Right Shift</translation>
+    </message>
+    <message>
+        <source>Left Shift</source>
+        <translation>Left Shift</translation>
+    </message>
+    <message>
+        <source>Right Ctrl</source>
+        <translation>Right Ctrl</translation>
+    </message>
+    <message>
+        <source>Right Alt</source>
+        <translation>Right Alt</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>The input method keeps the history itself: to clear it, quit fcitx5 and remove the history files (segment.db, boundary.db, user_history.db) from ~/.config/mozc-zen.</source>
+        <translation>The input method keeps the history itself: to clear it, quit fcitx5 and remove the history files (segment.db, boundary.db, user_history.db) from ~/.config/mozc-zen.</translation>
+    </message>
+    <message>
         <location filename="config_dialog.cc" line="764"/>
         <source>Do you want to clear unused history data?</source>
         <translation></translation>

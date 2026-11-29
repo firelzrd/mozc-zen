@@ -281,6 +281,7 @@ mozc_cc_library(
         "//converter:__subpackages__",
         "//engine:__subpackages__",
         "//request:__subpackages__",
+        "//zenz:__pkg__",
     ],
     deps = [
         "//base/strings:unicode",

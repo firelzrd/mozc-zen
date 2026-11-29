@@ -282,8 +282,10 @@ std::vector<Result> DictionaryPredictor::AggregateResultsForMixedConversion(
       request.options().use_actual_converter_for_realtime_conversion, &results);
 
   // In partial suggestion or prediction, only realtime candidates are used.
+  // So too for exact-key requests (no completions of longer readings).
   if (request.request_type() == ConversionRequest::PARTIAL_SUGGESTION ||
-      request.request_type() == ConversionRequest::PARTIAL_PREDICTION) {
+      request.request_type() == ConversionRequest::PARTIAL_PREDICTION ||
+      request.options().exact_key_only) {
     return results;
   }
 
@@ -350,9 +352,10 @@ std::vector<Result> DictionaryPredictor::AggregateResultsForDesktop(
   }
 
   // Desktop mode never sets PARTIAL mode, so we may use DCHECK after the
-  // refactoring.
+  // refactoring. Exact-key requests use realtime candidates only.
   if (request.request_type() == ConversionRequest::PARTIAL_SUGGESTION ||
-      request.request_type() == ConversionRequest::PARTIAL_PREDICTION) {
+      request.request_type() == ConversionRequest::PARTIAL_PREDICTION ||
+      request.options().exact_key_only) {
     return results;
   }
 

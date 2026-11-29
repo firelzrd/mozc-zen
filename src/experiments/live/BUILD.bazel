@@ -1,0 +1,129 @@
+# Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of Google Inc. nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Throwaway experiments for live segmented conversion. Not for production.
+load("//:build_defs.bzl", "mozc_cc_binary")
+
+mozc_cc_binary(
+    name = "live_exp_main",
+    testonly = True,
+    srcs = ["live_exp_main.cc"],
+    deps = [
+        "//base:init_mozc",
+        "//converter:immutable_converter",
+        "//converter:inner_segment",
+        "//converter:segments",
+        "//data_manager",
+        "//data_manager/oss:oss_data_manager",
+        "//engine:modules",
+        "//request:options",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
+mozc_cc_binary(
+    name = "mozc_eval_main",
+    testonly = True,
+    srcs = ["mozc_eval_main.cc"],
+    deps = [
+        "//base:init_mozc",
+        "//base:system_util",
+        "//base/file:temp_dir",
+        "//composer",
+        "//composer:table",
+        "//config:config_handler",
+        "//converter:converter_interface",
+        "//converter:segments",
+        "//engine",
+        "//data_manager",
+        "//engine:modules",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//rewriter:rewriter_interface",
+        "//zenz:zenz_supplemental_model",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/log:check",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_binary(
+    name = "direct_client_main",
+    testonly = True,
+    srcs = ["direct_client_main.cc"],
+    deps = [
+        "//base:init_mozc",
+        "//base:system_util",
+        "//protocol:commands_cc_proto",
+        "//unix/fcitx5:mozc_direct_client",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+    ],
+)
+
+mozc_cc_binary(
+    name = "predict_main",
+    testonly = True,
+    srcs = ["predict_main.cc"],
+    deps = [
+        "//zenz:zenz_model",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+    ],
+)
+
+mozc_cc_binary(
+    name = "make_user_dict_main",
+    testonly = True,
+    srcs = ["make_user_dict_main.cc"],
+    deps = [
+        "//base:file_util",
+        "//client/user_dictionary:user_dictionary_storage",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+    ],
+)
+
+mozc_cc_binary(
+    name = "chunk_eval_main",
+    testonly = True,
+    srcs = ["chunk_eval_main.cc"],
+    deps = [
+        "//base/strings:unicode",
+        "//zenz:zenz_model",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/strings",
+    ],
+)

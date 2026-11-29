@@ -1,0 +1,11 @@
+mozc-zen-lm
+
+The conversion models of Mozc Zen (fcitx5-mozc-zen), redistributed
+unmodified.
+
+zenz-v3.2-small / zenz-v3.2-xsmall (usr/share/mozc-zen/zenz-*.gguf):
+CC-BY-SA 4.0, Keita Miwa (https://huggingface.co/Miwa-Keita), based on
+ku-nlp/gpt2-small-japanese-char (CC-BY-SA 4.0).
+Sources: https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf,
+https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf
+License: https://creativecommons.org/licenses/by-sa/4.0/legalcode

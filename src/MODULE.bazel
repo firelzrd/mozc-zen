@@ -248,6 +248,16 @@ pkg_config_repository(
     ],
 )
 
+# llama.cpp for the zenz neural converter (optional; see bazel/llama_repository.bzl)
+llama_repository = use_repo_rule("//bazel:llama_repository.bzl", "llama_repository")
+
+llama_repository(name = "llama")
+
+# sherpa-onnx for voice input (optional; see bazel/sherpa_repository.bzl)
+sherpa_repository = use_repo_rule("//bazel:sherpa_repository.bzl", "sherpa_repository")
+
+sherpa_repository(name = "sherpa_onnx")
+
 # Qt for Linux
 pkg_config_repository(
     name = "qt_linux",

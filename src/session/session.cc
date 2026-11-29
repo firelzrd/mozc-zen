@@ -32,15 +32,22 @@
 #include "session/session.h"
 
 #include <cstddef>
+#include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
 #include "base/clock.h"
@@ -57,6 +64,7 @@
 #include "session/ime_context.h"
 #include "session/key_event_transformer.h"
 #include "session/keymap.h"
+#include "session/live_conversion.h"
 #include "transliteration/transliteration.h"
 
 #ifdef __APPLE__
@@ -287,6 +295,9 @@ bool Session::SendCommand(commands::Command* command) {
     return false;
   }
   TransformInput(command->mutable_input());
+  if (live().active() && live().HandleCommand(command)) {
+    return true;
+  }
 
   const commands::SessionCommand& session_command = command->input().command();
   bool result = false;
@@ -366,6 +377,15 @@ bool Session::SendCommand(commands::Command* command) {
     case commands::SessionCommand::COMMIT_RAW_TEXT:
       result = CommitRawText(command);
       break;
+    case commands::SessionCommand::COMMIT_READING:
+      result = CommitReading(command);
+      break;
+    case commands::SessionCommand::INSERT_SPOKEN_TEXT:
+      result = InsertSpokenText(command);
+      break;
+    case commands::SessionCommand::REFRESH_SUGGESTION:
+      result = RefreshSuggestion(command);
+      break;
     case commands::SessionCommand::CONVERT_PREV_PAGE:
       result = ConvertPrevPage(command);
       break;
@@ -409,6 +429,8 @@ bool Session::SendCommand(commands::Command* command) {
       break;
   }
   MaybeSetUndoStatus(command);
+  if (context_->state() != ImeContext::CONVERSION) {
+  }
   return result;
 }
 
@@ -516,6 +538,15 @@ bool Session::SendKey(commands::Command* command) {
   // state instead of directly using context_->state().
   HandleIndirectImeOnOff(command);
 
+  if (live().active() && live().HandleKey(command)) {
+    MaybeSetUndoStatus(command);
+    return true;
+  }
+  if (!live().active() && live().FromComposing(command)) {
+    MaybeSetUndoStatus(command);
+    return true;
+  }
+
   bool result = false;
   switch (context_->state()) {
     case ImeContext::DIRECT:
@@ -540,6 +571,8 @@ bool Session::SendKey(commands::Command* command) {
   }
 
   MaybeSetUndoStatus(command);
+  if (context_->state() != ImeContext::CONVERSION) {
+  }
   return result;
 }
 
@@ -725,6 +758,21 @@ bool Session::SendKeyCompositionState(commands::Command* command) {
     case keymap::CompositionState::COMMIT:
       return Commit(command);
 
+    case keymap::CompositionState::COMMIT_READING:
+      return CommitReading(command);
+    case keymap::CompositionState::MOVE_CUT_LEFT:
+      return live().Enter(command, /*cut=*/true, -1) ||
+             MoveCursorLeft(command);
+    case keymap::CompositionState::MOVE_CUT_RIGHT:
+      return live().Enter(command, /*cut=*/true, +1) ||
+             MoveCursorRight(command);
+    case keymap::CompositionState::MOVE_BLOCK_LEFT:
+      return live().Enter(command, /*cut=*/false, -1) ||
+             MoveCursorLeft(command);
+    case keymap::CompositionState::MOVE_BLOCK_RIGHT:
+      return live().Enter(command, /*cut=*/false, +1) ||
+             MoveCursorRight(command);
+
     case keymap::CompositionState::COMMIT_FIRST_SUGGESTION:
       return CommitFirstSuggestion(command);
 
@@ -893,6 +941,22 @@ bool Session::SendKeyConversionState(commands::Command* command) {
 
     case keymap::ConversionState::PREDICT_AND_CONVERT:
       return PredictAndConvert(command);
+
+    // Mozc Zen: the cut and the blocks (without live conversion, the end of
+    // the focused segment and the segments).
+    case keymap::ConversionState::MOVE_CUT_LEFT:
+      return SegmentWidthShrink(command);
+    case keymap::ConversionState::MOVE_CUT_RIGHT:
+      return SegmentWidthExpand(command);
+    case keymap::ConversionState::MOVE_BLOCK_LEFT:
+      return SegmentFocusLeft(command);
+    case keymap::ConversionState::MOVE_BLOCK_RIGHT:
+      return SegmentFocusRight(command);
+    case keymap::ConversionState::COMMIT_READING:
+      // The reading of the whole conversion.
+      context_->mutable_converter()->Cancel();
+      SetSessionState(ImeContext::COMPOSITION, context_.get());
+      return CommitReading(command);
 
     case keymap::ConversionState::SEGMENT_FOCUS_LEFT:
       return SegmentFocusLeft(command);
@@ -1561,11 +1625,109 @@ bool Session::InsertCharacter(commands::Command* command) {
 
   if (Suggest(command->input())) {
     Output(command);
+    MaybeAutoCommitLive(command);
     return true;
   }
 
   OutputComposition(command);
   return true;
+}
+
+// Live conversion: when the input grows past zen_config.auto_commit_chars,
+// the finished sentences before the last two (the one being written and the
+// one before it, often looked over again) are committed as shown. Sentences
+// are converted piece by piece, the finished ones already for good, so what
+// is committed is what the display settled on; it becomes the left context
+// of the rest.
+void Session::MaybeAutoCommitLive(commands::Command* command) {
+  const config::Config::ZenConfig& zen = context_->GetConfig().zen_config();
+  if (!IsLiveConversion() || !zen.auto_commit() ||
+      context_->state() != ImeContext::COMPOSITION ||
+      context_->composer().GetLength() <=
+          static_cast<size_t>(std::max(zen.auto_commit_chars(), 1))) {
+    return;
+  }
+  // The ends of the sentences (not at the end of the input).
+  const std::string query = context_->composer().GetQueryForPrediction();
+  std::vector<size_t> ends;
+  size_t pos = 0;
+  for (const absl::string_view c : Utf8AsChars(query)) {
+    ++pos;
+    if (c == "。" || c == "．" || c == "！" || c == "？" || c == "!" ||
+        c == "?") {
+      ends.push_back(pos);
+    }
+  }
+  while (!ends.empty() && ends.back() >= pos) ends.pop_back();
+  std::string key, value;
+  bool found = false;
+  if (ends.size() >= 2) {
+    found = context_->converter().GetLivePrefix(
+        context_->composer(), ends[ends.size() - 2], /*at_least=*/false, &key,
+        &value);
+  }
+  // Close to the composer's limit (kMaxPreeditLength, 256), where typing
+  // would stop: commit even without two finished sentences, at a good place
+  // leaving about kForcedCommitKeep characters: after punctuation (、。！？)
+  // if there is some leaving 80 to 160, the nearest; else at the first
+  // segment (bunsetsu) boundary leaving at most kForcedCommitKeep.
+  constexpr size_t kForcedCommitAt = 240;
+  constexpr size_t kForcedCommitKeep = 120;
+  if (!found && pos > kForcedCommitAt) {
+    std::vector<size_t> marks;
+    size_t i = 0;
+    for (const absl::string_view c : Utf8AsChars(query)) {
+      ++i;
+      const size_t keep = pos - i;
+      if (keep >= 80 && keep <= 160 &&
+          (c == "、" || c == "，" || c == "," || c == "。" || c == "．" ||
+           c == "！" || c == "？" || c == "!" || c == "?")) {
+        marks.push_back(i);
+      }
+    }
+    std::sort(marks.begin(), marks.end(), [&](size_t a, size_t b) {
+      const auto off = [&](size_t m) {
+        const size_t keep = pos - m;
+        return keep > kForcedCommitKeep ? keep - kForcedCommitKeep
+                                        : kForcedCommitKeep - keep;
+      };
+      return off(a) < off(b);
+    });
+    for (const size_t mark : marks) {
+      if ((found = context_->converter().GetLivePrefix(
+               context_->composer(), mark, /*at_least=*/false, &key,
+               &value))) {
+        break;
+      }
+    }
+    if (!found) {
+      found = context_->converter().GetLivePrefix(
+          context_->composer(), pos - kForcedCommitKeep, /*at_least=*/true,
+          &key, &value);
+    }
+  }
+  if (!found) return;
+  const size_t cut = Util::CharsLen(key);
+  if (command->output().result().has_value()) {
+    return;  // something was committed already
+  }
+  context_->mutable_composer()->DeleteRange(0, cut);
+  // The committed text is the left context of the rest (until the
+  // application reports its surrounding text).
+  commands::Context* client = context_->mutable_client_context();
+  client->set_preceding_text(client->preceding_text() + value);
+  // The output again, for the rest (Output() appends: start from scratch).
+  command->clear_output();
+  command->mutable_output()->set_consumed(true);
+  if (Suggest(command->input())) {
+    Output(command);
+  } else {
+    OutputComposition(command);
+  }
+  commands::Result* result = command->mutable_output()->mutable_result();
+  result->set_type(commands::Result::STRING);
+  result->set_key(key);
+  result->set_value(value);
 }
 
 bool Session::IsFullWidthInsertSpace(const commands::Input& input) const {
@@ -1771,7 +1933,7 @@ bool Session::EditCancelAndIMEOff(commands::Command* command) {
 }
 
 bool Session::CommitInternal(commands::Command* command,
-                             bool trigger_zero_query_suggest) {
+                             bool trigger_zero_query_suggest, bool as_reading) {
   if (!(context_->state() &
         (ImeContext::COMPOSITION | ImeContext::CONVERSION))) {
     return DoNothing(command);
@@ -1781,8 +1943,13 @@ bool Session::CommitInternal(commands::Command* command,
   PushUndoContext();
 
   if (context_->state() == ImeContext::COMPOSITION) {
-    context_->mutable_converter()->CommitPreedit(context_->composer(),
-                                                 command->input().context());
+    if (as_reading) {
+      context_->mutable_converter()->CommitReading(context_->composer(),
+                                                   command->input().context());
+    } else {
+      context_->mutable_converter()->CommitPreedit(context_->composer(),
+                                                   command->input().context());
+    }
   } else {  // ImeContext::CONVERSION
     context_->mutable_converter()->Commit(context_->composer(),
                                           command->input().context());
@@ -2371,6 +2538,17 @@ bool Session::Convert(commands::Command* command) {
     }
   }
 
+  // Live conversion: Space goes through the whole-sentence candidates
+  // (prediction) instead of the segmented conversion.
+  if (context_->GetRequest().enable_live_conversion() &&
+      context_->state() == ImeContext::COMPOSITION &&
+      context_->mutable_converter()->PredictForLiveConversion(
+          context_->composer(), context_->client_context())) {
+    SetSessionState(ImeContext::CONVERSION, context_.get());
+    Output(command);
+    return true;
+  }
+
   if (!context_->mutable_converter()->Convert(context_->composer(),
                                               context_->client_context())) {
     LOG(ERROR) << "Conversion failed for some reasons.";
@@ -2410,6 +2588,11 @@ bool Session::CommitIfPassword(commands::Command* command) {
 }
 
 bool Session::MoveCursorRight(commands::Command* command) {
+  if (IsLiveConversion() && context_->state() == ImeContext::COMPOSITION &&
+      context_->composer().GetCursor() == context_->composer().GetLength() &&
+      LiveStartCut(command, /*from_end=*/false, /*at_start=*/true)) {
+    return true;  // rollover: the cut starts before the first character
+  }
   // In future, we may want to change the strategy of committing, to support
   // more flexible behavior.
   // - If the composing text has some "pending toggling character(s) at the
@@ -2453,6 +2636,10 @@ bool Session::MoveCursorRight(commands::Command* command) {
 }
 
 bool Session::MoveCursorLeft(commands::Command* command) {
+  if (IsLiveConversion() && context_->state() == ImeContext::COMPOSITION &&
+      LiveStartCut(command, /*from_end=*/true)) {
+    return true;
+  }
   if (context_->GetRequest().crossing_edge_behavior() ==
           commands::Request::COMMIT_WITHOUT_CONSUMING &&
       context_->composer().GetCursor() == 0) {
@@ -2530,6 +2717,10 @@ bool Session::MoveCursorTo(commands::Command* command) {
 }
 
 bool Session::MoveCursorToBeginning(commands::Command* command) {
+  if (IsLiveConversion() && context_->state() == ImeContext::COMPOSITION &&
+      LiveStartCut(command, /*from_end=*/false, /*at_start=*/true)) {
+    return true;
+  }
   command->mutable_output()->set_consumed(true);
   if (CommitIfPassword(command)) {
     return true;
@@ -2574,7 +2765,26 @@ bool Session::Backspace(commands::Command* command) {
   return true;
 }
 
+// Live conversion: the cut point and blocks are the live editor's
+// (live/live_editor.h, docs/design_doc/live_editor.md). The keys bound to
+// the conversion's segment commands (moving between the segments, resizing)
+// and MoveCut* / MoveBlock* start it from what is shown, also while
+// composing; then it has the keys (session/live_conversion.h).
+
+bool Session::IsLiveConversion() const {
+  return context_->GetRequest().enable_live_conversion();
+}
+
+bool Session::LiveStartCut(commands::Command* command, bool from_end,
+                           bool at_start) {
+  return live().Enter(command, /*cut=*/true,
+                         at_start ? +1 : (from_end ? -1 : +1));
+}
+
 bool Session::SegmentFocusRight(commands::Command* command) {
+  if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
+    return live().Enter(command, /*cut=*/false, +1);
+  }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
   }
@@ -2585,6 +2795,9 @@ bool Session::SegmentFocusRight(commands::Command* command) {
 }
 
 bool Session::SegmentFocusLast(commands::Command* command) {
+  if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
+    return live().Enter(command, /*cut=*/true, -1, /*edge=*/true);
+  }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
   }
@@ -2595,6 +2808,9 @@ bool Session::SegmentFocusLast(commands::Command* command) {
 }
 
 bool Session::SegmentFocusLeft(commands::Command* command) {
+  if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
+    return live().Enter(command, /*cut=*/false, -1);
+  }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
   }
@@ -2605,6 +2821,9 @@ bool Session::SegmentFocusLeft(commands::Command* command) {
 }
 
 bool Session::SegmentFocusLeftEdge(commands::Command* command) {
+  if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
+    return live().Enter(command, /*cut=*/true, +1);
+  }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
   }
@@ -2615,6 +2834,9 @@ bool Session::SegmentFocusLeftEdge(commands::Command* command) {
 }
 
 bool Session::SegmentWidthExpand(commands::Command* command) {
+  if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
+    return live().Enter(command, /*cut=*/true, +1);
+  }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
   }
@@ -2625,6 +2847,9 @@ bool Session::SegmentWidthExpand(commands::Command* command) {
 }
 
 bool Session::SegmentWidthShrink(commands::Command* command) {
+  if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
+    return live().Enter(command, /*cut=*/true, -1);
+  }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
   }
@@ -2673,6 +2898,7 @@ bool Session::ConvertPrevPage(commands::Command* command) {
 }
 
 bool Session::ConvertCancel(commands::Command* command) {
+
   command->mutable_output()->set_consumed(true);
 
   SetSessionState(ImeContext::COMPOSITION, context_.get());
@@ -2714,6 +2940,7 @@ void Session::Output(commands::Command* command) {
   context_->mutable_converter()->PopOutput(context_->composer(),
                                            command->mutable_output());
 }
+
 
 void Session::OutputMode(commands::Command* command) const {
   const commands::CompositionMode mode =
@@ -2914,6 +3141,56 @@ bool Session::ImeAction(commands::Command* command) {
   return true;
 }
 
+bool Session::RefreshSuggestion(commands::Command* command) {
+  // Only while composing with the suggestion shown; a conversion or an empty
+  // composition stays as it is.
+  if (context_->state() != ImeContext::COMPOSITION ||
+      context_->composer().Empty()) {
+    return DoNothing(command);
+  }
+  command->mutable_output()->set_consumed(true);
+  if (Suggest(command->input())) {
+    Output(command);
+  } else {
+    OutputComposition(command);
+  }
+  return true;
+}
+
+bool Session::InsertSpokenText(commands::Command* command) {
+  const std::string& text = command->input().command().text();
+  if (text.empty() || !strings::IsValidUtf8(text) ||
+      context_->state() == ImeContext::DIRECT) {
+    return DoNothing(command);
+  }
+  if (context_->state() & ImeContext::CONVERSION) {
+    // Back to composing: the spoken text goes at the end of the reading.
+    context_->mutable_converter()->Cancel();
+  }
+  std::string reading = command->input().command().reading();
+  if (reading.empty() &&
+      (!context_->mutable_converter()->GetReadingText(text, &reading) ||
+       reading.empty())) {
+    reading = text;
+  }
+  context_->mutable_composer()->InsertSpokenText(reading, text);
+  SetSessionState(ImeContext::COMPOSITION, context_.get());
+  command->mutable_output()->set_consumed(true);
+  if (Suggest(command->input())) {
+    Output(command);
+    MaybeAutoCommitLive(command);
+  } else {
+    OutputComposition(command);
+  }
+  return true;
+}
+
+bool Session::CommitReading(commands::Command* command) {
+  return CommitInternal(command,
+                        context_->GetRequest().zero_query_suggestion(),
+                        /*as_reading=*/true);
+}
+
 bool Session::CommitRawText(commands::Command* command) {
   if (context_->composer().GetLength() == 0) {
     return false;
@@ -2928,6 +3205,22 @@ composer::Composer* Session::get_internal_composer_only_for_unittest() {
 }
 
 const ImeContext& Session::context() const { return *context_; }
+
+Session::~Session() = default;
+
+LiveConversion& Session::live() {
+  if (live_ == nullptr) live_ = std::make_unique<LiveConversion>(this);
+  return *live_;
+}
+
+void Session::SetState(const ImeContext::State state) {
+  SetSessionState(state, context_.get());
+}
+
+void Session::ToPrecomposition() {
+  SetStateToPredompositionAndCancel(context_.get());
+}
+
 
 }  // namespace session
 }  // namespace mozc

@@ -30,6 +30,7 @@
 #ifndef MOZC_UNIX_FCITX_FCITX_MOZC_H_
 #define MOZC_UNIX_FCITX_FCITX_MOZC_H_
 
+#include <fcitx-utils/event.h>
 #include <fcitx-utils/key.h>
 #include <fcitx/event.h>
 #include <fcitx/inputcontextproperty.h>
@@ -37,7 +38,9 @@
 
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
 
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -64,6 +67,10 @@ class MozcState : public InputContextProperty {
                        bool layout_is_jp, bool is_key_up);
   void SelectCandidate(int idx);
   void Reset();
+
+  // Asks Mozc to recompute the suggestion of the current composition (a
+  // background model has a newer result) and redraws.
+  void RefreshSuggestion();
   void FocusIn();
   void FocusOut(const InputContextEvent& event);
   bool Paging(bool prev);
@@ -76,10 +83,16 @@ class MozcState : public InputContextProperty {
   // of preedit_info. If the parameter is NULL, hides the string currently
   // displayed.
   void SetPreeditInfo(Text preedit_info);
+  // Sets what right Shift shows and how Enter commits it then.
+  void SetPeek(Text preedit, mozc::commands::SessionCommand::CommandType commit,
+               int32_t candidate_id = 0);
+  void ClearPeek();
   // Displays an auxiliary message (e.g., an error message, a title of
   // candidate window). If the string is empty (""), hides the message
   // currently being displayed.
   void SetAuxString(const std::string& str);
+  // Live conversion: the keys for the cut point (empty: not placed).
+  void SetLiveGuide(std::string guide) { live_guide_ = std::move(guide); }
   // Sets a current composition mode (e.g., Hankaku Katakana).
   void SetCompositionMode(mozc::commands::CompositionMode mode,
                           bool updateUI = true);
@@ -155,7 +168,62 @@ class MozcState : public InputContextProperty {
 
   bool displayUsage_ = false;
   Text preedit_;
+
+  // Right-Shift "peek": while right Shift is held the preedit shows the other
+  // form (the reading when a conversion is shown, the conversion when kana is
+  // shown), and Enter commits what is shown.
+  Text peek_preedit_;
+  bool has_peek_ = false;
+  mozc::commands::SessionCommand::CommandType peek_commit_ =
+      mozc::commands::SessionCommand::NONE;
+  int32_t peek_candidate_id_ = 0;
+  bool peeking_ = false;
+  // Keys held down (by keycode), to mark automatic repeats.
+  std::set<uint32_t> pressed_keys_;
+  // Handles right Shift / Enter for the peek. Returns true if consumed.
+  bool MaybeProcessPeek(KeySym sym, bool is_key_up);
+
+  // Key handling after the voice input and the peek.
+  bool ProcessKeyEventBody(KeySym sym, uint32_t keycode, KeyStates state,
+                           bool layout_is_jp, bool is_key_up, bool auto_repeat);
+
+  // Voice input: holding Space (no modifiers, IME on) for voiceHoldMs()
+  // records from the microphone until it is released; the recognized text
+  // goes at the end of the composition. A shorter press is a Space press
+  // (sent on release). Recording starts on the press, so the beginning of
+  // the speech is kept. Returns true if the key is consumed.
+  bool MaybeProcessVoiceKey(KeySym sym, uint32_t keycode, KeyStates state,
+                            bool layout_is_jp, bool is_key_up);
+  void CancelVoice();
+  // INSERT_SPOKEN_TEXT; `reading` empty: found by the engine.
+  void InsertSpokenText(const std::string& text,
+                        const std::string& reading = "");
+
+  // Next-phrase completion: after each response a continuation of the
+  // composition (or of the text just committed) is asked for in the
+  // background and shown above the candidates; holding Tab (as long as
+  // Space for voice) inserts it like spoken text. A Tab tap meanwhile is a
+  // Tab press, sent on release; with no completion Tab is not held back.
+  void UpdateCompletion(const mozc::commands::Output& output);
+  bool MaybeProcessTabKey(KeySym sym, uint32_t keycode, KeyStates state,
+                          bool layout_is_jp, bool is_key_up);
+  void ClearCompletion();
+  std::string completion_reading_;
+  std::string completion_value_;
+  uint64_t completion_seq_ = 0;
+  bool tab_pressed_ = false;   // held back, not yet a tap or a hold
+  bool tab_accepted_ = false;  // the hold accepted; swallow until release
+  std::unique_ptr<EventSourceTime> tab_timer_;
+  enum class VoiceState { kIdle, kPressed, kTalking, kRecognizing };
+  VoiceState voice_state_ = VoiceState::kIdle;
+  std::unique_ptr<EventSourceTime> voice_timer_;
+  std::string voice_partial_;
+  // A recording's results are dropped once it is cancelled (focus out etc.).
+  uint64_t voice_epoch_ = 0;
+  // Callbacks check it on the event loop: the state may be gone by then.
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
   std::string aux_;  // error tooltip, or candidate window title.
+  std::string live_guide_;
   std::string url_;  // URL to be opened by a browser.
   std::string description_;
   std::string title_;

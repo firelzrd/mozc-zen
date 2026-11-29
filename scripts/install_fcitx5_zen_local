@@ -1,0 +1,100 @@
+#!/bin/sh
+# Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of Google Inc. nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Install the "Mozc Zen" fcitx5 addon under the user's home only, next to the
+# distribution's fcitx5-mozc. Nothing outside $HOME is touched.
+#
+# Run from src/ after:
+#   bazel build -c opt --copt=-fPIC --config oss_linux \
+#     --repo_env=MOZC_LLAMA_PREFIX=$HOME/.cache/mozc-live-exp/llama-prefix \
+#     --//unix/fcitx5:use_server=False //unix/fcitx5:fcitx5-mozc.so
+# (MOZC_LLAMA_PREFIX enables zenz; see src/experiments/zenz/setup.sh.)
+#
+# ZENZ_MODEL (default: zenz-v3.2-small from the experiment cache) is copied to
+# the profile as zenz.gguf if it is not there yet.
+set -eu
+
+NAME=mozczen
+LIBDIR="${HOME}/.local/lib/fcitx5-live"
+DATADIR="${XDG_DATA_HOME:-${HOME}/.local/share}/fcitx5"
+PROFILE="${XDG_CONFIG_HOME:-${HOME}/.config}/mozc-zen"
+OLD_PROFILE="${XDG_CONFIG_HOME:-${HOME}/.config}/mozc"
+ZENZ_MODEL="${ZENZ_MODEL:-${HOME}/.cache/mozc-live-exp/models/small/zenz-v3.2-small-Q5_K_M.gguf}"
+
+install -D -m 755 bazel-bin/unix/fcitx5/fcitx5-mozc.so "${LIBDIR}/fcitx5-${NAME}.so"
+
+mkdir -p "${DATADIR}/addon" "${DATADIR}/inputmethod"
+# fcitx5 appends ".so" to Library; an absolute path is used as is.
+cat > "${DATADIR}/addon/${NAME}.conf" <<EOF
+[Addon]
+Name=Mozc Zen
+Category=InputMethod
+Library=${LIBDIR}/fcitx5-${NAME}
+Type=SharedLibrary
+OnDemand=True
+Configurable=True
+
+[Addon/OptionalDependencies]
+0=clipboard
+EOF
+
+cat > "${DATADIR}/inputmethod/${NAME}.conf" <<EOF
+[InputMethod]
+Name=Mozc Zen
+Icon=fcitx_mozc
+Label=あ
+LangCode=ja
+Addon=${NAME}
+Configurable=True
+EOF
+
+# First install only: copy (never move) the existing Mozc config, which holds
+# the custom keymap, and the user dictionary. History is not copied.
+mkdir -p "${PROFILE}"
+chmod 700 "${PROFILE}"
+for f in config1.db user_dictionary.db; do
+  if [ -f "${OLD_PROFILE}/${f}" ] && [ ! -e "${PROFILE}/${f}" ]; then
+    cp -p "${OLD_PROFILE}/${f}" "${PROFILE}/${f}"
+    echo "copied ${OLD_PROFILE}/${f} -> ${PROFILE}/${f}"
+  fi
+done
+
+if [ ! -e "${PROFILE}/zenz.gguf" ]; then
+  if [ -f "${ZENZ_MODEL}" ]; then
+    cp "${ZENZ_MODEL}" "${PROFILE}/zenz.gguf"
+    echo "copied ${ZENZ_MODEL} -> ${PROFILE}/zenz.gguf"
+  else
+    echo "no zenz model (${ZENZ_MODEL}); Mozc Zen runs without zenz"
+  fi
+fi
+
+echo "installed ${LIBDIR}/fcitx5-${NAME}.so"
+echo "Restart fcitx5 (fcitx5 -r -d) and add \"Mozc Zen\" in fcitx5-configtool."

@@ -362,6 +362,47 @@ message Config {
 
   //////////////////////////////////////////////////////////////
   //
+  // Mozc Zen (500-519)
+  //
+  message ZenConfig {
+    // Show the conversion while typing (else kana until Space).
+    optional bool live_conversion = 1 [default = true];
+    // Neural conversion with zenz.
+    optional bool zenz = 2 [default = true];
+    enum ZenzModel {
+      SMALL = 0;
+      XSMALL = 1;  // lighter, for slow CPUs
+    }
+    optional ZenzModel zenz_model = 3 [default = SMALL];
+    optional int32 zenz_threads = 4 [default = 0];  // 0: automatic
+    // Next-phrase completion, offered from this probability (percent).
+    optional bool completion = 5 [default = true];
+    optional int32 completion_threshold_percent = 6 [default = 5];
+    // Voice input (push to talk).
+    optional bool voice = 7 [default = true];
+    optional int32 voice_threads = 8 [default = 2];
+    // Recordings whose loudest 20 ms are quieter than this (per mille of full
+    // scale) are dropped as silence.
+    optional int32 voice_min_level_permille = 9 [default = 16];
+    // How long a key is held to talk or to accept a completion.
+    optional int32 hold_ms = 10 [default = 250];
+    // The keys held, by X11 keysym name ("space", "Tab", "Shift_R"); empty
+    // turns the action off.
+    optional string voice_key = 11 [default = "space"];
+    optional string completion_key = 12 [default = "Tab"];
+    // Held: the reading is shown (Enter commits it).
+    optional string peek_key = 13 [default = "Shift_R"];
+    // Live conversion: when the input grows past this many characters, the
+    // finished sentences before the last two are committed by themselves.
+    optional bool auto_commit = 14 [default = true];
+    optional int32 auto_commit_chars = 15 [default = 80];
+    // Live conversion: while the cut point is placed, the key that cancels
+    // it is shown ("Esc 解除").
+    optional bool cut_guide = 16 [default = true];
+  }
+  optional ZenConfig zen_config = 500;
+
+  //
   // Cloud (300-319)
   //
   // Configuration for cloud sync feature. This field is obsolete.

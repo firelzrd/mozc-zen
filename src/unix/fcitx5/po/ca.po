@@ -20,7 +20,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: mozc_engine.h:94 mozc_engine.cc:198
-msgid "About Mozc"
+msgid "About Mozc Zen"
 msgstr ""
 
 #: mozc_engine.h:92 mozc_engine.cc:191
@@ -100,7 +100,7 @@ msgid "Japanese input method based on Mozc"
 msgstr ""
 
 #: mozc_engine.cc:147 mozc_engine.cc:148
-msgid "Mozc Settings"
+msgid "Mozc Zen Settings"
 msgstr ""
 
 #: org.fcitx.Fcitx5.Addon.Mozc.metainfo.xml.in:7

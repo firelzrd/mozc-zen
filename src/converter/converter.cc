@@ -661,6 +661,7 @@ std::vector<prediction::Result> Converter::PredictForConversion(
   std::vector<prediction::Result> pc_results =
       ConversionSegmentsToResults(segments);
   if (!request_util::IsHandwriting(conv_req) &&
+      !request.options().skip_supplemental_model &&
       modules_->GetSupplementalModel().IsAvailable() &&
       RewriterInterface::DisableLegacyRewriter(
           conv_req, RewriterInterface::kDisableCollocation)) {
@@ -776,6 +777,14 @@ void Converter::PopulatePredictionResultsToSegments(
   for (size_t i = start_idx; i < max_results; ++i) {
     ApplyResultToSegmentsMultiSegment(results[i], /*target_pos=*/i, *segments);
   }
+}
+
+const engine::SupplementalModelInterface*
+Converter::GetLoadedSupplementalModel()
+    const {
+  const engine::SupplementalModelInterface& model =
+      modules_->GetSupplementalModel();
+  return model.IsAvailable() ? &model : nullptr;
 }
 
 void Converter::MaybeApplyPredictionToConversion(

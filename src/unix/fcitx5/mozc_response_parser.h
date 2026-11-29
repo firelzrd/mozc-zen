@@ -67,6 +67,9 @@ class MozcResponseParser {
                    InputContext* ic) const;
   void ParseCandidates(const mozc::commands::CandidateWindow& candidates,
                        InputContext* ic) const;
+  // Sets what the right-Shift peek shows (see MozcState::SetPeek).
+  void ParsePeek(const mozc::commands::Output& response,
+                 InputContext* ic) const;
   void ParsePreedit(const mozc::commands::Preedit& preedit, uint32_t position,
                     InputContext* ic) const;
 

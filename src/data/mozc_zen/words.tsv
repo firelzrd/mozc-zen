@@ -1,0 +1,93 @@
+# Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of Google Inc. nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Mozc Zen words: loaded with the user dictionary (installed as
+# /usr/share/mozc-zen/words.tsv; a user's own list can go in
+# ~/.config/mozc-zen/words.tsv). Format of the dictionary tool's text
+# import: reading<TAB>word<TAB>part of speech<TAB>comment.
+#
+# Two kinds of entries:
+# - Newer words that Mozc's dictionary lacks or converts badly
+#   (くろーどこーど -> クロードコード).
+# - Misreadings people type (comment 読み違い): only when the misreading is
+#   not a word itself; ambiguous ones (さむい for 作務衣, じゅうよう for 慫慂)
+#   are left to Mozc's reading correction, which only suggests them.
+#
+# Like user words, an entry is kept as it is where Mozc's own conversion
+# uses it as a whole segment, so a reading inside a longer word is left
+# alone.
+
+# AI and software
+ちゃっとじーぴーてぃー	ChatGPT	固有名詞
+ちゃっとじーてぃーぴー	ChatGPT	固有名詞	読み違い（正しくは ちゃっとじーぴーてぃー）
+じーぴーてぃー	GPT	固有名詞
+おーぷんえーあい	OpenAI	固有名詞
+くろーど	Claude	固有名詞
+くろーどこーど	Claude Code	固有名詞
+あんそろぴっく	Anthropic	固有名詞
+あんとろぴっく	Anthropic	固有名詞	読み違い（正しくは あんそろぴっく）
+じぇみに	Gemini	固有名詞
+じぇみない	Gemini	固有名詞	読み違い（正しくは じぇみに）
+こぱいろっと	Copilot	固有名詞
+ぎっとはぶ	GitHub	固有名詞
+ぎっとらぶ	GitLab	固有名詞
+ぱいそん	Python	固有名詞
+じゃばすくりぷと	JavaScript	固有名詞
+たいぷすくりぷと	TypeScript	固有名詞
+りなっくす	Linux	固有名詞
+りぬっくす	Linux	固有名詞	読み違い（正しくは りなっくす）
+うぶんつ	Ubuntu	固有名詞
+うぶんとぅ	Ubuntu	固有名詞
+でびあん	Debian	固有名詞
+どっかー	Docker	固有名詞
+くーばねてぃす	Kubernetes	固有名詞
+くばねてぃす	Kubernetes	固有名詞
+くべるねてす	Kubernetes	固有名詞	読み違い（正しくは くーばねてぃす）
+えぬびでぃあ	NVIDIA	固有名詞
+にびでぃあ	NVIDIA	固有名詞	読み違い（正しくは えぬびでぃあ）
+でぃすこーど	Discord	固有名詞
+ぶいえすこーど	VS Code	固有名詞
+びじゅあるすたじおこーど	Visual Studio Code	固有名詞
+いーまっくす	Emacs	固有名詞
+ぶるーとぅーす	Bluetooth	固有名詞
+
+# Common misreadings (the misreading is not a word itself)
+ふいんき	雰囲気	名詞	読み違い（正しくは ふんいき）
+だいがえ	代替	名詞	読み違い（正しくは だいたい）
+しゅじつ	手術	名詞	読み違い（正しくは しゅじゅつ）
+せんたっき	洗濯機	名詞	読み違い（正しくは せんたくき）
+ぞくがら	続柄	名詞	読み違い（正しくは つづきがら）
+しゅつのう	出納	名詞	読み違い（正しくは すいとう）
+あくかん	悪寒	名詞	読み違い（正しくは おかん）
+そんしゅ	遵守	名詞	読み違い（正しくは じゅんしゅ）
+ごようたつ	御用達	名詞	読み違い（正しくは ごようたし）
+たにんごと	他人事	名詞	読み違い（正しくは ひとごと）
+ひとだんらく	一段落	名詞	読み違い（正しくは いちだんらく）
+かんぱつをいれず	間髪を入れず	名詞	読み違い（正しくは かんはつをいれず）

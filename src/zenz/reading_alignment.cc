@@ -1,0 +1,197 @@
+// Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of Google Inc. nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "zenz/reading_alignment.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
+#include "base/util.h"
+
+namespace mozc::zenz {
+namespace {
+
+constexpr int kMaxReadingPerChar = 6;
+
+std::vector<char32_t> ToCodepoints(absl::string_view s) {
+  std::vector<char32_t> out;
+  while (!s.empty()) {
+    size_t len = 0;
+    out.push_back(Util::Utf8ToCodepoint(s, &len));
+    s.remove_prefix(len > 0 ? len : 1);
+  }
+  return out;
+}
+
+bool IsKana(char32_t c) {
+  return (c >= 0x3041 && c <= 0x309F) || (c >= 0x30A1 && c <= 0x30FA) ||
+         c == 0x30FC;  // ー
+}
+
+char32_t ToHiragana(char32_t c) {
+  return (c >= 0x30A1 && c <= 0x30F6) ? c - 0x60 : c;
+}
+
+// Folds full-width ASCII and the ideographic space to ASCII.
+char32_t FoldWidth(char32_t c) {
+  if (c >= 0xFF01 && c <= 0xFF5E) return c - 0xFEE0;
+  if (c == 0x3000) return 0x20;
+  return c;
+}
+
+// Punctuation and brackets only stand for themselves; they never consume
+// reading like kanji, digits or Latin letters do.
+bool IsSymbol(char32_t c) {
+  c = FoldWidth(c);
+  if (c < 0x80) {
+    return (c >= 0x21 && c <= 0x2F) || (c >= 0x3A && c <= 0x40) ||
+           (c >= 0x5B && c <= 0x60) || (c >= 0x7B && c <= 0x7E) || c == 0x20;
+  }
+  return (c >= 0x3000 && c <= 0x303F) || c == 0x30FB;  // CJK punct, ・
+}
+
+// The value character stands for the reading character itself.
+bool Matches(char32_t value_char, char32_t reading_char) {
+  return FoldWidth(ToHiragana(value_char)) ==
+         FoldWidth(ToHiragana(reading_char));
+}
+
+std::string ToUtf8(absl::Span<const char32_t> cps) {
+  std::string out;
+  for (char32_t c : cps) Util::CodepointToUtf8Append(c, &out);
+  return out;
+}
+
+}  // namespace
+
+std::string MatchSymbolForms(absl::string_view value,
+                             absl::string_view reference) {
+  std::vector<std::pair<char32_t, char32_t>> forms;  // folded -> as written
+  for (char32_t c : ToCodepoints(reference)) {
+    if (IsSymbol(c)) forms.emplace_back(FoldWidth(c), c);
+  }
+  std::vector<char32_t> v = ToCodepoints(value);
+  for (char32_t& c : v) {
+    if (!IsSymbol(c)) continue;
+    for (const auto& [folded, written] : forms) {
+      if (folded == FoldWidth(c)) {
+        c = written;
+        break;
+      }
+    }
+  }
+  return ToUtf8(v);
+}
+
+std::optional<std::vector<AlignedSpan>> AlignToSpans(
+    absl::string_view reading, absl::string_view value,
+    absl::Span<const std::string> span_keys) {
+  const std::vector<char32_t> r = ToCodepoints(reading);
+  std::vector<char32_t> v = ToCodepoints(value);
+  const size_t R = r.size(), V = v.size();
+
+  // ok[i][j]: value[j..] can be aligned to reading[i..].
+  std::vector<std::vector<uint8_t>> ok(R + 1, std::vector<uint8_t>(V + 1, 0));
+  ok[R][V] = 1;
+  for (size_t i = R + 1; i-- > 0;) {
+    for (size_t j = V; j-- > 0;) {
+      const char32_t c = v[j];
+      bool good = false;
+      if (i < R && Matches(c, r[i]) && ok[i + 1][j + 1]) {
+        good = true;
+      } else if (!IsKana(c) && !IsSymbol(c)) {
+        for (int k = 1; k <= kMaxReadingPerChar && i + k <= R; ++k) {
+          if (ok[i + k][j + 1]) {
+            good = true;
+            break;
+          }
+        }
+      }
+      ok[i][j] = good;
+    }
+  }
+  if (!ok[0][0]) return std::nullopt;
+
+  // Walk one alignment (prefer the 1:1 match, then the shortest reading) and
+  // record the value position at each reading position on the path.
+  std::vector<std::optional<size_t>> at(R + 1);
+  size_t i = 0, j = 0, last_i = 0;
+  at[0] = 0;
+  // Positions inside a run of consuming characters (e.g. 会議 for かいぎ)
+  // are ambiguous and are not recorded.
+  bool prev_consuming = false;
+  while (j < V) {
+    const char32_t c = v[j];
+    bool consuming = false;
+    if (i < R && Matches(c, r[i]) && ok[i + 1][j + 1]) {
+      // Keep the typed width of symbols, digits and Latin letters (zenz
+      // outputs half-width, the composer may give full-width).
+      if (!IsKana(c)) v[j] = r[i];
+      ++i;
+    } else {
+      int k = 1;
+      while (!ok[i + k][j + 1]) ++k;
+      i += k;
+      consuming = true;
+    }
+    if (consuming && prev_consuming) {
+      // The boundary before this character was inside the run.
+      at[last_i] = std::nullopt;
+    }
+    ++j;
+    at[i] = j;
+    last_i = i;
+    prev_consuming = consuming;
+  }
+  if (i != R) return std::nullopt;
+
+  std::vector<AlignedSpan> out;
+  size_t pos = 0, start_r = 0;
+  for (const std::string& key : span_keys) {
+    pos += Util::CharsLen(key);
+    if (pos > R) return std::nullopt;
+    if (!at[pos].has_value() && pos != R) continue;  // merge with the next
+    const size_t vb = *at[start_r], ve = (pos == R) ? V : *at[pos];
+    out.push_back(
+        {ToUtf8(absl::MakeConstSpan(r).subspan(start_r, pos - start_r)),
+         ToUtf8(absl::MakeConstSpan(v).subspan(vb, ve - vb))});
+    start_r = pos;
+  }
+  if (pos != R) return std::nullopt;
+  return out;
+}
+
+}  // namespace mozc::zenz

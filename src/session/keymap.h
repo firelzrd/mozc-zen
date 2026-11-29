@@ -34,10 +34,12 @@
 
 #include <istream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/string_view.h"
 #include "base/port.h"
 #include "base/protobuf/repeated_field.h"
 #include "composer/key_event_util.h"
@@ -145,6 +147,13 @@ struct CompositionState {
     COMPOSITION_MODE_HALF_KATAKANA,
     COMPOSITION_MODE_FULL_ALPHANUMERIC,
     COMPOSITION_MODE_HALF_ALPHANUMERIC,
+    COMMIT_READING,  // Mozc Zen: commit the reading of the live conversion
+    // Mozc Zen, live conversion: start the cut / moving between the phrases
+    // shown (without live conversion, moving the cursor).
+    MOVE_CUT_LEFT,
+    MOVE_CUT_RIGHT,
+    MOVE_BLOCK_LEFT,
+    MOVE_BLOCK_RIGHT,
   };
 };
 
@@ -198,6 +207,14 @@ struct ConversionState {
     COMPOSITION_MODE_HALF_ALPHANUMERIC,
     DELETE_SELECTED_CANDIDATE,
     REPORT_BUG,
+    // Mozc Zen. The cut is the end of the focused segment: with live
+    // conversion it moves a character at a time and a block is what is
+    // before it; without, these resize / move the focus.
+    MOVE_CUT_LEFT,
+    MOVE_CUT_RIGHT,
+    MOVE_BLOCK_LEFT,
+    MOVE_BLOCK_RIGHT,
+    COMMIT_READING,  // commit the reading, not the conversion
   };
 };
 
@@ -279,6 +296,11 @@ class KeyMapManager {
   // Return the file name bound with the keymap enum.
   static const char* GetKeyMapFileName(config::Config::SessionKeymap keymap);
 
+  // The key names (as in keymap files, e.g. "Ctrl k") bound to
+  // `command_name` in the conversion state, in the order they were bound.
+  std::vector<std::string> GetConversionKeyNames(
+      absl::string_view command_name) const;
+
   // Returns true if both `new_config` and `old_config`
   // can use the same KeyMapManager.
   static bool IsSameKeyMapManagerApplicable(const config::Config& old_config,
@@ -351,6 +373,9 @@ class KeyMapManager {
   KeyMap<PrecompositionState> keymap_precomposition_;
   KeyMap<CompositionState> keymap_composition_;
   KeyMap<ConversionState> keymap_conversion_;
+  // The conversion state's rules by key name, for GetConversionKeyNames().
+  std::vector<std::pair<std::string, ConversionState::Commands>>
+      conversion_key_names_;
 
   // enabled only if zero query suggestion is shown. Otherwise, inherit from
   // keymap_precomposition

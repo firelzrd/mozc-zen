@@ -210,6 +210,31 @@ bool SessionHandlerTool::UndoOrRewind(commands::Output* output) {
   return EvalCommand(&input, output);
 }
 
+bool SessionHandlerTool::RefreshSuggestion(commands::Output* output) {
+  commands::Input input;
+  input.set_type(commands::Input::SEND_COMMAND);
+  input.mutable_command()->set_type(
+      commands::SessionCommand::REFRESH_SUGGESTION);
+  return EvalCommand(&input, output);
+}
+
+bool SessionHandlerTool::InsertSpokenText(absl::string_view text,
+                                          commands::Output* output) {
+  commands::Input input;
+  input.set_type(commands::Input::SEND_COMMAND);
+  input.mutable_command()->set_type(
+      commands::SessionCommand::INSERT_SPOKEN_TEXT);
+  input.mutable_command()->set_text(text);
+  return EvalCommand(&input, output);
+}
+
+bool SessionHandlerTool::CommitReading(commands::Output* output) {
+  commands::Input input;
+  input.set_type(commands::Input::SEND_COMMAND);
+  input.mutable_command()->set_type(commands::SessionCommand::COMMIT_READING);
+  return EvalCommand(&input, output);
+}
+
 bool SessionHandlerTool::DeleteCandidateFromHistory(std::optional<int> id,
                                                     commands::Output* output) {
   commands::Input input;
@@ -628,6 +653,13 @@ absl::Status SessionHandlerInterpreter::Eval(
     }
     MOZC_ASSERT_TRUE(
         client_->SendKeyWithOption(key_event, option, last_output_.get()));
+  } else if (command == "SEND_AUTO_REPEAT_KEY") {
+    // A key event marked as an automatic repeat (key held down).
+    MOZC_ASSERT_EQ(2, args.size());
+    KeyEvent key_event;
+    MOZC_ASSERT_TRUE(KeyParser::ParseKey(args[1], &key_event));
+    key_event.set_is_auto_repeat(true);
+    MOZC_ASSERT_TRUE(client_->SendKey(key_event, last_output_.get()));
   } else if (command == "TEST_SEND_KEY") {
     MOZC_ASSERT_EQ(2, args.size());
     KeyEvent key_event;
@@ -665,6 +697,13 @@ absl::Status SessionHandlerInterpreter::Eval(
     uint32_t id;
     MOZC_ASSERT_TRUE(GetCandidateIdByValue(args[1], &id));
     MOZC_ASSERT_TRUE(client_->SubmitCandidate(id, last_output_.get()));
+  } else if (command == "INSERT_SPOKEN_TEXT") {
+    MOZC_ASSERT_EQ(2, args.size());
+    MOZC_ASSERT_TRUE(client_->InsertSpokenText(args[1], last_output_.get()));
+  } else if (command == "REFRESH_SUGGESTION") {
+    MOZC_ASSERT_TRUE(client_->RefreshSuggestion(last_output_.get()));
+  } else if (command == "COMMIT_READING") {
+    MOZC_ASSERT_TRUE(client_->CommitReading(last_output_.get()));
   } else if (command == "UNDO_OR_REWIND") {
     MOZC_ASSERT_TRUE(client_->UndoOrRewind(last_output_.get()));
   } else if (command == "DELETE_CANDIDATE_FROM_HISTORY") {
@@ -755,11 +794,17 @@ absl::Status SessionHandlerInterpreter::Eval(
   } else if (command == "EXPECT_PREEDIT_IN_DETAIL") {
     MOZC_ASSERT_TRUE(!args.empty());
     const mozc::commands::Preedit& preedit = last_output_->preedit();
-    MOZC_ASSERT_EQ(preedit.segment_size(), args.size() - 1);
+    std::string actual;
+    for (const auto& segment : preedit.segment()) {
+      absl::StrAppend(&actual, "\t", segment.value());
+    }
+    MOZC_ASSERT_EQ_MSG(preedit.segment_size(), args.size() - 1,
+                       absl::StrCat("Actual:", actual));
     for (int i = 0; i < preedit.segment_size(); ++i) {
       MOZC_EXPECT_EQ_MSG(preedit.segment(i).value(),
                          TextNormalizer::NormalizeText(args[i + 1]),
-                         absl::StrCat("Segment index = ", i));
+                         absl::StrCat("Segment index = ", i,
+                                      "\nActual:", actual));
     }
   } else if (command == "EXPECT_PREEDIT_CURSOR_POS") {
     // Concat preedit segments and assert.

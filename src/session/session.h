@@ -51,10 +51,13 @@
 namespace mozc {
 namespace session {
 
+class LiveConversion;
+
 class Session {
  public:
   explicit Session(const EngineInterface& engine);
   Session(const Session&) = delete;
+  ~Session();
   Session& operator=(const Session&) = delete;
 
   bool SendKey(mozc::commands::Command* command);
@@ -276,6 +279,14 @@ class Session {
   friend class SessionTestPeer;
 
   std::unique_ptr<ImeContext> context_;
+  // Live conversion's cut and blocks (session/live_conversion.h).
+  friend class LiveConversion;
+  std::unique_ptr<LiveConversion> live_;
+  LiveConversion& live();
+  // For LiveConversion: the state as SetSessionState(), and back to
+  // precomposition.
+  void SetState(ImeContext::State state);
+  void ToPrecomposition();
 
   // Undo stack. *begin is the oldest, and *back is the newest.
   std::deque<std::unique_ptr<ImeContext>> undo_contexts_;
@@ -324,7 +335,7 @@ class Session {
   void CommitStringDirectly(absl::string_view key, absl::string_view preedit,
                             commands::Command* command);
   bool CommitInternal(commands::Command* command,
-                      bool trigger_zero_query_suggest);
+                      bool trigger_zero_query_suggest, bool as_reading = false);
 
   // Calls EngineConverter::Suggest if the condition is applicable to
   // call it.  True is returned when EngineConverter::Suggest is
@@ -390,6 +401,21 @@ class Session {
 
   // Commits the raw text of the composition.
   bool CommitRawText(commands::Command* command);
+  // Commits the reading of the composition, ignoring live conversion.
+  bool CommitReading(commands::Command* command);
+  // Recomputes the suggestion of the current composition.
+  bool RefreshSuggestion(commands::Command* command);
+
+  // Appends text recognized from speech (command text) to the composition.
+  bool InsertSpokenText(commands::Command* command);
+
+  bool IsLiveConversion() const;
+  // The cut from the end (`from_end`), or before the first character
+  // (`at_start`, or neither): through the live editor.
+  bool LiveStartCut(commands::Command* command, bool from_end,
+                    bool at_start = false);
+  // Commits finished sentences by themselves when the input is long.
+  void MaybeAutoCommitLive(commands::Command* command);
 };
 
 }  // namespace session

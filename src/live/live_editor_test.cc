@@ -1,0 +1,484 @@
+// Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of Google Inc. nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+#include "live/live_driver.h"
+#include "live/live_editor.h"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "base/util.h"
+#include "testing/gunit.h"
+
+namespace mozc {
+namespace live {
+namespace {
+
+// Converts by a small table of words (longest first), other characters as
+// they are; "ready" decides whether Display has its result at once.
+class FakeProvider : public ConversionProvider {
+ public:
+  std::optional<std::vector<Span>> Display(const std::string& left,
+                                           const std::string& reading) override {
+    ++display_calls;
+    if (!ready) return std::nullopt;
+    return Convert(reading);
+  }
+  std::optional<std::vector<Span>> Peek(const std::string& left,
+                                        const std::string& reading) override {
+    if (!ready && !peek_ready) return std::nullopt;
+    return Convert(reading);
+  }
+  std::vector<std::string> Candidates(const std::string& left,
+                                      const std::string& reading) override {
+    std::string top;
+    for (const Span& span : Convert(reading)) top += span.display;
+    std::vector<std::string> out = {top};
+    if (top != reading) out.push_back(reading);
+    out.push_back(reading + "*");
+    return out;
+  }
+
+  std::vector<Span> Convert(const std::string& reading) const {
+    std::vector<Span> spans;
+    const std::vector<std::string> chars =
+        Util::SplitStringToUtf8Chars(reading);
+    size_t i = 0;
+    while (i < chars.size()) {
+      size_t best = 0;
+      std::string value;
+      for (const auto& [key, word] : words) {
+        const std::vector<std::string> k = Util::SplitStringToUtf8Chars(key);
+        if (k.size() > best && i + k.size() <= chars.size() &&
+            std::equal(k.begin(), k.end(), chars.begin() + i)) {
+          best = k.size();
+          value = word;
+        }
+      }
+      if (best == 0) {
+        spans.push_back({chars[i], chars[i], Origin::kMachine});
+        ++i;
+        continue;
+      }
+      std::string key;
+      for (size_t j = 0; j < best; ++j) key += chars[i + j];
+      spans.push_back({key, value, Origin::kMachine});
+      i += best;
+    }
+    return spans;
+  }
+
+  std::map<std::string, std::string> words = {
+      {"わたし", "私"}, {"の", "の"},       {"なまえ", "名前"},
+      {"は", "は"},     {"なかの", "中野"}, {"です", "です"},
+      {"けん", "県"},   {"こう", "校"},     {"けんこう", "健康"},
+      {"しの", "死の"}};
+  bool ready = true;
+  // Displays asked for before are ready (Peek()), the latest not.
+  bool peek_ready = false;
+  int display_calls = 0;
+};
+
+std::string Joined(const LiveEditor& editor) {
+  std::string out;
+  for (const auto& segment : editor.GetView().segments) {
+    if (!out.empty()) out += "|";
+    out += segment.text;
+  }
+  return out;
+}
+
+class LiveEditorTest : public ::testing::Test {
+ protected:
+  // Starts with the conversion of `reading` shown, the cut after `cut`.
+  void StartWith(const std::string& reading, size_t cut) {
+    editor_.Start(provider_.Convert(reading), "", cut);
+    driver_.Run(false);
+    reading_ = reading;
+    Check();
+  }
+  void Check() {
+    if (editor_.active()) {
+      EXPECT_EQ(editor_.CheckInvariants(reading_), "");
+    }
+  }
+  // An edit through the composer: the new reading.
+  bool Edit(const std::string& reading) {
+    reading_ = reading;
+    const bool on = editor_.SetReading(reading);
+    driver_.Run(false);
+    Check();
+    return on;
+  }
+  // The operations, run by the driver as the session does.
+  bool MoveCut(int direction, bool repeat) {
+    const bool done = editor_.MoveCut(direction, repeat);
+    driver_.Run(repeat);
+    return done;
+  }
+  bool MoveBlock(int direction) {
+    const bool done = editor_.MoveBlock(direction);
+    driver_.Run(false);
+    return done;
+  }
+  bool Convert(int direction) {
+    const bool done = editor_.Convert(direction);
+    driver_.Run(false);
+    return done;
+  }
+  bool CutToStart() {
+    const bool done = editor_.CutToStart();
+    driver_.Run(false);
+    return done;
+  }
+  bool CutToEnd() {
+    const bool done = editor_.CutToEnd();
+    driver_.Run(false);
+    return done;
+  }
+  LiveEditor::Committed Commit() {
+    LiveEditor::Committed committed = editor_.Commit();
+    driver_.Run(false);
+    return committed;
+  }
+  // A background update came.
+  bool Refresh() { return driver_.OnBackgroundUpdate(); }
+
+  FakeProvider provider_;
+  LiveEditor editor_;
+  LiveDriver driver_{&editor_, &provider_};
+  std::string reading_;
+};
+
+TEST_F(LiveEditorTest, StartKeepsWhatWasShown) {
+  StartWith("わたしのなまえはなかのです", 3);
+  EXPECT_EQ(editor_.phase(), Phase::kCutting);
+  // The block before the cut as its reading; the rest as converted.
+  EXPECT_EQ(Joined(editor_), "わたし|の|名前|は|中野|です");
+  EXPECT_EQ(editor_.GetView().cursor, 3);
+  EXPECT_TRUE(editor_.GetView().show_guide);
+}
+
+TEST_F(LiveEditorTest, MoveCutKeepsTheRestShownUntilConverted) {
+  StartWith("わたしのなまえはなかのです", 3);
+  provider_.ready = false;
+  ASSERT_TRUE(MoveCut(-1, false));
+  Check();
+  // The character given back in kana, the rest as it was.
+  EXPECT_EQ(Joined(editor_), "わた|しの|名前|は|中野|です");
+  provider_.ready = true;
+  EXPECT_TRUE(Refresh());
+  Check();
+  EXPECT_EQ(Joined(editor_), "わた|死の|名前|は|中野|です");
+}
+
+TEST_F(LiveEditorTest, WrapsAroundOnAFreshPressStopsOnRepeat) {
+  StartWith("けんこう", 4);
+  EXPECT_TRUE(MoveCut(+1, /*repeat=*/true));
+  EXPECT_EQ(Joined(editor_), "けんこう");
+  EXPECT_TRUE(MoveCut(+1, /*repeat=*/false));
+  Check();
+  // Before the first character: the whole reading after the cut.
+  EXPECT_EQ(editor_.CutPosition(), 0);
+  EXPECT_EQ(Joined(editor_), "健康");
+  EXPECT_TRUE(MoveCut(-1, /*repeat=*/true));
+  EXPECT_EQ(editor_.CutPosition(), 0);
+  EXPECT_TRUE(MoveCut(-1, /*repeat=*/false));
+  EXPECT_EQ(editor_.CutPosition(), 4);
+  Check();
+}
+
+TEST_F(LiveEditorTest, EnterTwiceCommitsWhatIsShown) {
+  StartWith("けんこう", 2);
+  ASSERT_TRUE(Convert(+1));
+  Check();
+  EXPECT_EQ(Joined(editor_), "県|校");
+  const std::string shown = editor_.Shown();
+  LiveEditor::Committed first = Commit();
+  EXPECT_EQ(first.text, "県");
+  EXPECT_EQ(first.reading_chars, 2);
+  reading_ = "こう";
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kReviewing);
+  // Nothing converts again behind the user's back while reviewing.
+  provider_.words["こう"] = "高";
+  EXPECT_FALSE(Refresh());
+  LiveEditor::Committed second = Commit();
+  EXPECT_EQ(first.text + second.text, shown);
+  EXPECT_FALSE(editor_.active());
+}
+
+TEST_F(LiveEditorTest, InterimBlocksAreConvertedAlsoWhileChoosing) {
+  StartWith("わたしのなまえはなかのです", 3);
+  provider_.ready = false;
+  ASSERT_TRUE(MoveCut(-1, false));
+  EXPECT_EQ(Joined(editor_), "わた|しの|名前|は|中野|です");
+  EXPECT_TRUE(editor_.blocks()[1].interim);
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(Joined(editor_), "わた|しの|名前|は|中野|です");
+  provider_.ready = true;
+  provider_.words["なまえ"] = "名まえ";  // the others are not replaced
+  EXPECT_TRUE(Refresh());
+  Check();
+  EXPECT_EQ(Joined(editor_), "わた|死の|名前|は|中野|です");
+  // After Enter nothing is replaced.
+  MoveCut(-1, false);
+  provider_.ready = false;
+  MoveCut(-1, false);
+  Commit();
+  reading_ = std::string(Util::Utf8SubString(reading_, 1));
+  const std::string shown = editor_.Shown();
+  provider_.ready = true;
+  EXPECT_FALSE(Refresh());
+  EXPECT_EQ(editor_.Shown(), shown);
+}
+
+TEST_F(LiveEditorTest, ARecentConversionFillsTheInterimRest) {
+  // What was shown helps nothing here (all kana).
+  reading_ = "わたしのなまえはなかのです";
+  provider_.ready = false;
+  editor_.Start({{reading_, reading_, Origin::kMachine}}, "", 8);
+  driver_.Run(false);  // asks for the rest "なかのです"
+  Check();
+  // Held: the cut moves faster than conversions come; the latest waits.
+  for (int i = 0; i < 4; ++i) ASSERT_TRUE(MoveCut(-1, true));
+  Check();
+  EXPECT_EQ(Joined(editor_), "わたしの|なまえはなかのです");
+  const int asked = provider_.display_calls;
+  // The one asked before is ready: where the readings end the same; the
+  // rest stays in kana. The latest is asked for now.
+  provider_.peek_ready = true;
+  EXPECT_TRUE(Refresh());
+  Check();
+  EXPECT_EQ(Joined(editor_), "わたしの|なまえは|中野|です");
+  EXPECT_TRUE(editor_.blocks()[2].interim);
+  EXPECT_EQ(provider_.display_calls, asked + 1);
+  // Its own conversion replaces it.
+  provider_.peek_ready = false;
+  provider_.ready = true;
+  EXPECT_TRUE(Refresh());
+  Check();
+  EXPECT_EQ(Joined(editor_), "わたしの|名前|は|中野|です");
+}
+
+TEST_F(LiveEditorTest, TheDriverAsksForNoDisplayWhileARepeatWaits) {
+  StartWith("わたしのなまえはなかのです", 13);
+  provider_.ready = false;
+  ASSERT_TRUE(MoveCut(-1, false));  // asked for
+  const int asked = provider_.display_calls;
+  for (int i = 0; i < 5; ++i) ASSERT_TRUE(MoveCut(-1, true));
+  EXPECT_EQ(provider_.display_calls, asked);  // only the latest waits
+  provider_.ready = true;
+  Refresh();  // the one on its way comes; the latest is asked for and comes
+  EXPECT_EQ(provider_.display_calls, asked + 1);
+  Check();
+  EXPECT_EQ(Joined(editor_), "わたしのなまえ|は|中野|です");
+}
+
+TEST_F(LiveEditorTest, MovingBetweenThePhrasesShown) {
+  editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
+  driver_.Run(false);
+  reading_ = "わたしのなまえ";
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), 2);
+  EXPECT_EQ(Joined(editor_), "私|の|名前");
+  // What was seen does not change.
+  provider_.words["なまえ"] = "名まえ";
+  EXPECT_FALSE(Refresh());
+  ASSERT_TRUE(MoveBlock(-1));
+  ASSERT_TRUE(MoveBlock(-1));
+  EXPECT_EQ(editor_.focus(), 0);
+  ASSERT_TRUE(Convert(+1));
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kChoosing);
+  EXPECT_EQ(Joined(editor_), "わたし|の|名前");
+  EXPECT_EQ(Commit().text, "わたし");
+  EXPECT_EQ(Commit().text, "の名前");
+}
+
+TEST_F(LiveEditorTest, TheShownDisplayFillsTheRestWhileTheCutMoves) {
+  StartWith("わたしのなまえはなかのです", 12);
+  provider_.ready = false;  // conversions never come in time
+  for (int i = 0; i < 8; ++i) ASSERT_TRUE(MoveCut(-1, true));
+  Check();
+  // What was shown, where the reading ends the same (the cut splits only
+  // the phrase it is in).
+  EXPECT_EQ(Joined(editor_), "わたしの|名前|は|中野|です");
+  ASSERT_TRUE(MoveCut(-1, true));
+  EXPECT_EQ(Joined(editor_), "わたし|の|名前|は|中野|です");
+}
+
+TEST_F(LiveEditorTest, EditsAtTheCut) {
+  StartWith("わたしのなまえ", 3);
+  // Backspace: before the cut.
+  ASSERT_TRUE(Edit("わたのなまえ"));
+  EXPECT_EQ(Joined(editor_), "わた|の|名前");
+  // Typing: at the cut (romaji pending in the block).
+  ASSERT_TRUE(Edit("わたｋのなまえ"));
+  EXPECT_EQ(Joined(editor_), "わたｋ|の|名前");
+  ASSERT_TRUE(Edit("わたくのなまえ"));
+  EXPECT_EQ(Joined(editor_), "わたく|の|名前");
+  // Delete: after the cut.
+  ASSERT_TRUE(Edit("わたくなまえ"));
+  EXPECT_EQ(Joined(editor_), "わたく|名前");
+  // Deleting all before the cut leaves it at the start; Backspace there
+  // deletes nothing (a held one does not go on from the other end).
+  ASSERT_TRUE(Edit("わたなまえ"));
+  ASSERT_TRUE(Edit("わなまえ"));
+  ASSERT_TRUE(Edit("なまえ"));
+  EXPECT_EQ(editor_.CutPosition(), 0);
+  EXPECT_EQ(editor_.phase(), Phase::kCutting);
+  ASSERT_TRUE(Edit("なまえ"));  // the composer deleted nothing
+  EXPECT_EQ(editor_.Reading(), "なまえ");
+}
+
+TEST_F(LiveEditorTest, LeavingTheCutFixesTheBlock) {
+  StartWith("わたしのなまえはなかのです", 3);
+  ASSERT_TRUE(MoveBlock(+1));
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), 1);
+  EXPECT_EQ(editor_.blocks()[0].origin, Origin::kUser);
+  EXPECT_EQ(Joined(editor_), "私|の|名前|は|中野|です");
+}
+
+// Random keys: after each, the rules hold, a non-editing operation changes
+// nothing but what a refresh may, and committing all gives what is shown.
+TEST_F(LiveEditorTest, RandomOperationsKeepTheRules) {
+  std::mt19937 random(20261129);
+  const std::vector<std::string> readings = {
+      "わたしのなまえはなかのです", "けんこう", "なまえ"};
+  for (int round = 0; round < 300; ++round) {
+    editor_.Cancel();
+    const std::string reading = readings[round % readings.size()];
+    const size_t length = Util::CharsLen(reading);
+    StartWith(reading, random() % (length + 1));
+    for (int step = 0; step < 40 && editor_.active(); ++step) {
+      provider_.ready = random() % 2 == 0;
+      const std::string before = editor_.Shown();
+      const Phase phase = editor_.phase();
+      switch (random() % 8) {
+        case 0:
+          MoveCut(random() % 2 ? 1 : -1, random() % 4 == 0);
+          break;
+        case 1:
+          MoveBlock(random() % 2 ? 1 : -1);
+          break;
+        case 2:
+          Convert(random() % 2 ? 1 : -1);
+          break;
+        case 3: {
+          // Refresh: only the machine's blocks after the focus may change;
+          // while choosing only interim ones, after Enter none.
+          const std::vector<Span> blocks = editor_.blocks();
+          Refresh();
+          if (phase == Phase::kReviewing) {
+            EXPECT_EQ(editor_.Shown(), before);
+          }
+          if (phase == Phase::kChoosing || phase == Phase::kMoving) {
+            std::string kept, now;
+            for (size_t i = 0; i <= editor_.focus(); ++i) {
+              kept += blocks[i].display;
+              now += editor_.blocks()[i].display;
+            }
+            EXPECT_EQ(now, kept);
+            // The blocks not interim stay, in order.
+            std::vector<std::string> fixed_before, fixed_after;
+            for (const Span& b : blocks) {
+              if (!b.interim) fixed_before.push_back(b.reading + b.display);
+            }
+            for (const Span& b : editor_.blocks()) {
+              if (!b.interim) fixed_after.push_back(b.reading + b.display);
+            }
+            size_t j = 0;
+            for (const std::string& b : fixed_after) {
+              if (j < fixed_before.size() && b == fixed_before[j]) ++j;
+            }
+            EXPECT_EQ(j, fixed_before.size());
+          }
+          break;
+        }
+        case 4: {
+          // Commit: a leading part of what is shown.
+          const LiveEditor::Committed c = Commit();
+          EXPECT_EQ(before.substr(0, c.text.size()), c.text);
+          reading_ = std::string(
+              Util::Utf8SubString(reading_, c.reading_chars));
+          break;
+        }
+        case 5: {
+          // Typing at the cut.
+          if (editor_.phase() == Phase::kReviewing) break;
+          const size_t at = editor_.CutPosition();
+          Edit(std::string(Util::Utf8SubString(reading_, 0, at)) + "あ" +
+               std::string(Util::Utf8SubString(reading_, at)));
+          break;
+        }
+        case 6: {
+          // Backspace at the cut.
+          if (editor_.phase() == Phase::kReviewing) break;
+          const size_t at = editor_.CutPosition();
+          if (at == 0) break;
+          Edit(std::string(Util::Utf8SubString(reading_, 0, at - 1)) +
+               std::string(Util::Utf8SubString(reading_, at)));
+          break;
+        }
+        case 7:
+          if (random() % 2) {
+            CutToStart();
+          } else {
+            CutToEnd();
+          }
+          break;
+      }
+      Check();
+      if (!editor_.active()) break;
+    }
+    if (editor_.active()) {
+      // Committing until done gives exactly what is shown.
+      const std::string shown = editor_.Shown();
+      std::string committed;
+      for (int i = 0; i < 100 && editor_.active(); ++i) {
+        committed += Commit().text;
+      }
+      EXPECT_EQ(committed, shown);
+    }
+  }
+}
+
+}  // namespace
+}  // namespace live
+}  // namespace mozc

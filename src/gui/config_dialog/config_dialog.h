@@ -32,7 +32,10 @@
 #ifndef MOZC_GUI_CONFIG_DIALOG_CONFIG_DIALOG_H_
 #define MOZC_GUI_CONFIG_DIALOG_CONFIG_DIALOG_H_
 
+#include <QCheckBox>
+#include <QComboBox>
 #include <QObject>
+#include <QSpinBox>
 #include <QTimer>
 #include <map>
 #include <memory>
@@ -78,7 +81,29 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   bool eventFilter(QObject* obj, QEvent* event) override;
 
  private:
+  // Mozc Zen's tab (built in code, not in the .ui file).
+  void SetUpZenTab();
+  void ZenFromProto(const config::Config::ZenConfig& zen);
+  void ZenToProto(config::Config::ZenConfig* zen) const;
+  QCheckBox* zen_live_conversion_ = nullptr;
+  QCheckBox* zen_zenz_ = nullptr;
+  QComboBox* zen_zenz_model_ = nullptr;
+  QSpinBox* zen_zenz_threads_ = nullptr;
+  QCheckBox* zen_completion_ = nullptr;
+  QSpinBox* zen_completion_threshold_ = nullptr;
+  QComboBox* zen_completion_key_ = nullptr;
+  QCheckBox* zen_voice_ = nullptr;
+  QComboBox* zen_voice_key_ = nullptr;
+  QSpinBox* zen_hold_ms_ = nullptr;
+  QSpinBox* zen_voice_threads_ = nullptr;
+  QSpinBox* zen_voice_min_level_ = nullptr;
+  QComboBox* zen_peek_key_ = nullptr;
+  QCheckBox* zen_auto_commit_ = nullptr;
+  QSpinBox* zen_auto_commit_chars_ = nullptr;
+  QCheckBox* zen_cut_guide_ = nullptr;
+
   bool GetConfig(config::Config* config);
+  bool UseLocalConfig() const;
   bool SetConfig(const config::Config& config);
   // Set/GetSendStatsChechBox read/write registry or file directly
   // instead of config protobuf.

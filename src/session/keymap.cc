@@ -159,6 +159,7 @@ void KeyMapManager::Reset() {
   keymap_precomposition_.Clear();
   keymap_composition_.Clear();
   keymap_conversion_.Clear();
+  conversion_key_names_.clear();
   keymap_zero_query_suggestion_.Clear();
   keymap_suggestion_.Clear();
   keymap_prediction_.Clear();
@@ -206,6 +207,19 @@ void KeyMapManager::ApplyOverlaySessionKeymap(
       LoadFile(overlay_keymap_file);
     }
   }
+}
+
+std::vector<std::string> KeyMapManager::GetConversionKeyNames(
+    const absl::string_view command_name) const {
+  std::vector<std::string> names;
+  ConversionState::Commands command;
+  if (!ParseCommandConversion(std::string(command_name), &command)) {
+    return names;
+  }
+  for (const auto& [name, bound] : conversion_key_names_) {
+    if (bound == command) names.push_back(name);
+  }
+  return names;
 }
 
 // static
@@ -356,6 +370,9 @@ bool KeyMapManager::AddCommand(const std::string& state_name,
     }
 
     keymap_conversion_.AddRule(key_event, command);
+    std::erase_if(conversion_key_names_,
+                  [&](const auto& rule) { return rule.first == key_event_name; });
+    conversion_key_names_.emplace_back(key_event_name, command);
     return true;
   }
 
@@ -579,6 +596,14 @@ void KeyMapManager::InitCommandData() {
   RegisterCompositionCommand("MoveCursorToEnd",
                              CompositionState::MOVE_MOVE_CURSOR_TO_END);
   RegisterCompositionCommand("Commit", CompositionState::COMMIT);
+  RegisterCompositionCommand("CommitReading",
+                             CompositionState::COMMIT_READING);
+  RegisterCompositionCommand("MoveCutLeft", CompositionState::MOVE_CUT_LEFT);
+  RegisterCompositionCommand("MoveCutRight", CompositionState::MOVE_CUT_RIGHT);
+  RegisterCompositionCommand("MoveBlockLeft",
+                             CompositionState::MOVE_BLOCK_LEFT);
+  RegisterCompositionCommand("MoveBlockRight",
+                             CompositionState::MOVE_BLOCK_RIGHT);
   RegisterCompositionCommand("CommitFirstSuggestion",
                              CompositionState::COMMIT_FIRST_SUGGESTION);
   RegisterCompositionCommand("Convert", CompositionState::CONVERT);
@@ -679,6 +704,12 @@ void KeyMapManager::InitCommandData() {
   RegisterConversionCommand("PredictAndConvert",
                             ConversionState::PREDICT_AND_CONVERT);
   RegisterConversionCommand("Commit", ConversionState::COMMIT);
+  RegisterConversionCommand("CommitReading", ConversionState::COMMIT_READING);
+  RegisterConversionCommand("MoveCutLeft", ConversionState::MOVE_CUT_LEFT);
+  RegisterConversionCommand("MoveCutRight", ConversionState::MOVE_CUT_RIGHT);
+  RegisterConversionCommand("MoveBlockLeft", ConversionState::MOVE_BLOCK_LEFT);
+  RegisterConversionCommand("MoveBlockRight",
+                            ConversionState::MOVE_BLOCK_RIGHT);
   RegisterConversionCommand("CommitOnlyFirstSegment",
                             ConversionState::COMMIT_SEGMENT);
   RegisterConversionCommand("ConvertToHiragana",

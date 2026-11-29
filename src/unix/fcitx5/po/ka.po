@@ -114,8 +114,8 @@ msgid "Add Word"
 msgstr "სიტყვის დამატება"
 
 #: mozc_engine.h:106 mozc_engine.cc:207
-msgid "About Mozc"
-msgstr "Mozc-ის შესახებ"
+msgid "About Mozc Zen"
+msgstr "Mozc Zen-ის შესახებ"
 
 #. We don't have a good library option for this, just do the simple
 #. replace. absl's runtime parsed format string is too copmlex.
@@ -125,8 +125,8 @@ msgid "Press %s to show usages."
 msgstr "გამოყენების საჩვენებლად დააწექით %s."
 
 #: mozc_engine.cc:156 mozc_engine.cc:157
-msgid "Mozc Settings"
-msgstr "Mozc-ის მორგება"
+msgid "Mozc Zen Settings"
+msgstr "Mozc Zen-ის მორგება"
 
 #: mozc_state.cc:460
 msgid "Press Escape to go back"

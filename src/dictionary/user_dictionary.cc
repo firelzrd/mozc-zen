@@ -50,8 +50,10 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/synchronization/mutex.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "base/bits.h"
 #include "base/container/serialized_string_array.h"
@@ -205,7 +207,8 @@ class UserDictionary::TokensIndex {
     }
   }
 
-  bool Load(std::istream& ifs, std::atomic<bool>* canceled_signal) {
+  bool Load(std::istream& ifs, std::atomic<bool>* canceled_signal,
+            const std::vector<user_dictionary::UserDictionary::Entry>& extra) {
     DCHECK(canceled_signal);
     DCHECK(tokens_.empty());
     DCHECK(suppression_set_.empty());
@@ -258,6 +261,9 @@ class UserDictionary::TokensIndex {
     }
     if (!decoder.ConsumedEntireMessage() || !ifs.eof()) {
       return false;
+    }
+    for (const user_dictionary::UserDictionary::Entry& extra_entry : extra) {
+      AddEntry(extra_entry, &seen, &serialized_tokens);
     }
 
     if (!serialized_tokens.empty()) {
@@ -616,21 +622,73 @@ bool UserDictionary::HasSuppressedEntries() const {
   return GetTokens()->HasSuppressedEntries();
 }
 
+void UserDictionary::SetExtraWordFiles(std::vector<std::string> paths) {
+  absl::MutexLock lock(extra_files_mutex_);
+  extra_files_ = std::move(paths);
+}
+
+uint64_t UserDictionary::FilesStamp() const {
+  std::vector<std::string> files = {filename_};
+  {
+    absl::MutexLock lock(extra_files_mutex_);
+    files.insert(files.end(), extra_files_.begin(), extra_files_.end());
+  }
+  uint64_t stamp = 0;
+  for (size_t i = 0; i < files.size(); ++i) {
+    if (absl::StatusOr<FileTimeStamp> t =
+            FileUtil::GetModificationTime(files[i]);
+        t.ok()) {
+      stamp = stamp * 1000003 + *t + i + 1;
+    }
+  }
+  return stamp;
+}
+
+std::vector<user_dictionary::UserDictionary::Entry>
+UserDictionary::ReadExtraWords() const {
+  std::vector<std::string> files;
+  {
+    absl::MutexLock lock(extra_files_mutex_);
+    files = extra_files_;
+  }
+  std::vector<user_dictionary::UserDictionary::Entry> entries;
+  for (const std::string& file : files) {
+    InputFileStream ifs(file);
+    std::string line;
+    while (std::getline(ifs, line)) {
+      if (line.empty() || line[0] == '#') continue;
+      std::vector<std::string> fields = absl::StrSplit(line, '\t');
+      if (fields.size() < 2 || fields[0].empty() || fields[1].empty()) {
+        continue;
+      }
+      user_dictionary::UserDictionary::Entry entry;
+      entry.set_key(fields[0]);
+      entry.set_value(fields[1]);
+      user_dictionary::UserDictionary::PosType pos =
+          fields.size() > 2 ? UserPos::ToPosType(fields[2])
+                            : user_dictionary::UserDictionary::NOUN;
+      if (!user_dictionary::UserDictionary::PosType_IsValid(pos)) {
+        pos = user_dictionary::UserDictionary::NOUN;
+      }
+      entry.set_pos(pos);
+      if (fields.size() > 3) entry.set_comment(fields[3]);
+      entries.push_back(std::move(entry));
+    }
+  }
+  return entries;
+}
+
 bool UserDictionary::Reload() {
-  absl::StatusOr<FileTimeStamp> modification_time =
-      FileUtil::GetModificationTime(filename_);
-  if (!modification_time.ok()) {
-    // If the file doesn't exist, return doing nothing.
-    // Therefore if the file is deleted after first reload,
-    // second reload does nothing so the content loaded by first reload
-    // is kept as is.
-    LOG(WARNING) << "Cannot get modification time of the user dictionary: "
-                 << modification_time.status();
+  // The dictionary file and the extra word files together; a missing
+  // dictionary file is fine when there are extra words.
+  const uint64_t stamp = FilesStamp();
+  if (stamp == 0) {
+    // Nothing to read: keep what was loaded (the file may have been
+    // deleted after an earlier load).
     LOG(INFO) << "MaybeStartReload() didn't start reloading";
     return true;
   }
-
-  if (modified_at_.exchange(*modification_time) == *modification_time) {
+  if (modified_at_.exchange(stamp) == stamp) {
     LOG(INFO) << "MaybeStartReload() didn't start reloading";
     return true;
   }
@@ -648,10 +706,19 @@ void UserDictionary::ReloadThreadMain() {
   while (!canceled_signal_.load()) {
     reload_state_.store(ReloadState::kRunning);
 
+    const std::vector<user_dictionary::UserDictionary::Entry> extra =
+        ReadExtraWords();
     InputFileStream ifs(filename_, std::ios::binary);
     if (!ifs) {
-      LOG(ERROR) << "Failed to open the user dictionary: " << filename_;
-    } else if (!Load(ifs)) {
+      // Only the extra words.
+      std::istringstream empty;
+      empty.get();  // at the end, as a stream read through
+      if (!extra.empty() && !Load(empty, extra)) {
+        LOG(ERROR) << "Failed to load the extra words";
+      } else if (extra.empty()) {
+        LOG(ERROR) << "Failed to open the user dictionary: " << filename_;
+      }
+    } else if (!Load(ifs, extra)) {
       LOG(ERROR) << "Failed to load the user dictionary: " << filename_;
     }
 
@@ -671,7 +738,11 @@ bool UserDictionary::Load(
   return Load(ifs);
 }
 
-bool UserDictionary::Load(std::istream& ifs) {
+bool UserDictionary::Load(std::istream& ifs) { return Load(ifs, {}); }
+
+bool UserDictionary::Load(
+    std::istream& ifs,
+    const std::vector<user_dictionary::UserDictionary::Entry>& extra) {
   const size_t size = GetTokens()->size();
 
   constexpr size_t kVeryBigUserDictionarySize = 100000;
@@ -682,7 +753,7 @@ bool UserDictionary::Load(std::istream& ifs) {
   }
 
   auto tokens = std::make_shared<TokensIndex>(*user_pos_);
-  if (!tokens->Load(ifs, &canceled_signal_)) {
+  if (!tokens->Load(ifs, &canceled_signal_, extra)) {
     return false;
   }
 

@@ -1,0 +1,234 @@
+// Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of Google Inc. nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+#ifndef MOZC_LIVE_LIVE_EDITOR_H_
+#define MOZC_LIVE_LIVE_EDITOR_H_
+
+// The live editor: the state of live conversion once a cut is placed, as one
+// model with explicit rules (see docs/design_doc/live_editor.md).
+//
+// The text is a list of blocks, each with its reading, what is shown and
+// where that came from. What is on the screen is the blocks' displays one
+// after another, and committing always takes a leading part of it. Only
+// blocks made by the machine are converted again behind the user's back,
+// and only within what the phase allows.
+//
+// The editor runs no conversion itself: it asks for them (TakeRequests():
+// numbered requests) and takes their results as events (OnDisplay(),
+// OnCandidates()), matching them by number; how and when the requests are
+// run is the driver's (live_driver.h). It knows nothing of Mozc either:
+// readings come in as text (the composer stays outside).
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace mozc {
+namespace live {
+
+enum class Origin {
+  kMachine,  // made by conversion; may be converted again
+  kUser,     // fixed by the user (a candidate chosen, the block left)
+  kSpoken,   // recognized from speech, as recognized
+  kWord,     // a user dictionary word, as registered
+};
+
+struct Span {
+  std::string reading;
+  std::string display;
+  Origin origin = Origin::kMachine;
+  // Shown as its reading until converted (the machine has not converted it
+  // yet): it may be replaced when the conversion comes, also while a
+  // candidate is chosen (not after Enter).
+  bool interim = false;
+};
+
+// A conversion the editor asks for.
+struct Request {
+  enum Kind {
+    kDisplay,     // the display of `reading` (kana where unsure)
+    kCandidates,  // the candidates of one block, best first
+  };
+  uint64_t id = 0;
+  Kind kind = kDisplay;
+  std::string left;  // the text before (the context)
+  std::string reading;
+};
+
+enum class Phase {
+  kNone,       // not active (composing, or nothing)
+  kCutting,    // the cut after block `focus`, shown as its reading
+  kChoosing,   // choosing a candidate of block `focus`
+  kMoving,     // at block `focus`, as converted
+  kReviewing,  // after committing up to a block; the rest as shown
+};
+
+class LiveEditor {
+ public:
+  struct Segment {
+    std::string text;
+    std::string reading;
+    bool highlighted = false;
+  };
+  struct View {
+    std::vector<Segment> segments;
+    size_t cursor = 0;  // in characters of the shown text
+    // The candidates of the focused block while choosing.
+    std::vector<std::string> candidates;
+    int candidate = -1;
+    bool show_guide = false;
+  };
+
+  // Starts cutting with what was shown while composing (its spans, covering
+  // the whole reading) and the cut after `cut` characters of the reading;
+  // `left` is the text before the input (the context).
+  void Start(std::vector<Span> shown, std::string left, size_t cut);
+  // Starts moving between the blocks of what was shown (its spans, phrases
+  // as converted): at the last one for `direction` < 0, else the first.
+  void StartMoving(std::vector<Span> shown, std::string left, int direction);
+  bool active() const { return phase_ != Phase::kNone; }
+  Phase phase() const { return phase_; }
+  size_t focus() const { return focus_; }
+  const std::vector<Span>& blocks() const { return blocks_; }
+
+  // The conversions asked for since the last call, oldest first. The driver
+  // answers candidates before the next event; displays when they are ready
+  // (or never).
+  std::vector<Request> TakeRequests();
+  // A display came: for the latest display asked for, it replaces what the
+  // phase allows (see the design, 3.4); for an older one it only fills
+  // interim blocks where the reading ends the same (an approximation). True
+  // if what is shown changed.
+  bool OnDisplay(uint64_t id, std::vector<Span> spans);
+  // Candidates came for the candidates asked for (others are dropped).
+  void OnCandidates(uint64_t id, std::vector<std::string> candidates);
+
+  // The whole reading (what the composer must have).
+  std::string Reading() const;
+  // What is shown.
+  std::string Shown() const;
+  // Where the composer edits for the cut: characters of Reading().
+  size_t CutPosition() const;
+
+  // Moves the cut (Cutting; from another phase it starts cutting the
+  // focused block). At an end a fresh press wraps around, a repeat stops.
+  bool MoveCut(int direction, bool repeat);
+  // The cut before the focused block's first character / at its end.
+  bool CutToStart();
+  bool CutToEnd();
+  // To the block before / after, fixing the one being cut.
+  bool MoveBlock(int direction);
+  // Next / previous candidate of the focused block.
+  bool Convert(int direction);
+
+  // The reading after an edit at the cut, as the composer has it now: the
+  // changed part is found by comparing with Reading() and goes to the block
+  // being cut (or the rest, for a deletion after the cut). Deleting all
+  // before the cut leaves the cut at the start. False if not active (or
+  // nothing is left: the editor ends).
+  bool SetReading(const std::string& reading);
+
+  // Commits up to the focused block (everything in Reviewing, or when the
+  // focused block is the last one): returns the text and the number of
+  // reading characters it covers. The editor ends if nothing is left.
+  struct Committed {
+    std::string text;
+    size_t reading_chars = 0;
+  };
+  Committed Commit();
+  // Ends the editor (back to composing).
+  void Cancel();
+
+  View GetView() const;
+
+  // The rules (see the design): empty if they hold, else what is wrong.
+  std::string CheckInvariants(const std::string& reading) const;
+
+ private:
+  // What a candidates request is for.
+  struct PendingCandidates {
+    uint64_t id = 0;
+    size_t block = 0;
+    std::string reading;
+    bool choose = false;  // to choose from (else: fixing the block)
+    int direction = 1;
+    bool from_cutting = false;  // the first candidate (else the next one)
+  };
+
+  std::string LeftOf(size_t index) const;
+  // Asks for the display of the rest after the focus.
+  void ConvertRest();
+  // Leaving the block being cut: fixed, with its best candidate.
+  void FixFocused();
+  uint64_t Ask(Request::Kind kind, std::string left, std::string reading);
+  // Asks for the candidates of the focused block, to fix it with the best
+  // one (leaving the block being cut) or to choose from.
+  void AskCandidates(bool choose, int direction);
+  std::vector<Span> SliceRest(const std::vector<Span>& old_rest,
+                              const std::string& reading) const;
+  // The interim blocks after the focus replaced by `spans` (covering the
+  // rest's reading) where they fit them exactly.
+  void ReplaceInterimWith(const std::vector<Span>& spans);
+  // The interim blocks after the focus from `spans` of another reading,
+  // where the reading ends the same (still interim).
+  void ApproximateInterim(std::vector<Span> spans);
+  // The interim blocks after the focus from reference_.
+  void FillFromReference();
+  // reference_ with `rest` (spans of the rest's reading) as its end.
+  void UpdateReference(const std::vector<Span>& rest);
+  bool HasInterimRest() const;
+
+  std::string left_;
+  std::vector<Span> blocks_;
+  // The best display known for the whole reading (what was shown while
+  // composing, updated by conversions of the rest): the interim blocks
+  // take from it where the reading ends the same.
+  std::vector<Span> reference_;
+  Phase phase_ = Phase::kNone;
+  size_t focus_ = 0;
+  std::vector<std::string> candidates_;
+  int candidate_ = -1;
+  // The requests not taken yet, the numbers given, the latest display
+  // asked for (its number and the reading of the rest it covers) and the
+  // candidates waited for.
+  std::vector<Request> requests_;
+  uint64_t next_id_ = 0;
+  uint64_t display_id_ = 0;
+  std::string display_reading_;
+  std::optional<PendingCandidates> pending_candidates_;
+};
+
+}  // namespace live
+}  // namespace mozc
+
+#endif  // MOZC_LIVE_LIVE_EDITOR_H_

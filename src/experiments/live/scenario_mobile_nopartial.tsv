@@ -1,0 +1,13 @@
+SEND_KEY	ON
+SWITCH_COMPOSITION_MODE	HIRAGANA
+SET_REQUEST	mixed_conversion	true
+SET_REQUEST	auto_partial_suggestion	false
+SET_REQUEST	zero_query_suggestion	true
+SEND_KEYS	watashinonamaeha
+SHOW
+SEND_KEY	Space
+SHOW
+SEND_KEY	Space
+SHOW
+SEND_KEY	Enter
+SHOW

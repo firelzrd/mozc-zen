@@ -1,0 +1,12 @@
+mozc-zen-voice
+
+The voice input models of Mozc Zen (fcitx5-mozc-zen), redistributed
+unmodified.
+
+ReazonSpeech k2 v2 (usr/share/mozc-zen/reazon-k2): Apache-2.0, Reazon
+Holdings, https://huggingface.co/reazon-research/reazonspeech-k2-v2
+License: https://www.apache.org/licenses/LICENSE-2.0
+
+Silero VAD (usr/share/mozc-zen/silero_vad.onnx): MIT, Copyright Silero Team,
+https://github.com/snakers4/silero-vad (from the sherpa-onnx asr-models
+release). Full text: licenses/silero-vad-LICENSE

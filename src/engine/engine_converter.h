@@ -34,6 +34,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -56,7 +57,8 @@ namespace engine {
 
 // Class handling ConverterInterface with a session state.  This class
 // support stateful operations related with the converter.
-class EngineConverter : public EngineConverterInterface {
+class EngineConverter : public EngineConverterInterface,
+                        public live::ConversionProvider {
  public:
   EngineConverter(std::shared_ptr<const ConverterInterface> converter,
                   std::shared_ptr<const commands::Request> request,
@@ -113,6 +115,8 @@ class EngineConverter : public EngineConverterInterface {
   bool Predict(const composer::Composer& composer,
                const commands::Context& context,
                const ConversionPreferences& preferences) override;
+  bool PredictForLiveConversion(const composer::Composer& composer,
+                                const commands::Context& context) override;
 
   // Clears conversion segments, but keep the context.
   void Cancel() override;
@@ -186,6 +190,8 @@ class EngineConverter : public EngineConverterInterface {
   // Commits the preedit string represented by Composer.
   void CommitPreedit(const composer::Composer& composer,
                      const commands::Context& context) override;
+  void CommitReading(const composer::Composer& composer,
+                     const commands::Context& context) override;
 
   // Commits the specified number of characters at the head of the preedit
   // string represented by Composer.
@@ -213,6 +219,22 @@ class EngineConverter : public EngineConverterInterface {
   // Resizes the focused segment.
   void SegmentWidthExpand(const composer::Composer& composer) override;
   void SegmentWidthShrink(const composer::Composer& composer) override;
+  live::ConversionProvider* GetLiveProvider() override { return this; }
+  void SetLiveContext(const commands::Context& context) override {
+    live_context_ = context;
+  }
+  std::vector<live::Span> GetLiveSpans(
+      const composer::Composer& composer) const override;
+  // live::ConversionProvider
+  std::optional<std::vector<live::Span>> Display(
+      const std::string& left, const std::string& reading) override;
+  std::optional<std::vector<live::Span>> Peek(
+      const std::string& left, const std::string& reading) override;
+  std::vector<std::string> Candidates(const std::string& left,
+                                      const std::string& reading) override;
+  bool GetLivePrefix(const composer::Composer& composer, size_t chars,
+                     bool at_least, std::string* key,
+                     std::string* value) const override;
 
   // Moves the focus of candidates.
   void CandidateNext(const composer::Composer& composer) override;
@@ -235,6 +257,20 @@ class EngineConverter : public EngineConverterInterface {
                  commands::Output* output) override;
 
   // Fills preedit
+  // Returns the suggestion shown as the preedit in live conversion: the top
+  // suggestion when it covers the whole reading, optionally followed by
+  // pending romaji ("とうk" shows "東k"), or nullptr. `pending` receives the
+  // pending part.
+  // Set while PredictForLiveConversion runs Predict().
+  bool exact_key_prediction_ = false;
+
+  void CommitPreeditInternal(const composer::Composer& composer,
+                             const commands::Context& context,
+                             bool use_live_conversion);
+
+  const converter::Candidate* GetLiveCandidate(
+      const composer::Composer& composer, std::string* pending = nullptr) const;
+
   void FillPreedit(const composer::Composer& composer,
                    commands::Preedit* preedit) const override;
 
@@ -353,6 +389,16 @@ class EngineConverter : public EngineConverterInterface {
 
   void SegmentFocusInternal(size_t segment_index);
   void ResizeSegmentWidth(const composer::Composer& composer, int delta);
+  // Resizes the focused segment by `offset_length` characters and updates
+  // the candidate list.
+  void ApplySegmentResize(const composer::Composer& composer,
+                          int offset_length);
+  // The live editor's display of `reading` after `left`: Mozc's conversion
+  // (its segments are the spans), and the supplemental model's on them if
+  // there is one (nullopt while not decoded; `start` asks for it).
+  std::optional<std::vector<live::Span>> LiveSpans(const std::string& left,
+                                                   const std::string& reading,
+                                                   bool start) const;
 
   void FillConversion(commands::Preedit* preedit) const;
   void FillResult(commands::Result* result) const;
@@ -424,6 +470,10 @@ class EngineConverter : public EngineConverterInterface {
   int32_t client_revision_;
 
   bool candidate_list_visible_;
+
+  // The client's context for the live editor's conversions
+  // (SetLiveContext()).
+  commands::Context live_context_;
 
   // Mutable values of |config_|.  These values may be changed temporarily per
   // session.

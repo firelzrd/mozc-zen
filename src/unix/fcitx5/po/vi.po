@@ -112,7 +112,7 @@ msgid "Add Word"
 msgstr ""
 
 #: mozc_engine.h:106 mozc_engine.cc:207
-msgid "About Mozc"
+msgid "About Mozc Zen"
 msgstr ""
 
 #. We don't have a good library option for this, just do the simple
@@ -123,7 +123,7 @@ msgid "Press %s to show usages."
 msgstr ""
 
 #: mozc_engine.cc:156 mozc_engine.cc:157
-msgid "Mozc Settings"
+msgid "Mozc Zen Settings"
 msgstr ""
 
 #: mozc_state.cc:460

@@ -37,12 +37,18 @@
 #include <fcitx/userinterfacemanager.h>
 
 #include <cstddef>
+#include <cstdlib>
+#include <vector>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "base/init_mozc.h"
 #include "base/process.h"
+#include "config/config_handler.h"
 #include "protocol/commands.pb.h"
+#include "unix/fcitx5/addon_identity.h"
+#include "unix/fcitx5/zen_settings.h"
 #include "unix/fcitx5/i18nwrapper.h"
 #include "unix/fcitx5/mozc_client_interface.h"
 #include "unix/fcitx5/mozc_client_pool.h"
@@ -50,6 +56,24 @@
 #include "unix/fcitx5/mozc_state.h"
 
 namespace fcitx {
+
+namespace {
+
+// EventType::GlobalConfigReloaded exists since fcitx5 5.1. With older fcitx5
+// nothing is watched.
+template <typename E>
+std::unique_ptr<HandlerTableEntry<EventHandler>> WatchGlobalConfigReloaded(
+    Instance* instance, std::function<void()> callback) {
+  if constexpr (requires { E::GlobalConfigReloaded; }) {
+    return instance->watchEvent(E::GlobalConfigReloaded,
+                                EventWatcherPhase::Default,
+                                [callback](Event&) { callback(); });
+  } else {
+    return nullptr;
+  }
+}
+
+}  // namespace
 
 const struct CompositionModeInfo {
   const char* name;
@@ -59,21 +83,21 @@ const struct CompositionModeInfo {
   mozc::commands::CompositionMode mode;
 } kPropCompositionModes[] = {
     {
-        "mozc-mode-direct",
+        MOZC_FCITX5_NAME "-mode-direct",
         "fcitx_mozc_direct",
         "A",
         N_("Direct"),
         mozc::commands::DIRECT,
     },
     {
-        "mozc-mode-hiragana",
+        MOZC_FCITX5_NAME "-mode-hiragana",
         "fcitx_mozc_hiragana",
         "\xe3\x81\x82",  // Hiragana letter A in UTF-8.
         N_("Hiragana"),
         mozc::commands::HIRAGANA,
     },
     {
-        "mozc-mode-katakana_full",
+        MOZC_FCITX5_NAME "-mode-katakana_full",
         "fcitx_mozc_katakana_full",
         "\xe3\x82\xa2",  // Katakana letter A.
         N_("Full Katakana"),
@@ -81,7 +105,7 @@ const struct CompositionModeInfo {
     },
     {
 
-        "mozc-mode-alpha_half",
+        MOZC_FCITX5_NAME "-mode-alpha_half",
         "fcitx_mozc_alpha_half",
         "A",
         N_("Half ASCII"),
@@ -89,14 +113,14 @@ const struct CompositionModeInfo {
     },
     {
 
-        "mozc-mode-alpha_full",
+        MOZC_FCITX5_NAME "-mode-alpha_full",
         "fcitx_mozc_alpha_full",
         "\xef\xbc\xa1",  // Full width ASCII letter A.
         N_("Full ASCII"),
         mozc::commands::FULL_ASCII,
     },
     {
-        "mozc-mode-katakana_half",
+        MOZC_FCITX5_NAME "-mode-katakana_half",
         "fcitx_mozc_katakana_half",
         "\xef\xbd\xb1",  // Half width Katakana letter A.
         N_("Half Katakana"),
@@ -138,6 +162,20 @@ Instance* Init(Instance* instance) {
   return instance;
 }
 
+namespace {
+
+// The ReazonSpeech model directory: $MOZC_ZEN_VOICE_MODEL, or reazon-k2 in
+// the Mozc Zen data directories (see FindZenDataFile).
+std::string VoiceModelDir() {
+  if (const char* env = std::getenv("MOZC_ZEN_VOICE_MODEL"); env && *env) {
+    return env;
+  }
+  const std::string tokens = FindZenDataFile("reazon-k2/tokens.txt");
+  return tokens.empty() ? "" : tokens.substr(0, tokens.rfind('/'));
+}
+
+}  // namespace
+
 MozcEngine::MozcEngine(Instance* instance)
     : instance_(Init(instance)),
       parser_(std::make_unique<MozcResponseParser>(this)),
@@ -151,10 +189,12 @@ MozcEngine::MozcEngine(Instance* instance)
     modeActions_.push_back(std::make_unique<MozcModeSubAction>(this, command));
   }
 
-  instance_->inputContextManager().registerProperty("mozcState", &factory_);
-  instance_->userInterfaceManager().registerAction("mozc-tool", &toolAction_);
-  toolAction_.setShortText(_("Mozc Settings"));
-  toolAction_.setLongText(_("Mozc Settings"));
+  instance_->inputContextManager().registerProperty(MOZC_FCITX5_NAME "State",
+                                                    &factory_);
+  instance_->userInterfaceManager().registerAction(
+      MOZC_FCITX5_NAME "-tool", &toolAction_);
+  toolAction_.setShortText(_("Mozc Zen Settings"));
+  toolAction_.setLongText(_("Mozc Zen Settings"));
   toolAction_.setIcon("fcitx_mozc_tool");
 
   int i = 0;
@@ -166,8 +206,8 @@ MozcEngine::MozcEngine(Instance* instance)
   }
 
   separatorAction_.setSeparator(true);
-  instance_->userInterfaceManager().registerAction("mozc-separator",
-                                                   &separatorAction_);
+  instance_->userInterfaceManager().registerAction(
+      MOZC_FCITX5_NAME "-separator", &separatorAction_);
 
   SemanticVersion version;
   version.setMajor(5);
@@ -179,32 +219,32 @@ MozcEngine::MozcEngine(Instance* instance)
     toolMenu_.addAction(&separatorAction_);
   }
 
-  instance_->userInterfaceManager().registerAction("mozc-tool-config",
-                                                   &configToolAction_);
+  instance_->userInterfaceManager().registerAction(
+      MOZC_FCITX5_NAME "-tool-config", &configToolAction_);
   configToolAction_.setShortText(_("Configuration Tool"));
   configToolAction_.setIcon("fcitx_mozc_properties");
   configToolAction_.connect<SimpleAction::Activated>([](InputContext*) {
     mozc::Process::SpawnMozcProcess("mozc_tool", "--mode=config_dialog");
   });
 
-  instance_->userInterfaceManager().registerAction("mozc-tool-dict",
-                                                   &dictionaryToolAction_);
+  instance_->userInterfaceManager().registerAction(
+      MOZC_FCITX5_NAME "-tool-dict", &dictionaryToolAction_);
   dictionaryToolAction_.setShortText(_("Dictionary Tool"));
   dictionaryToolAction_.setIcon("fcitx_mozc_dictionary");
   dictionaryToolAction_.connect<SimpleAction::Activated>([](InputContext*) {
     mozc::Process::SpawnMozcProcess("mozc_tool", "--mode=dictionary_tool");
   });
 
-  instance_->userInterfaceManager().registerAction("mozc-tool-add",
-                                                   &addWordAction_);
+  instance_->userInterfaceManager().registerAction(
+      MOZC_FCITX5_NAME "-tool-add", &addWordAction_);
   addWordAction_.setShortText(_("Add Word"));
   addWordAction_.connect<SimpleAction::Activated>([](InputContext*) {
     mozc::Process::SpawnMozcProcess("mozc_tool", "--mode=word_register_dialog");
   });
 
-  instance_->userInterfaceManager().registerAction("mozc-tool-about",
-                                                   &aboutAction_);
-  aboutAction_.setShortText(_("About Mozc"));
+  instance_->userInterfaceManager().registerAction(
+      MOZC_FCITX5_NAME "-tool-about", &aboutAction_);
+  aboutAction_.setShortText(_("About Mozc Zen"));
   aboutAction_.connect<SimpleAction::Activated>([](InputContext*) {
     mozc::Process::SpawnMozcProcess("mozc_tool", "--mode=about_dialog");
   });
@@ -216,28 +256,77 @@ MozcEngine::MozcEngine(Instance* instance)
 
   toolAction_.setMenu(&toolMenu_);
 
-  globalConfigReloadHandle_ =
-      instance_->watchEvent(EventType::GlobalConfigReloaded,
-                            EventWatcherPhase::Default, [this](Event&) {
-                              ResetClientPool();
-                              return true;
-                            });
+  globalConfigReloadHandle_ = WatchGlobalConfigReloaded<EventType>(
+      instance_, [this]() { ResetClientPool(); });
 
   reloadConfig();
+
+  // A background model (zenz) finished: redraw the composing context.
+  dispatcher_ = std::make_shared<EventDispatcher>();
+  dispatcher_->attach(&instance_->eventLoop());
+  alive_ = std::make_shared<bool>(true);
+  SetBackgroundUpdateCallback([this, dispatcher = dispatcher_,
+                               alive = alive_]() {
+    dispatcher->schedule([this, alive]() {
+      if (!*alive) return;
+      InputContext* ic = instance_->mostRecentInputContext();
+      if (ic && ic->hasFocus() &&
+          instance_->inputMethod(ic) == MOZC_FCITX5_NAME) {
+        mozcState(ic)->RefreshSuggestion();
+      }
+    });
+  });
+  // Voice input (settings in request_flags): voice=0 turns it off;
+  // voice_hold_ms (default 250), voice_threads (default 2), voice_min_level
+  // (loudest 20 ms RMS below which a recording is silence, default 0.016).
+  const ZenSettings settings = ReadZenSettings();
+  // completion=0 turns next-phrase completions off.
+  completion_enabled_ = ZenSettingIsOn(settings, "completion", true);
+  if (ZenSettingIsOn(settings, "voice", true)) {
+    mozc::voice::VoiceInput::Options options;
+    options.model_dir = VoiceModelDir();
+    // Silero VAD: the recording is cut in pauses (see voice_input.cc).
+    options.vad_model = FindZenDataFile("silero_vad.onnx");
+    options.num_threads =
+        static_cast<int>(ZenSettingNumber(settings, "voice_threads", 2));
+    options.min_peak_rms = static_cast<float>(
+        ZenSettingNumber(settings, "voice_min_level", options.min_peak_rms));
+    voice_ = mozc::voice::VoiceInput::Create(options);
+  }
 }
 
-MozcEngine::~MozcEngine() {}
+MozcEngine::~MozcEngine() {
+  voice_.reset();  // stops its threads, which post to the event loop
+  if (alive_) *alive_ = false;
+  SetBackgroundUpdateCallback(nullptr);
+  if (dispatcher_) dispatcher_->detach();
+}
+
+mozc::config::Config::ZenConfig MozcEngine::zenConfig() const {
+  return mozc::config::ConfigHandler::GetSharedConfig()->zen_config();
+}
+
+KeySym MozcEngine::ZenKey(const std::string& name) {
+  return name.empty() ? FcitxKey_None : Key(name).sym();
+}
+
+void MozcEngine::RunOnEventLoop(std::function<void()> task) {
+  dispatcher_->schedule([alive = alive_, task = std::move(task)]() {
+    if (*alive) task();
+  });
+}
 
 void MozcEngine::setConfig(const RawConfig& config) {
   config_.load(config, true);
-  safeSaveAsIni(config_, "conf/mozc.conf");
+  safeSaveAsIni(config_, "conf/" MOZC_FCITX5_NAME ".conf");
   ResetClientPool();
 }
 
 void MozcEngine::reloadConfig() {
-  readAsIni(config_, "conf/mozc.conf");
+  readAsIni(config_, "conf/" MOZC_FCITX5_NAME ".conf");
   ResetClientPool();
 }
+
 void MozcEngine::activate(const fcitx::InputMethodEntry& /*entry*/,
                           fcitx::InputContextEvent& event) {
   if (client_) {

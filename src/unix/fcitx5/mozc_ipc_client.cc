@@ -55,4 +55,12 @@ std::unique_ptr<MozcClientInterface> createClient() {
   return std::make_unique<MozcIPCClient>();
 }
 
+void SetBackgroundUpdateCallback(std::function<void()> callback) {}
+
+void ReloadUserDictionary() {}
+
+void RequestCompletion(
+    std::string left_context, std::string reading, std::string display,
+    std::function<void(std::string reading, std::string value)> done) {}
+
 }  // namespace fcitx
