@@ -57,9 +57,14 @@ using ::mozc::zen::HoldKeys;
 constexpr UINT_PTR kVoiceHoldTimer = 2;  // the hold time of Space
 constexpr UINT_PTR kVoicePollTimer = 3;  // asks the voice process
 constexpr UINT_PTR kVoiceReleaseTimer = 4;  // a release of the held key
-// How long a release of the held voice key waits for a press that makes it
-// a repeat (remote control tools send a held key as releases and presses).
-constexpr int kReleaseSettleMs = 120;
+// Remote control tools send a held key as a release and a press at the same
+// moment, again and again (X11's key repeat). A press whose message time is
+// this close to the release makes the pair a repeat, however slow the
+// repeat rate (that is the time between the pairs).
+constexpr LONG kSameMomentMs = 30;
+// The release is settled after this unless such a press is waiting; key
+// messages are handled before the timer's (WM_TIMER comes last).
+constexpr int kReleaseSettleMs = 60;
 constexpr int kPollWhileTalkingMs = 200;
 constexpr int kPollWhileRecognizingMs = 100;
 constexpr int kMaxFailedPolls = 50;
@@ -278,9 +283,9 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
   const bool voice_key = IsVoiceKey(wparam);
-  ZenLog("key vk=%u down=%d lparam=%08lx async=%04x open=%d holding=%d "
-         "listening=%d swallow=%d voice_down=%d",
-         static_cast<unsigned>(wparam), is_key_down,
+  ZenLog("key vk=%u down=%d time=%ld lparam=%08lx async=%04x open=%d "
+         "holding=%d listening=%d swallow=%d voice_down=%d",
+         static_cast<unsigned>(wparam), is_key_down, ::GetMessageTime(),
          static_cast<unsigned long>(lparam),
          static_cast<unsigned>(::GetAsyncKeyState(static_cast<int>(wparam)) &
                                0xffff),
@@ -288,9 +293,19 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
          zen.hold_keys.holding_voice(), zen.hold_keys.listening(),
          zen.swallow_voice_key, zen.voice_key_down);
   g_usual = usual;
+  if (voice_key && is_key_down && zen.swallow_released) {
+    zen.swallow_released = false;
+    if (::GetMessageTime() - zen.release_time <= kSameMomentMs) {
+      zen.swallow_voice_key = true;  // a repeat of the swallowed press
+      zen.voice_key_down = true;
+      *eaten = TRUE;
+      return true;
+    }
+  }
   if (zen.release_pending) {
-    if (voice_key && is_key_down) {
-      // Released and pressed again at once: a repeat of the held key.
+    if (voice_key && is_key_down &&
+        ::GetMessageTime() - zen.release_time <= kSameMomentMs) {
+      // Released and pressed again at the same moment: a repeat.
       text_service->KillZenTimer(kVoiceReleaseTimer);
       zen.release_pending = false;
       *eaten = TRUE;
@@ -301,6 +316,7 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   if (voice_key && !is_key_down && zen.hold_keys.holding_voice()) {
     // The release waits a moment for a press that makes it a repeat.
     zen.release_pending = true;
+    zen.release_time = ::GetMessageTime();
     text_service->SetZenTimer(kVoiceReleaseTimer, kReleaseSettleMs);
     *eaten = TRUE;
     return true;
@@ -312,6 +328,8 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
     if (!is_key_down) {
       zen.swallow_voice_key = false;
       zen.voice_key_down = false;
+      zen.swallow_released = true;
+      zen.release_time = ::GetMessageTime();
     }
     *eaten = TRUE;
     return true;

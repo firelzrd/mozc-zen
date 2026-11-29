@@ -73,6 +73,10 @@ class TipThreadContext {
     // A release of the held voice key, waiting a moment: some keyboards
     // (remote control tools) repeat a held key as releases and presses.
     bool release_pending = false;
+    LONG release_time = 0;  // its message time (GetMessageTime())
+    // The swallowed press was released (at release_time): a press at the
+    // same moment is its repeat, still swallowed.
+    bool swallow_released = false;
     uint64_t prepared_ms = 0;  // the voice process checked for
     // The voice settings, read now and then from the server.
     bool voice_enabled = false;
