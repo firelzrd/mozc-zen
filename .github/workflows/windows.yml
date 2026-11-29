@@ -1,4 +1,5 @@
 # Mozc Zen for Windows: the installer (Mozc64.msi) with zenz (llama.cpp),
+# voice input (sherpa-onnx) and their models,
 # built as in docs/build_mozc_in_windows.md. Runs on pushes to the windows
 # branch and by hand (Actions tab); the installer and zen_client_main.exe
 # (the engine without a frontend, for checks) are an artifact.
@@ -132,16 +133,47 @@ jobs:
           Get-ChildItem "$root\lib"
           "MOZC_SHERPA_PREFIX=$($root -replace '\\', '/')" >> $env:GITHUB_ENV
 
+      # The models, pinned and checked by packaging/fetch.sh.
+      - name: Restore the models
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\zen-cache\models
+          key: models-${{ hashFiles('packaging/fetch.sh') }}
+
+      - name: Get the models
+        shell: bash
+        run: bash packaging/fetch.sh "$(cygpath -u "$RUNNER_TEMP")/zen-cache" models
+
+      # What the installer adds for Mozc Zen, laid out as installed
+      # (bazel/zen_files_repository.bzl): the sherpa-onnx DLLs, mozc-zen\
+      # (the models and words.tsv) and licenses\.
+      - name: Lay out the installer's files
+        shell: pwsh
+        run: |
+          $f = "$env:RUNNER_TEMP\zen-files"
+          New-Item -ItemType Directory -Force "$f\mozc-zen", "$f\licenses" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\zen-cache\models\*" "$f\mozc-zen" -Recurse -Force
+          Copy-Item src\data\mozc_zen\words.tsv "$f\mozc-zen"
+          Copy-Item "$env:MOZC_SHERPA_PREFIX\lib\*.dll" $f
+          Copy-Item LICENSE "$f\licenses\mozc-LICENSE.txt"
+          Copy-Item src\data\dictionary_oss\README.txt "$f\licenses\mozc-dictionary_oss-README.txt"
+          Get-ChildItem packaging\licenses | ForEach-Object { Copy-Item $_.FullName "$f\licenses\$($_.BaseName).txt" }
+          Copy-Item packaging\copyright-lm "$f\licenses\models-zenz.txt"
+          Copy-Item packaging\copyright-voice "$f\licenses\models-voice.txt"
+          $commit = (Select-String -Path packaging\fetch.sh -Pattern '^LLAMA_COMMIT=(.*)$').Matches[0].Groups[1].Value
+          curl.exe -fsSL -o "$f\licenses\llama.cpp-LICENSE.txt" "https://raw.githubusercontent.com/ggml-org/llama.cpp/$commit/LICENSE"
+          Get-ChildItem $f -Recurse | ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName.Replace($f, '') }
+          "MOZC_ZEN_FILES_DIR=$($f -replace '\\', '/')" >> $env:GITHUB_ENV
+
       - name: Build Mozc Zen
         shell: pwsh
         working-directory: .\src
         env:
           ANDROID_NDK_HOME: ""
         run: |
-          bazelisk build package //zen:zen_client_main //zen:hold_keys //zen:peek //voice:mozc_voice //voice:voice_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX --repo_env=MOZC_SHERPA_PREFIX=$env:MOZC_SHERPA_PREFIX
+          bazelisk build package //zen:zen_client_main //zen:hold_keys //zen:peek //voice:mozc_voice //voice:voice_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX --repo_env=MOZC_SHERPA_PREFIX=$env:MOZC_SHERPA_PREFIX --repo_env=MOZC_ZEN_FILES_DIR=$env:MOZC_ZEN_FILES_DIR
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe, bazel-bin\voice\mozc_voice.exe, bazel-bin\voice\voice_client_main.exe out
-          Copy-Item "$env:MOZC_SHERPA_PREFIX\lib\*.dll" out
+          Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe, bazel-bin\voice\voice_client_main.exe out
           $out = (Resolve-Path out).Path
           cmd /c "dir /s /b bazel-out\*mozc_server*.pdb bazel-out\*mozc_server*.exe bazel-out\*zen_client_main*.pdb" | ForEach-Object { $_; $c = (Split-Path (Split-Path (Split-Path $_)) -Leaf); Copy-Item $_ (Join-Path $out ($c + '-' + (Split-Path $_ -Leaf))) }
           exit 0

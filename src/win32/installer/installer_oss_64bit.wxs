@@ -171,6 +171,10 @@
       <ComponentRef Id="SysProcs" />
       <ComponentRef Id="PrelaunchProcesses" />
       <ComponentRef Id="CreditsEn" />
+      <?ifdef ZenFilesDir ?>
+        <ComponentRef Id="MozcZenVoice" />
+        <ComponentGroupRef Id="MozcZenFiles" />
+      <?endif?>
     </Feature>
 
     <Binary Id="mozc_installer_helper.dll" SourceFile="$(var.CustomActions64Path)" />
@@ -291,6 +295,12 @@
         <Component Id="MozcRenderer">
           <File Id="mozc_renderer.exe" Name="mozc_renderer.exe" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.MozcRenderer64Path)" />
         </Component>
+        <?ifdef ZenVoicePath ?>
+          <!-- Mozc Zen: the voice process (voice input from the TIP). -->
+          <Component Id="MozcZenVoice">
+            <File Id="mozc_voice.exe" Name="mozc_voice.exe" DiskId="1" Checksum="yes" Source="$(var.ZenVoicePath)" Vital="yes" />
+          </Component>
+        <?endif?>
         <Component Id="MozcTool">
           <File Id="mozc_tool.exe" Name="mozc_tool.exe" DiskId="1" Checksum="yes" Source="$(var.MozcToolPath)" Vital="yes" />
         </Component>
@@ -364,6 +374,17 @@
         </Directory>
       </Directory>
     </StandardDirectory>
+
+    <?ifdef ZenFilesDir ?>
+      <!--
+        Mozc Zen: the sherpa-onnx DLLs of the voice process, the models and
+        words.tsv (mozc-zen\) and the licenses (licenses\), laid out
+        in ZenFilesDir as installed (bazel/zen_files_repository.bzl).
+      -->
+      <ComponentGroup Id="MozcZenFiles" Directory="MozcDir">
+        <Files Include="$(var.ZenFilesDir)\**" />
+      </ComponentGroup>
+    <?endif?>
 
     <!--
       Write registry keys to make sure mozc_server.exe and

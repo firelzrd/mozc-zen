@@ -30,12 +30,14 @@
 
 # Fetch what a Mozc Zen package is built from into a cache directory, pinned
 # and checked: bazelisk, the patched llama.cpp source, the sherpa-onnx static
-# release and its C API header, and the models.
+# release and its C API header, and the models; with "models", the models
+# only (the Windows installer).
 #
-#   packaging/fetch.sh CACHE_DIR
+#   packaging/fetch.sh CACHE_DIR [models]
 set -euo pipefail
 TOP=$(cd "$(dirname "$0")/.." && pwd)
-C=${1:?usage: fetch.sh CACHE_DIR}
+C=${1:?usage: fetch.sh CACHE_DIR [models]}
+ONLY=${2:-}
 mkdir -p "$C/bin" "$C/models" "$C/src"
 
 # get URL DEST SHA256: download unless DEST already has that hash.
@@ -53,6 +55,7 @@ get() {
   mv "$dest.part" "$dest"
 }
 
+if [ "$ONLY" != models ]; then
 # Bazel (the version itself comes from src/.bazeliskrc).
 get https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-amd64 \
   "$C/bin/bazelisk" fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
@@ -82,6 +85,8 @@ if [ ! -d "$S/lib" ]; then
 fi
 get "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$SHERPA_V/sherpa-onnx/c-api/c-api.h" \
   "$S/include/sherpa-onnx/c-api/c-api.h" 1f738de63a206328253ff471edda96b011fa1bd6f2a028f82967a7761abc2edd
+
+fi
 
 # Models.
 HF=https://huggingface.co

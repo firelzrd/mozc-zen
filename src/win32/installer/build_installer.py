@@ -165,6 +165,17 @@ def run_wix4(args) -> None:
       '-out', args.output,
       '-src', args.wxs_path,
   ]
+  # Mozc Zen: the voice process and the files of @mozc_zen_files (after its
+  # marker ZEN_FILES), when there are any.
+  zen_markers = [f for f in args.zen_files if os.path.basename(f) == 'ZEN_FILES']
+  if zen_markers and len(args.zen_files) > 1:
+    zen_files_dir = (
+        pathlib.Path(zen_markers[0]).parent.joinpath('files').resolve()
+    )
+    commands += [
+        '-define', f'ZenFilesDir={zen_files_dir}',
+        '-define', f'ZenVoicePath={pathlib.Path(args.zen_voice).resolve()}',
+    ]
   if args.mozc_tip64arm and args.mozc_tip64x:
     mozc_tip64arm = pathlib.Path(args.mozc_tip64arm).resolve()
     mozc_tip64x = pathlib.Path(args.mozc_tip64x).resolve()
@@ -197,6 +208,8 @@ def main():
   parser.add_argument('--wxs_path', type=str)
   parser.add_argument('--wix_path', type=str)
   parser.add_argument('--branding', type=str)
+  parser.add_argument('--zen_voice', type=str, default='')
+  parser.add_argument('--zen_files', type=str, nargs='*', default=[])
   parser.add_argument(
       '--debug_build', dest='debug_build', default=False, action='store_true'
   )

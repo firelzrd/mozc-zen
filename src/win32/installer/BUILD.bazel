@@ -1,4 +1,5 @@
 # Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -95,6 +96,10 @@ genrule(
         "//data/installer:credits_en.html",
         "@qt_win//:bin/Qt6Core.dll",
         "@wix//:wix.exe",
+        # Mozc Zen: the voice process, and the models, DLLs and licenses
+        # (bazel/zen_files_repository.bzl).
+        "//voice:mozc_voice",
+        "@mozc_zen_files//:files",
     ] + select({
         ":build_arm64_binaries": [
             "//win32/tip:mozc_tip64arm",
@@ -122,6 +127,8 @@ genrule(
         "--wix_path=$(location @wix//:wix.exe)",
         "--branding=" + BRANDING,
         "--vs_install_dir=\"$$BAZEL_VC\"",
+        "--zen_voice=$(location //voice:mozc_voice)",
+        "--zen_files $(locations @mozc_zen_files//:files)",
     ]) + select({
         ":build_arm64_binaries": " " + " ".join([
             "--mozc_tip64arm=$(location //win32/tip:mozc_tip64arm)",
