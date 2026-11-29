@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -54,7 +55,7 @@ constexpr wchar_t kGetPreferredTouchKeyboardLayoutDisplayName[] =
     L"Google Japanese Input: GetPreferredTouchKeyboardLayout Function";
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
 constexpr wchar_t kGetPreferredTouchKeyboardLayoutDisplayName[] =
-    L"Mozc: GetPreferredTouchKeyboardLayout Function";
+    L"Mozc Zen: GetPreferredTouchKeyboardLayout Function";
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
 class GetPreferredTouchKeyboardLayoutImpl final

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -82,19 +83,19 @@ constexpr GUID kDisplayAttributeConverted = {
 
 #else  // GOOGLE_JAPANESE_INPUT_BUILD
 
-// {84CA1E7E-3020-4D1C-8968-DDA372D1E067}
+// {43EDFA17-797E-419F-9077-AA38799932AD}
 constexpr GUID kDisplayAttributeInput = {
-    0x84ca1e7e,
-    0x3020,
-    0x4d1c,
-    {0x89, 0x68, 0xdd, 0xa3, 0x72, 0xd1, 0xe0, 0x67}};
+    0x43edfa17,
+    0x797e,
+    0x419f,
+    {0x90, 0x77, 0xaa, 0x38, 0x79, 0x99, 0x32, 0xad}};
 
-// {8A4028E5-2DCD-4365-A5DC-71F67E797437}
+// {79DC2520-B177-4FA1-9224-848EAD723063}
 constexpr GUID kDisplayAttributeConverted = {
-    0x8a4028e5,
-    0x2dcd,
-    0x4365,
-    {0xa5, 0xdc, 0x71, 0xf6, 0x7e, 0x79, 0x74, 0x37}};
+    0x79dc2520,
+    0xb177,
+    0x4fa1,
+    {0x92, 0x24, 0x84, 0x8e, 0xad, 0x72, 0x30, 0x63}};
 
 #endif  // !GOOGLE_JAPANESE_INPUT_BUILD
 
