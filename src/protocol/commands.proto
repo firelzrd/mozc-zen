@@ -469,6 +469,12 @@ message SessionCommand {
     // text is kept as the conversion of that part. Also used for accepted
     // completions.
     INSERT_SPOKEN_TEXT = 30;
+    // While voice input listens (Mozc Zen, for frontends that do not draw
+    // themselves: the Windows TIP): a microphone and the text recognized so
+    // far (in text) are shown after the composition, as part of the preedit,
+    // until HIDE_VOICE_OVERLAY (or a key, or INSERT_SPOKEN_TEXT).
+    SHOW_VOICE_OVERLAY = 31;
+    HIDE_VOICE_OVERLAY = 32;
   }
   required CommandType type = 1;
 

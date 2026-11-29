@@ -35,6 +35,7 @@
 #include <cstddef>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "absl/strings/string_view.h"
@@ -275,6 +276,10 @@ class Session {
 
   const ImeContext& context() const;
 
+  // Mozc Zen: the voice overlay (SHOW_VOICE_OVERLAY) added to the output's
+  // preedit, after the composition.
+  void AddVoiceOverlay(commands::Output* output) const;
+
  private:
   friend class SessionTestPeer;
 
@@ -282,6 +287,8 @@ class Session {
   // Live conversion's cut and blocks (session/live_conversion.h).
   friend class LiveConversion;
   std::unique_ptr<LiveConversion> live_;
+  // Mozc Zen: shown after the composition while voice input listens.
+  std::optional<std::string> voice_overlay_;
   LiveConversion& live();
   // For LiveConversion: the state as SetSessionState(), and back to
   // precomposition.
@@ -408,6 +415,8 @@ class Session {
 
   // Appends text recognized from speech (command text) to the composition.
   bool InsertSpokenText(commands::Command* command);
+  // SHOW_VOICE_OVERLAY / HIDE_VOICE_OVERLAY.
+  bool SetVoiceOverlay(commands::Command* command, bool show);
 
   bool IsLiveConversion() const;
   // The cut from the end (`from_end`), or before the first character

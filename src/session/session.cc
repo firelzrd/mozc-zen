@@ -381,7 +381,14 @@ bool Session::SendCommand(commands::Command* command) {
       result = CommitReading(command);
       break;
     case commands::SessionCommand::INSERT_SPOKEN_TEXT:
+      voice_overlay_.reset();
       result = InsertSpokenText(command);
+      break;
+    case commands::SessionCommand::SHOW_VOICE_OVERLAY:
+      result = SetVoiceOverlay(command, /*show=*/true);
+      break;
+    case commands::SessionCommand::HIDE_VOICE_OVERLAY:
+      result = SetVoiceOverlay(command, /*show=*/false);
       break;
     case commands::SessionCommand::REFRESH_SUGGESTION:
       result = RefreshSuggestion(command);
@@ -531,6 +538,7 @@ bool Session::TestSendKey(commands::Command* command) {
 }
 
 bool Session::SendKey(commands::Command* command) {
+  voice_overlay_.reset();  // a key ends listening
   UpdateTime();
   UpdatePreferences(command);
   TransformInput(command->mutable_input());
@@ -3155,6 +3163,35 @@ bool Session::RefreshSuggestion(commands::Command* command) {
     OutputComposition(command);
   }
   return true;
+}
+
+bool Session::SetVoiceOverlay(commands::Command* command, bool show) {
+  if (show) {
+    voice_overlay_ = command->input().command().text();
+  } else {
+    voice_overlay_.reset();
+  }
+  command->mutable_output()->set_consumed(true);
+  OutputFromState(command);
+  return true;
+}
+
+void Session::AddVoiceOverlay(commands::Output* output) const {
+  if (!voice_overlay_.has_value()) {
+    return;
+  }
+  commands::Preedit* preedit = output->mutable_preedit();
+  commands::Preedit::Segment* segment = preedit->add_segment();
+  const std::string text = "🎤" + *voice_overlay_;
+  segment->set_annotation(commands::Preedit::Segment::UNDERLINE);
+  segment->set_value(text);
+  segment->set_value_length(Util::CharsLen(text));
+  segment->set_key("");
+  uint32_t length = 0;
+  for (const commands::Preedit::Segment& s : preedit->segment()) {
+    length += s.value_length();
+  }
+  preedit->set_cursor(length);
 }
 
 bool Session::InsertSpokenText(commands::Command* command) {

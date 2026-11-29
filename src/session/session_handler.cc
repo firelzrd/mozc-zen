@@ -482,6 +482,7 @@ bool SessionHandler::SendCommand(commands::Command* command) {
     return false;
   }
   (*session)->SendCommand(command);
+  (*session)->AddVoiceOverlay(command->mutable_output());
   MaybeAskForRefresh(**session, command);
   MaybeUpdateConfig(command);
   return true;
