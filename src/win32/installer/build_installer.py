@@ -105,6 +105,13 @@ def run_wix4(args) -> None:
   redist_64bit = redist_root.joinpath(arch).joinpath(crt_subdir)
   version_file = pathlib.Path(args.version_file).resolve()
   version = mozc_version.MozcVersion(version_file)
+  # Mozc Zen: the installer has Mozc Zen's version (packaging/VERSION), not
+  # Mozc's.
+  product_version = version.GetVersionString()
+  if args.zen_version_file:
+    product_version = (
+        pathlib.Path(args.zen_version_file).read_text(encoding='utf-8').strip()
+    )
   credit_file = pathlib.Path(args.credit_file).resolve()
   document_dir = credit_file.parent
   qt_dir = pathlib.Path(args.qt_core_dll).parent.parent.resolve()
@@ -142,7 +149,7 @@ def run_wix4(args) -> None:
       'build',
       '-nologo',
       '-arch', arch,
-      '-define', f'MozcVersion={version.GetVersionString()}',
+      '-define', f'MozcVersion={product_version}',
       '-define', f'UpgradeCode={upgrade_code}',
       '-define', f'OmahaGuid={omaha_guid}',
       '-define', f'OmahaClientKey={omaha_client_key}',
@@ -210,6 +217,7 @@ def main():
   parser.add_argument('--branding', type=str)
   parser.add_argument('--zen_voice', type=str, default='')
   parser.add_argument('--zen_files', type=str, nargs='*', default=[])
+  parser.add_argument('--zen_version_file', type=str, default='')
   parser.add_argument(
       '--debug_build', dest='debug_build', default=False, action='store_true'
   )

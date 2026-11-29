@@ -100,6 +100,7 @@ genrule(
         # (bazel/zen_files_repository.bzl).
         "//voice:mozc_voice",
         "@mozc_zen_files//:files",
+        "@mozc_zen_files//:ZEN_VERSION",
     ] + select({
         ":build_arm64_binaries": [
             "//win32/tip:mozc_tip64arm",
@@ -129,6 +130,7 @@ genrule(
         "--vs_install_dir=\"$$BAZEL_VC\"",
         "--zen_voice=$(location //voice:mozc_voice)",
         "--zen_files $(locations @mozc_zen_files//:files)",
+        "--zen_version_file=$(location @mozc_zen_files//:ZEN_VERSION)",
     ]) + select({
         ":build_arm64_binaries": " " + " ".join([
             "--mozc_tip64arm=$(location //win32/tip:mozc_tip64arm)",

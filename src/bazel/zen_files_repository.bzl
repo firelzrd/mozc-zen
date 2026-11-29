@@ -36,6 +36,9 @@ mozc-zen/ (the models and words.tsv) and licenses/ (see
 .github/workflows/windows.yml). @mozc_zen_files//:files then has them all,
 after the marker file ZEN_FILES at the top of the repository; without the
 directory it has the marker only, and the installer adds nothing.
+
+@mozc_zen_files//:ZEN_VERSION is Mozc Zen's version (packaging/VERSION), the
+version of the installer.
 """
 
 _BUILD = """
@@ -45,10 +48,18 @@ filegroup(
     name = "files",
     srcs = ["ZEN_FILES"] + glob(["files/**"], allow_empty = True),
 )
+
+exports_files(["ZEN_VERSION"])
 """
 
 def _zen_files_repository_impl(repo_ctx):
     repo_ctx.file("ZEN_FILES", "")
+    version = repo_ctx.path(Label("//:MODULE.bazel")).dirname.dirname.get_child(
+        "packaging",
+        "VERSION",
+    )
+    repo_ctx.watch(version)
+    repo_ctx.file("ZEN_VERSION", repo_ctx.read(version).strip() + "\n")
     directory = repo_ctx.getenv("MOZC_ZEN_FILES_DIR")
     if directory:
         repo_ctx.symlink(directory, "files")
