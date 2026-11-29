@@ -74,6 +74,8 @@ mozc_cc_binary(
     deps = [
         ":zen_engine",
         "//base:init_mozc",
+        "//client",
+        "//client:client_interface",
         "//base:system_util",
         "//protocol:commands_cc_proto",
         "//session:session_handler",

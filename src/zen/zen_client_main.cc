@@ -36,7 +36,8 @@
 // Right, {SL} {SR} with Shift, {E} Enter, {SP} Space, {H} Home, {D} Delete,
 // {RF} refresh. With --key_interval_ms, waits that long after each key and
 // refreshes when zenz finished in the background meanwhile (like typing);
-// with --poll, refreshes as long as the output asks for it.
+// with --poll, refreshes as long as the output asks for it. With --server it
+// types into the installed server instead (no --profile).
 // The model and data: $MOZC_ZENZ_MODEL, $MOZC_ZEN_DATA_DIR (see zen_engine).
 
 #include <chrono>
@@ -53,6 +54,8 @@
 #include "absl/flags/parse.h"
 #include "base/init_mozc.h"
 #include "base/system_util.h"
+#include "client/client.h"
+#include "client/client_interface.h"
 #include "protocol/commands.pb.h"
 #include "session/session_handler.h"
 #include "zen/zen_engine.h"
@@ -66,6 +69,10 @@ ABSL_FLAG(std::string, profile, "", "user profile directory (required)");
 ABSL_FLAG(std::string, context, "", "preceding text (surrounding text)");
 ABSL_FLAG(int, key_interval_ms, 0,
           "wait this long after each key; refresh when zenz finished");
+ABSL_FLAG(bool, server, false,
+          "talk to the installed server (as the Windows TIP does: its own "
+          "request, the IPC, the server's sandbox) instead of an engine in "
+          "this process; implies --poll");
 ABSL_FLAG(bool, poll, false,
           "as the server's clients: not called back, refresh while the "
           "output asks for it (refresh_after_ms)");
@@ -118,20 +125,32 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   ::SetUnhandledExceptionFilter(ReportException);
 #endif  // _WIN32
-  if (absl::GetFlag(FLAGS_profile).empty()) {
-    std::cerr << "--profile is required (never use the real profile)\n";
-    return 1;
+  const bool server = absl::GetFlag(FLAGS_server);
+  std::unique_ptr<mozc::SessionHandler> handler;
+  std::unique_ptr<mozc::client::ClientInterface> client;
+  if (server) {
+    client = mozc::client::ClientFactory::NewClient();
+    if (!client->EnsureSession()) {
+      std::cerr << "no server\n";
+      return 1;
+    }
+  } else {
+    if (absl::GetFlag(FLAGS_profile).empty()) {
+      std::cerr << "--profile is required (never use the real profile)\n";
+      return 1;
+    }
+    mozc::SystemUtil::SetUserProfileDirectory(absl::GetFlag(FLAGS_profile));
+    std::cerr << "creating the engine\n";
+    handler = mozc::zen::CreateZenSessionHandler();
+    std::cerr << "engine ready\n";
   }
-  mozc::SystemUtil::SetUserProfileDirectory(absl::GetFlag(FLAGS_profile));
-  std::cerr << "creating the engine\n";
-  std::unique_ptr<mozc::SessionHandler> handler =
-      mozc::zen::CreateZenSessionHandler();
-  std::cerr << "engine ready\n";
   std::mutex mu;
   std::condition_variable cv;
   int updates = 0;
-  if (mozc::zenz::ZenzSupplementalModel* zenz = mozc::zen::Zenz();
-      zenz == nullptr) {
+  if (server) {
+    // Not called back: asks again (--poll).
+  } else if (mozc::zenz::ZenzSupplementalModel* zenz = mozc::zen::Zenz();
+             zenz == nullptr) {
     std::cout << "(no zenz)\n";
   } else if (!absl::GetFlag(FLAGS_poll)) {
     zenz->SetUpdateCallback([&] {
@@ -144,13 +163,22 @@ int main(int argc, char** argv) {
   context.set_preceding_text(absl::GetFlag(FLAGS_context));
   uint64_t id = 0;
   auto eval = [&](Input input) {
-    Command command;
-    input.set_id(id);
-    *command.mutable_input() = std::move(input);
-    *command.mutable_input()->mutable_context() = context;
-    handler->EvalCommand(&command);
-    if (command.output().has_id()) id = command.output().id();
-    Output out = command.output();
+    Output out;
+    if (server) {
+      if (input.type() == Input::SEND_KEY) {
+        client->SendKeyWithContext(input.key(), context, &out);
+      } else if (input.type() == Input::SEND_COMMAND) {
+        client->SendCommandWithContext(input.command(), context, &out);
+      }
+    } else {
+      Command command;
+      input.set_id(id);
+      *command.mutable_input() = std::move(input);
+      *command.mutable_input()->mutable_context() = context;
+      handler->EvalCommand(&command);
+      if (command.output().has_id()) id = command.output().id();
+      out = command.output();
+    }
     if (out.has_result()) {
       // As in an application: the committed text is now before the cursor.
       context.set_preceding_text(context.preceding_text() +
@@ -158,10 +186,12 @@ int main(int argc, char** argv) {
     }
     return out;
   };
-  {
+  if (!server) {
     Input create;
     create.set_type(Input::CREATE_SESSION);
     eval(create);
+  }
+  {
     Input on;
     on.set_type(Input::SEND_KEY);
     on.mutable_key()->set_special_key(KeyEvent::ON);
@@ -230,7 +260,7 @@ int main(int argc, char** argv) {
         std::cout << " committed=[" << out.result().value() << "]";
       }
       std::cout << "\n";
-      if (absl::GetFlag(FLAGS_poll)) {
+      if (server || absl::GetFlag(FLAGS_poll)) {
         Output now = out;
         int asked = 0;
         while (now.has_refresh_after_ms() && asked < 200) {

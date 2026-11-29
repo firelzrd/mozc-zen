@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -314,7 +315,10 @@ bool SessionHandler::SetRequest(commands::Command* command) {
     return false;
   }
   auto request =
-      std::make_unique<const commands::Request>(command->input().request());
+      std::make_unique<commands::Request>(command->input().request());
+  if (request_filter_) {
+    request_filter_(*request);
+  }
   UpdateSessions(std::move(request));
   return true;
 }

@@ -185,8 +185,9 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler() {
   auto engine = Engine::CreateEngine(std::move(modules.value()));
   DCHECK_OK(engine);
   auto handler = std::make_unique<SessionHandler>(std::move(engine.value()));
-  // Sessions start with Mozc Zen's request (a client that sends none, as on
-  // Windows, gets it too).
+  // Mozc Zen's settings over every request a client sets, and the request
+  // sessions start with.
+  handler->SetRequestFilter(ApplyZenRequest);
   commands::Command command;
   command.mutable_input()->set_type(commands::Input::SET_REQUEST);
   ApplyZenRequest(*command.mutable_input()->mutable_request());
