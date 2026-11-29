@@ -3,7 +3,7 @@ Mozc Zen
 
 **考えるのを邪魔しない日本語入力。**
 
-https://github.com/user-attachments/assets/38519e9e-d12b-4c30-bd92-14ebd1c07f80
+https://github.com/user-attachments/assets/5d4c5889-e742-4c3b-bb3b-748eb3e39be7
 
 （変換と音声認識の結果は、Mozc Zen 1.0.0 のエンジンが実際に出したものを再生しています。音声は VOICEVOX:春日部つむぎ。）
 
