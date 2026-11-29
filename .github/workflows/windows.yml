@@ -126,9 +126,7 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe out
           $out = (Resolve-Path out).Path
-          $root = (bazelisk info output_path --config release_build 2>$null) -replace '/', '\'
-          "output path: $root"
-          cmd /c "dir /s /b `"$root\*mozc_server.pdb`" `"$root\*mozc_server.exe`" `"$root\*zen_client_main.pdb`"" | ForEach-Object { $_; $d = Split-Path (Split-Path (Split-Path $_)); Copy-Item $_ (Join-Path $out ((Split-Path $d -Leaf) + '-' + (Split-Path $_ -Leaf))) }
+          cmd /c "dir /s /b bazel-out\*mozc_server*.pdb bazel-out\*mozc_server*.exe bazel-out\*zen_client_main*.pdb" | ForEach-Object { $_; $c = (Split-Path (Split-Path (Split-Path $_)) -Leaf); Copy-Item $_ (Join-Path $out ($c + '-' + (Split-Path $_ -Leaf))) }
           exit 0
 
       # Also after a failure: what was built is not built again.
