@@ -1,4 +1,3 @@
-# Copyright 2010-2021, Google Inc.
 # Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
@@ -12,7 +11,7 @@
 # copyright notice, this list of conditions and the following disclaimer
 # in the documentation and/or other materials provided with the
 # distribution.
-#     * Neither the name of Google Inc. nor the names of its
+#     * Neither the name of the copyright holder nor the names of its
 # contributors may be used to endorse or promote products derived from
 # this software without specific prior written permission.
 #
@@ -30,7 +29,7 @@
 
 # Mozc Zen's settings and engine, shared by the fcitx5 addon and the server.
 
-load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library")
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library", "mozc_cc_test")
 
 package(default_visibility = ["//:__subpackages__"])
 
@@ -82,5 +81,21 @@ mozc_cc_binary(
         "//zenz:zenz_supplemental_model",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
+    ],
+)
+
+mozc_cc_library(
+    name = "hold_keys",
+    srcs = ["hold_keys.cc"],
+    hdrs = ["hold_keys.h"],
+)
+
+mozc_cc_test(
+    name = "hold_keys_test",
+    size = "small",
+    srcs = ["hold_keys_test.cc"],
+    deps = [
+        ":hold_keys",
+        "//testing:gunit_main",
     ],
 )
