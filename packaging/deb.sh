@@ -29,7 +29,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # .deb packages from a stage (packaging/stage.sh):
-#   fcitx5-mozc-zen_<v>-1~<distro>_amd64.deb   (built for that distribution)
+#   fcitx5-mozc-zen_<v>-1+<distro>_amd64.deb   (built for that distribution)
 #   mozc-zen-lm_<lv>_all.deb            (conversion models; for any)
 #   mozc-zen-voice_<vv>_all.deb         (voice models; for any)
 # The model packages have their own versions (packaging/LM_VERSION,
@@ -71,7 +71,7 @@ control() {  # control ROOT FIELDS...
 }
 
 control "$T/main" \
-  "Package: fcitx5-mozc-zen" "Version: $V-1~$DISTRO" "Architecture: amd64" \
+  "Package: fcitx5-mozc-zen" "Version: $V-1+$DISTRO" "Architecture: amd64" \
   "Depends: fcitx5, qt6-qpa-plugins, $SHLIBS" \
   "Recommends: mozc-zen-lm (>= $LV), mozc-zen-voice (>= $VV)" \
   "Suggests: fcitx5-mozc" \
@@ -83,7 +83,7 @@ control "$T/main" \
  (sherpa-onnx), which is added to the input.
  Installs as \"Mozc Zen\" next to the distribution's Mozc."
 dpkg-deb -Zxz --root-owner-group --build "$T/main" \
-  "$OUT/fcitx5-mozc-zen_${V}-1~${DISTRO}_amd64.deb" > /dev/null
+  "$OUT/fcitx5-mozc-zen_${V}-1+${DISTRO}_amd64.deb" > /dev/null
 
 cp -a "$ST/lm" "$T/lm"
 control "$T/lm" \

@@ -190,7 +190,7 @@ for HOST in "${HOSTS[@]}"; do
   D=$(mktemp -d)
   case "$DISTRO" in
     ubuntu*|debian*)
-      PATTERNS=(-p "fcitx5-mozc-zen_${NEW}-1?${DISTRO}_amd64.deb")  # GitHub turns ~ into .
+      PATTERNS=(-p "fcitx5-mozc-zen_${NEW}-1+${DISTRO}_amd64.deb")
       [ "$NEED_LM" = 1 ] && PATTERNS+=(-p "mozc-zen-lm_${LV}_all.deb")
       [ "$NEED_VOICE" = 1 ] && PATTERNS+=(-p "mozc-zen-voice_${VV}_all.deb")
       INSTALL='sudo -n apt-get install -y --allow-downgrades' ;;
