@@ -128,6 +128,10 @@ bool KeyMapManager::IsSameKeyMapManagerApplicable(
   if (old_config.session_keymap() != new_config.session_keymap()) {
     return false;
   }
+  if (old_config.zen_config().henkan_muhenkan_on_off() !=
+      new_config.zen_config().henkan_muhenkan_on_off()) {
+    return false;
+  }
   if (!std::equal(old_config.overlay_keymaps().begin(),
                   old_config.overlay_keymaps().end(),
                   new_config.overlay_keymaps().begin(),
@@ -152,6 +156,16 @@ KeyMapManager::KeyMapManager(const config::Config& config) {
   ApplyPrimarySessionKeymap(config.session_keymap(),
                             config.custom_keymap_table());
   ApplyOverlaySessionKeymap(config.overlay_keymaps());
+  // Mozc Zen: Henkan / Muhenkan turn the IME on / off whatever the keymap,
+  // unless the overlay was applied above already.
+  if (config.zen_config().henkan_muhenkan_on_off() &&
+      std::find(config.overlay_keymaps().begin(),
+                config.overlay_keymaps().end(),
+                config::Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF) ==
+          config.overlay_keymaps().end()) {
+    LoadFile(GetKeyMapFileName(
+        config::Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF));
+  }
 }
 
 void KeyMapManager::Reset() {

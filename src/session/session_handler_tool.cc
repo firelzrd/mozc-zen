@@ -346,9 +346,9 @@ SessionHandlerInterpreter::~SessionHandlerInterpreter() {
 
 void SessionHandlerInterpreter::ClearState() {
   Config config = ConfigHandler::DefaultConfig();
-  // Mozc Zen's default overlay (Henkan / Muhenkan turn the IME on / off) is
-  // left out: the scenarios test the keymap styles themselves.
-  config.clear_overlay_keymaps();
+  // Mozc Zen's Henkan / Muhenkan IME on / off is left out: the scenarios
+  // test the keymap styles themselves.
+  config.mutable_zen_config()->set_henkan_muhenkan_on_off(false);
   ConfigHandler::SetConfig(config);
 
   // CharacterFormManager is not automatically updated when the config is

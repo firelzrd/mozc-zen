@@ -399,6 +399,9 @@ message Config {
     // Live conversion: while the cut point is placed, the key that cancels
     // it is shown ("Esc 解除").
     optional bool cut_guide = 16 [default = true];
+    // Henkan turns the IME on and Muhenkan off, over any keymap (its style
+    // or a custom one): the overlay keymap, always applied.
+    optional bool henkan_muhenkan_on_off = 17 [default = true];
   }
   optional ZenConfig zen_config = 500;
 

@@ -136,14 +136,6 @@ TEST_F(ConfigHandlerTest, SetConfig) {
             kExpectedUploadUsageStats);
 }
 
-TEST_F(ConfigHandlerTest, HenkanAndMuhenkanTurnTheImeOnAndOffByDefault) {
-  // Mozc Zen's default: the overlay over every keymap style.
-  const Config& config = ConfigHandler::DefaultConfig();
-  ASSERT_EQ(config.overlay_keymaps_size(), 1);
-  EXPECT_EQ(config.overlay_keymaps(0),
-            Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF);
-}
-
 TEST_F(ConfigHandlerTest, SetMetadata) {
   auto make_Config_with_clock = [](int seconds, bool incognito) {
     Config input = ConfigHandler::DefaultConfig();

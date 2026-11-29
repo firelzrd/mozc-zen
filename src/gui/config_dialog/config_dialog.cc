@@ -587,6 +587,8 @@ void ConfigDialog::SetUpZenTab() {
       new QCheckBox(tr("Commit finished sentences of long input by themselves"));
   zen_auto_commit_chars_ = ZenSpinBox(20, 230, tr(" characters"));
   zen_auto_commit_chars_->setSingleStep(10);
+  zen_henkan_muhenkan_ = new QCheckBox(
+      tr("Henkan turns the IME on and Muhenkan off (whatever the keymap)"));
   zen_cut_guide_ = new QCheckBox(
       tr("Show how to cancel the cut point while it is placed"));
 
@@ -606,6 +608,7 @@ void ConfigDialog::SetUpZenTab() {
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
   form->addRow(zen_cut_guide_);
+  form->addRow(zen_henkan_muhenkan_);
   form->addRow(tr("Hold to show the reading:"), zen_peek_key_);
   auto* note = new QLabel(
       tr("The models, the threads and voice input change when the input "
@@ -634,6 +637,7 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_auto_commit_->setChecked(zen.auto_commit());
   zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
   zen_cut_guide_->setChecked(zen.cut_guide());
+  zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
 }
 
 void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
@@ -656,6 +660,7 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   zen->set_auto_commit(zen_auto_commit_->isChecked());
   zen->set_auto_commit_chars(zen_auto_commit_chars_->value());
   zen->set_cut_guide(zen_cut_guide_->isChecked());
+  zen->set_henkan_muhenkan_on_off(zen_henkan_muhenkan_->isChecked());
 }
 
 // Actually ConvertFromProto and ConvertToProto are almost the same.

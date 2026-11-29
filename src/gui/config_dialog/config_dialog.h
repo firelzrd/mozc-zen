@@ -101,6 +101,7 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QCheckBox* zen_auto_commit_ = nullptr;
   QSpinBox* zen_auto_commit_chars_ = nullptr;
   QCheckBox* zen_cut_guide_ = nullptr;
+  QCheckBox* zen_henkan_muhenkan_ = nullptr;
 
   bool GetConfig(config::Config* config);
   bool UseLocalConfig() const;

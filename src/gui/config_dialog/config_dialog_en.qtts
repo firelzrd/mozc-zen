@@ -743,6 +743,10 @@
         <translation> characters</translation>
     </message>
     <message>
+        <source>Henkan turns the IME on and Muhenkan off (whatever the keymap)</source>
+        <translation>Henkan turns the IME on and Muhenkan off (whatever the keymap)</translation>
+    </message>
+    <message>
         <source>Show how to cancel the cut point while it is placed</source>
         <translation>Show how to cancel the cut point while it is placed</translation>
     </message>

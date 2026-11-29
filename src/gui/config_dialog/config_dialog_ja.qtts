@@ -766,6 +766,10 @@
         <translation> 文字</translation>
     </message>
     <message>
+        <source>Henkan turns the IME on and Muhenkan off (whatever the keymap)</source>
+        <translation>「変換」キーでIMEをオン、「無変換」キーでオフにする（キー設定によらず）</translation>
+    </message>
+    <message>
         <source>Show how to cancel the cut point while it is placed</source>
         <translation>区切りを置いている間、取り消しのキーを表示する</translation>
     </message>
