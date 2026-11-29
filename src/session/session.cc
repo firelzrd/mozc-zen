@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -294,6 +295,19 @@ bool Session::SendCommand(commands::Command* command) {
   if (!command->input().has_command()) {
     return false;
   }
+  // Mozc Zen: a command other than these ends the voice overlay and the
+  // peek (it changes the composition).
+  switch (command->input().command().type()) {
+    case commands::SessionCommand::SHOW_VOICE_OVERLAY:
+    case commands::SessionCommand::HIDE_VOICE_OVERLAY:
+    case commands::SessionCommand::SHOW_PEEK:
+    case commands::SessionCommand::HIDE_PEEK:
+    case commands::SessionCommand::REFRESH_SUGGESTION:
+      break;
+    default:
+      voice_overlay_.reset();
+      peek_.reset();
+  }
   TransformInput(command->mutable_input());
   if (live().active() && live().HandleCommand(command)) {
     return true;
@@ -381,7 +395,6 @@ bool Session::SendCommand(commands::Command* command) {
       result = CommitReading(command);
       break;
     case commands::SessionCommand::INSERT_SPOKEN_TEXT:
-      voice_overlay_.reset();
       result = InsertSpokenText(command);
       break;
     case commands::SessionCommand::SHOW_VOICE_OVERLAY:
@@ -389,6 +402,12 @@ bool Session::SendCommand(commands::Command* command) {
       break;
     case commands::SessionCommand::HIDE_VOICE_OVERLAY:
       result = SetVoiceOverlay(command, /*show=*/false);
+      break;
+    case commands::SessionCommand::SHOW_PEEK:
+      result = SetPeek(command, /*show=*/true);
+      break;
+    case commands::SessionCommand::HIDE_PEEK:
+      result = SetPeek(command, /*show=*/false);
       break;
     case commands::SessionCommand::REFRESH_SUGGESTION:
       result = RefreshSuggestion(command);
@@ -538,7 +557,8 @@ bool Session::TestSendKey(commands::Command* command) {
 }
 
 bool Session::SendKey(commands::Command* command) {
-  voice_overlay_.reset();  // a key ends listening
+  voice_overlay_.reset();  // a key ends listening and the peek
+  peek_.reset();
   UpdateTime();
   UpdatePreferences(command);
   TransformInput(command->mutable_input());
@@ -3176,7 +3196,29 @@ bool Session::SetVoiceOverlay(commands::Command* command, bool show) {
   return true;
 }
 
-void Session::AddVoiceOverlay(commands::Output* output) const {
+bool Session::SetPeek(commands::Command* command, bool show) {
+  if (show) {
+    peek_ = command->input().command().text();
+  } else {
+    peek_.reset();
+  }
+  command->mutable_output()->set_consumed(true);
+  OutputFromState(command);
+  return true;
+}
+
+void Session::AddZenOverlay(commands::Output* output) const {
+  if (peek_.has_value() && output->has_preedit() && !peek_->empty()) {
+    commands::Preedit* preedit = output->mutable_preedit();
+    preedit->clear_segment();
+    commands::Preedit::Segment* segment = preedit->add_segment();
+    segment->set_annotation(commands::Preedit::Segment::UNDERLINE);
+    segment->set_value(*peek_);
+    segment->set_value_length(Util::CharsLen(*peek_));
+    segment->set_key("");
+    preedit->set_cursor(segment->value_length());
+    preedit->clear_highlighted_position();
+  }
   if (!voice_overlay_.has_value()) {
     return;
   }

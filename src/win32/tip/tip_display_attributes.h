@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -78,6 +79,14 @@ class TipDisplayAttributeInput : public TipDisplayAttribute {
 class TipDisplayAttributeConverted : public TipDisplayAttribute {
  public:
   TipDisplayAttributeConverted();
+
+  static const GUID& guid();
+};
+
+// Mozc Zen: the completion shown after the composition, dimmed.
+class TipDisplayAttributeCompletion : public TipDisplayAttribute {
+ public:
+  TipDisplayAttributeCompletion();
 
   static const GUID& guid();
 };

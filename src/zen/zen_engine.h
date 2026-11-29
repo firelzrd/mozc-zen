@@ -56,7 +56,11 @@ void ApplyZenRequest(commands::Request& request);
 
 // A session handler with the engine of Mozc Zen whose sessions start with
 // ApplyZenRequest() applied (a client may still send its own request).
-std::unique_ptr<SessionHandler> CreateZenSessionHandler();
+// `serve_completions`: for the server's clients, completions are added to
+// the outputs (zen_completions.h); a frontend running the engine itself asks
+// zenz on its own.
+std::unique_ptr<SessionHandler> CreateZenSessionHandler(
+    bool serve_completions = false);
 
 // The zenz model and the user dictionary of the engine created last (owned
 // by it); null before, or without zenz.

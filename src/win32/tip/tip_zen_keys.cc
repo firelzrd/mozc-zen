@@ -37,8 +37,10 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
+#include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "voice/voice_client.h"
 #include "win32/tip/tip_edit_session.h"
@@ -46,17 +48,23 @@
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
 #include "zen/hold_keys.h"
+#include "zen/peek.h"
 
 namespace mozc {
 namespace win32 {
 namespace tsf {
 namespace {
 
+using ::mozc::commands::SessionCommand;
 using ::mozc::zen::HoldKeys;
 
-constexpr UINT_PTR kVoiceHoldTimer = 2;  // the hold time of Space
-constexpr UINT_PTR kVoicePollTimer = 3;  // asks the voice process
-constexpr UINT_PTR kVoiceReleaseTimer = 4;  // a release of the held key
+constexpr UINT_PTR kVoiceHoldTimer = 2;       // the hold time of the voice key
+constexpr UINT_PTR kVoicePollTimer = 3;       // asks the voice process
+constexpr UINT_PTR kReleaseTimer = 4;         // a release of a held key
+constexpr UINT_PTR kCompletionHoldTimer = 5;  // the hold time of Tab
+constexpr int kPollWhileTalkingMs = 200;
+constexpr int kPollWhileRecognizingMs = 100;
+constexpr int kMaxFailedPolls = 50;
 // Remote control tools send a held key as a release and a press at the same
 // moment, again and again (X11's key repeat). A press whose message time is
 // this close to the release makes the pair a repeat, however slow the
@@ -65,15 +73,10 @@ constexpr LONG kSameMomentMs = 30;
 // The release is settled after this unless such a press is waiting; key
 // messages are handled before the timer's (WM_TIMER comes last).
 constexpr int kReleaseSettleMs = 60;
-constexpr int kPollWhileTalkingMs = 200;
-constexpr int kPollWhileRecognizingMs = 100;
-constexpr int kMaxFailedPolls = 50;
-// A Space press as the keyboard sends it (repeat count 1, scan code 0x39).
-constexpr LPARAM kSpaceDownLParam = 1 | (0x39 << 16);
 
 // Inside a held-back key sent through the usual handling (which calls us).
 thread_local bool g_tapping = false;
-// The usual key handling, for a release handled later (kVoiceReleaseTimer).
+// The usual key handling, for a release handled later (kReleaseTimer).
 thread_local TipZenKeys::UsualOnKey g_usual = nullptr;
 // Inside SettleRelease() from the timer: no key event to edit within.
 thread_local bool g_output_async = false;
@@ -102,17 +105,50 @@ void ZenLog(const char* format, ...) {
 
 bool IsDown(int vk) { return (::GetKeyState(vk) & 0x8000) != 0; }
 
-bool IsVoiceKey(WPARAM wparam) {
-  return wparam == VK_SPACE && !IsDown(VK_CONTROL) && !IsDown(VK_MENU) &&
-         !IsDown(VK_SHIFT) && !IsDown(VK_LWIN) && !IsDown(VK_RWIN);
+// The key of a key event by its name in the settings (an X11 keysym name:
+// "space", "Tab", "Henkan", "Muhenkan", "Shift_R", "Shift_L", "Control_R",
+// "Alt_R").
+bool IsKeyNamed(std::string_view name, WPARAM wparam, LPARAM lparam) {
+  const int scan = static_cast<int>((lparam >> 16) & 0xff);
+  const bool extended = ((lparam >> 24) & 1) != 0;
+  if (name == "space") return wparam == VK_SPACE;
+  if (name == "Tab") return wparam == VK_TAB;
+  if (name == "Henkan") return wparam == VK_CONVERT;
+  if (name == "Muhenkan") return wparam == VK_NONCONVERT;
+  if (name == "Shift_R") {
+    return wparam == VK_RSHIFT || (wparam == VK_SHIFT && scan == 0x36);
+  }
+  if (name == "Shift_L") {
+    return wparam == VK_LSHIFT || (wparam == VK_SHIFT && scan == 0x2a);
+  }
+  if (name == "Control_R") {
+    return wparam == VK_RCONTROL || (wparam == VK_CONTROL && extended);
+  }
+  if (name == "Alt_R") {
+    return wparam == VK_RMENU || (wparam == VK_MENU && extended);
+  }
+  return false;
+}
+
+// No modifier is down (but the key itself, when it is one).
+bool IsPlain(WPARAM wparam) {
+  const auto other_down = [wparam](int vk, int left, int right) {
+    return wparam != static_cast<WPARAM>(vk) &&
+           wparam != static_cast<WPARAM>(left) &&
+           wparam != static_cast<WPARAM>(right) && IsDown(vk);
+  };
+  return !other_down(VK_CONTROL, VK_LCONTROL, VK_RCONTROL) &&
+         !other_down(VK_MENU, VK_LMENU, VK_RMENU) &&
+         !other_down(VK_SHIFT, VK_LSHIFT, VK_RSHIFT) && !IsDown(VK_LWIN) &&
+         !IsDown(VK_RWIN);
 }
 
 TipThreadContext::Zen& ZenOf(TipTextService* text_service) {
   return text_service->GetThreadContext()->zen();
 }
 
-// The voice settings (the settings tool's Mozc Zen tab), from the server
-// at most every few seconds.
+// The settings (the settings tool's Mozc Zen tab), from the server at most
+// every few seconds.
 void ReadSettings(TipTextService* text_service, ITfContext* context) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
   const uint64_t now = ::GetTickCount64();
@@ -127,28 +163,88 @@ void ReadSettings(TipTextService* text_service, ITfContext* context) {
   }
   zen.settings_read_ms = now;
   const config::Config::ZenConfig& zen_config = config.zen_config();
-  // Only Space for now.
-  zen.voice_enabled = zen_config.voice() && zen_config.voice_key() == "space";
+  zen.voice_key = zen_config.voice_key();
+  zen.completion_key = zen_config.completion_key();
+  zen.peek_key = zen_config.peek_key();
+  zen.voice_enabled = zen_config.voice() && !zen.voice_key.empty();
+  zen.completion_enabled =
+      zen_config.completion() && !zen.completion_key.empty();
   zen.hold_ms = zen_config.hold_ms() > 0 ? zen_config.hold_ms() : 250;
 }
 
-HoldKeys::Context ContextOf(TipThreadContext::Zen& zen, bool open) {
-  return {.ime_on = open, .voice_available = zen.voice_enabled};
+// What the key is to the hold keys.
+HoldKeys::Key KeyOf(const TipThreadContext::Zen& zen, WPARAM wparam,
+                    LPARAM lparam) {
+  if (zen.voice_enabled && IsKeyNamed(zen.voice_key, wparam, lparam) &&
+      IsPlain(wparam)) {
+    return HoldKeys::Key::kVoice;
+  }
+  if (zen.completion_enabled &&
+      IsKeyNamed(zen.completion_key, wparam, lparam) && IsPlain(wparam)) {
+    return HoldKeys::Key::kCompletion;
+  }
+  if (!zen.peek_key.empty() && IsKeyNamed(zen.peek_key, wparam, lparam)) {
+    return HoldKeys::Key::kPeek;
+  }
+  if (wparam == VK_RETURN) return HoldKeys::Key::kEnter;
+  return HoldKeys::Key::kOther;
 }
 
-// The microphone and what is heard after the composition (the server's
-// preedit), or not.
-void ShowListening(TipTextService* text_service, ITfContext* context) {
+// The completion and the peek of the last output (unless that shows the
+// peek or the microphone already), and what the hold keys need to know.
+HoldKeys::Context ContextOf(TipTextService* text_service, ITfContext* context,
+                            bool open) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  ZenLog("show listening=%d context=%d partial=%zu", zen.hold_keys.listening(),
-         context != nullptr, zen.partial.size());
+  TipPrivateContext* private_context =
+      context == nullptr ? nullptr : text_service->GetPrivateContext(context);
+  if (private_context != nullptr && !zen.peek_shown && !zen.voice_shown) {
+    const commands::Output& output = private_context->last_output();
+    zen.completion_reading = output.zen_completion().reading();
+    zen.completion_value = output.zen_completion().value();
+    const std::optional<zen::Peek> peek = zen::PeekOf(output);
+    zen.has_peek = peek.has_value();
+    if (peek.has_value()) {
+      zen.peek_text = peek->text;
+      zen.peek_commit = peek->commit;
+      zen.peek_candidate_id = peek->candidate_id;
+    }
+  }
+  return {.ime_on = open,
+          .voice_available = zen.voice_enabled,
+          .completion_available = !zen.completion_value.empty(),
+          .peek_available = zen.has_peek};
+}
+
+void SendZenCommand(TipTextService* text_service, ITfContext* context,
+                    SessionCommand::CommandType type,
+                    const std::string* text = nullptr) {
   if (context == nullptr) return;
+  SessionCommand command;
+  command.set_type(type);
+  if (text != nullptr) command.set_text(*text);
+  TipEditSession::ZenCommandAsync(text_service, context, command);
+}
+
+// What the server shows over the composition: the peek in its place, the
+// microphone and what is heard after it.
+void Redraw(TipTextService* text_service, ITfContext* context) {
+  TipThreadContext::Zen& zen = ZenOf(text_service);
+  ZenLog("redraw peeking=%d listening=%d context=%d", zen.hold_keys.peeking(),
+         zen.hold_keys.listening(), context != nullptr);
+  const bool peek = zen.hold_keys.peeking() && zen.has_peek;
+  if (peek != zen.peek_shown) {
+    zen.peek_shown = peek;
+    SendZenCommand(text_service, context,
+                   peek ? SessionCommand::SHOW_PEEK : SessionCommand::HIDE_PEEK,
+                   peek ? &zen.peek_text : nullptr);
+  }
   if (zen.hold_keys.listening()) {
-    TipEditSession::VoiceOverlayAsync(text_service, context, /*show=*/true,
-                                      zen.partial);
-  } else {
-    TipEditSession::VoiceOverlayAsync(text_service, context, /*show=*/false,
-                                      "");
+    zen.voice_shown = true;
+    SendZenCommand(text_service, context, SessionCommand::SHOW_VOICE_OVERLAY,
+                   &zen.partial);
+  } else if (zen.voice_shown) {
+    zen.voice_shown = false;
+    SendZenCommand(text_service, context, SessionCommand::HIDE_VOICE_OVERLAY);
   }
 }
 
@@ -162,17 +258,29 @@ void PrepareVoice(TipTextService* text_service) {
   voice::VoiceClient().Prepare();
 }
 
-// Does what the hold keys say; false if the recording could not start.
-bool Apply(TipTextService* text_service, ITfContext* context,
+// Sends a held-back key's press through the usual handling.
+void Tap(TipTextService* text_service, ITfContext* context,
+         TipZenKeys::UsualOnKey usual, WPARAM wparam, LPARAM lparam) {
+  if (usual == nullptr || context == nullptr || wparam == 0) return;
+  BOOL eaten = FALSE;
+  g_tapping = true;
+  usual(text_service, context, /*is_key_down=*/true, wparam, lparam, &eaten);
+  g_tapping = false;
+}
+
+// Does what the hold keys say.
+void Apply(TipTextService* text_service, ITfContext* context,
            const HoldKeys::Effects& effects, TipZenKeys::UsualOnKey usual) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  ZenLog("apply cancel=%d taps=%zu start=%d finish=%d redraw=%d consumed=%d",
+  ZenLog("apply cancel=%d taps=%zu start=%d finish=%d accept=%d peek=%d "
+         "redraw=%d consumed=%d",
          effects.cancel_voice, effects.taps.size(), effects.start_voice,
-         effects.finish_voice, effects.redraw, effects.consumed);
+         effects.finish_voice, effects.accept_completion, effects.commit_peek,
+         effects.redraw, effects.consumed);
   for (const HoldKeys::Timer timer : effects.stop_timers) {
-    if (timer == HoldKeys::Timer::kVoice) {
-      text_service->KillZenTimer(kVoiceHoldTimer);
-    }
+    text_service->KillZenTimer(timer == HoldKeys::Timer::kVoice
+                                   ? kVoiceHoldTimer
+                                   : kCompletionHoldTimer);
   }
   if (effects.cancel_voice) {
     if (zen.recording != 0) {
@@ -182,14 +290,12 @@ bool Apply(TipTextService* text_service, ITfContext* context,
     zen.partial.clear();
     text_service->KillZenTimer(kVoicePollTimer);
   }
-  if (usual != nullptr && context != nullptr) {
-    for (const HoldKeys::Key key : effects.taps) {
-      if (key != HoldKeys::Key::kVoice) continue;
-      BOOL eaten = FALSE;
-      g_tapping = true;
-      usual(text_service, context, /*is_key_down=*/true, VK_SPACE,
-            kSpaceDownLParam, &eaten);
-      g_tapping = false;
+  for (const HoldKeys::Key key : effects.taps) {
+    if (key == HoldKeys::Key::kVoice) {
+      Tap(text_service, context, usual, zen.voice_wparam, zen.voice_lparam);
+    } else if (key == HoldKeys::Key::kCompletion) {
+      Tap(text_service, context, usual, zen.completion_wparam,
+          zen.completion_lparam);
     }
   }
   if (effects.start_voice) {
@@ -206,69 +312,105 @@ bool Apply(TipTextService* text_service, ITfContext* context,
     text_service->SetZenTimer(kVoicePollTimer, kPollWhileRecognizingMs);
   }
   for (const HoldKeys::Timer timer : effects.start_timers) {
-    if (timer == HoldKeys::Timer::kVoice) {
-      text_service->SetZenTimer(kVoiceHoldTimer, zen.hold_ms);
+    text_service->SetZenTimer(timer == HoldKeys::Timer::kVoice
+                                  ? kVoiceHoldTimer
+                                  : kCompletionHoldTimer,
+                              zen.hold_ms);
+  }
+  if (effects.accept_completion && !zen.completion_value.empty() &&
+      context != nullptr) {
+    SessionCommand command;
+    command.set_type(SessionCommand::INSERT_SPOKEN_TEXT);
+    command.set_text(zen.completion_value);
+    command.set_reading(zen.completion_reading);
+    TipEditSession::ZenCommandAsync(text_service, context, command);
+    zen.completion_value.clear();
+  }
+  if (effects.commit_peek && zen.has_peek && context != nullptr) {
+    // The commit ends the peek on the server.
+    zen.peek_shown = false;
+    SessionCommand command;
+    command.set_type(zen.peek_commit);
+    if (zen.peek_commit == SessionCommand::SUBMIT_CANDIDATE) {
+      command.set_id(zen.peek_candidate_id);
     }
+    TipEditSession::ZenCommandAsync(text_service, context, command);
+  } else if (effects.redraw) {
+    Redraw(text_service, context);
   }
-  if (effects.redraw) {
-    ShowListening(text_service, context);
-  }
-  return true;
 }
 
-// The voice key's release that was waiting (kVoiceReleaseTimer).
+// The release of a held key that was waiting (kReleaseTimer).
 void SettleRelease(TipTextService* text_service, ITfContext* context,
                    bool from_timer) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  text_service->KillZenTimer(kVoiceReleaseTimer);
+  text_service->KillZenTimer(kReleaseTimer);
   if (!zen.release_pending) return;
   zen.release_pending = false;
-  zen.voice_key_down = false;
-  ZenLog("release settled");
+  if (zen.pending_key == HoldKeys::Key::kVoice) zen.voice_key_down = false;
+  ZenLog("release settled key=%d", static_cast<int>(zen.pending_key));
   const HoldKeys::Effects effects = zen.hold_keys.OnKey(
-      HoldKeys::Key::kVoice, /*release=*/true, ContextOf(zen, /*open=*/true));
+      zen.pending_key, /*release=*/true,
+      ContextOf(text_service, context, /*open=*/true));
   g_output_async = from_timer;
   Apply(text_service, context, effects, g_usual);
   g_output_async = false;
+}
+
+bool Holding(const TipThreadContext::Zen& zen, HoldKeys::Key key) {
+  return key == HoldKeys::Key::kVoice ? zen.hold_keys.holding_voice()
+                                      : zen.hold_keys.holding_completion();
 }
 
 }  // namespace
 
 bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
                            bool open, bool is_key_down, WPARAM wparam,
-                           BOOL* eaten) {
+                           LPARAM lparam, BOOL* eaten) {
   if (g_tapping) {
     return false;
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  ZenLog("testkey vk=%u down=%d open=%d holding=%d listening=%d swallow=%d "
-         "voice_down=%d",
-         static_cast<unsigned>(wparam), is_key_down, open,
-         zen.hold_keys.holding_voice(), zen.hold_keys.listening(),
-         zen.swallow_voice_key, zen.voice_key_down);
-  if (IsVoiceKey(wparam)) {
-    if (zen.hold_keys.holding_voice() || zen.swallow_voice_key ||
-        zen.voice_key_down) {
-      *eaten = TRUE;  // repeats and the release while held
-      return true;
-    }
-    if (is_key_down && open) {
-      ReadSettings(text_service, context);
-      if (zen.voice_enabled) {
-        *eaten = TRUE;
-        return true;
-      }
-    }
-    return false;
-  }
   if (open && is_key_down) {
     ReadSettings(text_service, context);
     if (zen.voice_enabled) PrepareVoice(text_service);
   }
-  if (is_key_down && zen.hold_keys.holding_voice() &&
-      !zen.hold_keys.listening()) {
-    // Another key before the hold time: Space is sent first, then this key
-    // (both in OnKey()).
+  const HoldKeys::Key key = KeyOf(zen, wparam, lparam);
+  ZenLog("testkey vk=%u down=%d key=%d open=%d", static_cast<unsigned>(wparam),
+         is_key_down, static_cast<int>(key), open);
+  bool eat = false;
+  switch (key) {
+    case HoldKeys::Key::kVoice:
+      eat = zen.hold_keys.holding_voice() || zen.swallow_voice_key ||
+            zen.voice_key_down || zen.swallow_released ||
+            (zen.release_pending && zen.pending_key == key) ||
+            (is_key_down && open);
+      break;
+    case HoldKeys::Key::kCompletion:
+      eat = zen.hold_keys.holding_completion() ||
+            (zen.release_pending && zen.pending_key == key) ||
+            (is_key_down && open &&
+             ContextOf(text_service, context, open).completion_available);
+      break;
+    case HoldKeys::Key::kEnter:
+      eat = is_key_down && zen.hold_keys.peeking() && zen.has_peek;
+      break;
+    case HoldKeys::Key::kPeek: {
+      // Handled here: a modifier's release may not come to OnKey() (the
+      // usual test does not take it). The key goes on as usual.
+      const HoldKeys::Effects effects = zen.hold_keys.OnKey(
+          key, !is_key_down, ContextOf(text_service, context, open));
+      Apply(text_service, context, effects, nullptr);
+      break;
+    }
+    default:
+      // Another key while one is held back: that one is sent first, then
+      // this key (both in OnKey()).
+      eat = is_key_down &&
+            ((zen.hold_keys.holding_voice() && !zen.hold_keys.listening()) ||
+             zen.hold_keys.holding_completion());
+  }
+  if (eat) {
     *eaten = TRUE;
     return true;
   }
@@ -282,18 +424,19 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
     return false;
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  const bool voice_key = IsVoiceKey(wparam);
-  ZenLog("key vk=%u down=%d time=%ld lparam=%08lx async=%04x open=%d "
-         "holding=%d listening=%d swallow=%d voice_down=%d",
-         static_cast<unsigned>(wparam), is_key_down, ::GetMessageTime(),
-         static_cast<unsigned long>(lparam),
-         static_cast<unsigned>(::GetAsyncKeyState(static_cast<int>(wparam)) &
-                               0xffff),
-         open,
-         zen.hold_keys.holding_voice(), zen.hold_keys.listening(),
-         zen.swallow_voice_key, zen.voice_key_down);
+  const HoldKeys::Key key = KeyOf(zen, wparam, lparam);
+  ZenLog("key vk=%u down=%d key=%d time=%ld open=%d holding=%d/%d "
+         "listening=%d peeking=%d swallow=%d voice_down=%d pending=%d",
+         static_cast<unsigned>(wparam), is_key_down, static_cast<int>(key),
+         ::GetMessageTime(), open, zen.hold_keys.holding_voice(),
+         zen.hold_keys.holding_completion(), zen.hold_keys.listening(),
+         zen.hold_keys.peeking(), zen.swallow_voice_key, zen.voice_key_down,
+         zen.release_pending);
   g_usual = usual;
-  if (voice_key && is_key_down && zen.swallow_released) {
+  const bool held_key =
+      key == HoldKeys::Key::kVoice || key == HoldKeys::Key::kCompletion;
+  // A held key's repeat as a release and a press (remote control tools).
+  if (key == HoldKeys::Key::kVoice && is_key_down && zen.swallow_released) {
     zen.swallow_released = false;
     if (::GetMessageTime() - zen.release_time <= kSameMomentMs) {
       zen.swallow_voice_key = true;  // a repeat of the swallowed press
@@ -303,26 +446,31 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
     }
   }
   if (zen.release_pending) {
-    if (voice_key && is_key_down &&
+    if (key == zen.pending_key && is_key_down &&
         ::GetMessageTime() - zen.release_time <= kSameMomentMs) {
       // Released and pressed again at the same moment: a repeat.
-      text_service->KillZenTimer(kVoiceReleaseTimer);
+      text_service->KillZenTimer(kReleaseTimer);
       zen.release_pending = false;
       *eaten = TRUE;
       return true;
     }
     SettleRelease(text_service, context, /*from_timer=*/false);  // first
   }
-  if (voice_key && !is_key_down && zen.hold_keys.holding_voice()) {
+  if (held_key && !is_key_down && Holding(zen, key)) {
     // The release waits a moment for a press that makes it a repeat.
     zen.release_pending = true;
+    zen.pending_key = key;
     zen.release_time = ::GetMessageTime();
-    text_service->SetZenTimer(kVoiceReleaseTimer, kReleaseSettleMs);
+    text_service->SetZenTimer(kReleaseTimer, kReleaseSettleMs);
     *eaten = TRUE;
     return true;
   }
-  if (voice_key && (zen.swallow_voice_key ||
-                    (zen.voice_key_down && !zen.hold_keys.holding_voice()))) {
+  if (key == HoldKeys::Key::kPeek) {
+    return false;  // done in OnTestKey(); as usual
+  }
+  if (key == HoldKeys::Key::kVoice &&
+      (zen.swallow_voice_key ||
+       (zen.voice_key_down && !zen.hold_keys.holding_voice()))) {
     // The voice input could not record this press, or ended while it is
     // held: its repeats and release are swallowed (no Space flood).
     if (!is_key_down) {
@@ -334,17 +482,21 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
     *eaten = TRUE;
     return true;
   }
-  if (!voice_key && !zen.hold_keys.holding_voice()) {
-    return false;
+  if (key == HoldKeys::Key::kOther && !zen.hold_keys.holding_voice() &&
+      !zen.hold_keys.holding_completion() && !zen.hold_keys.peeking()) {
+    return false;  // nothing of Mozc Zen's
   }
-  if (voice_key && is_key_down) {
-    ReadSettings(text_service, context);
+  if (is_key_down && key == HoldKeys::Key::kVoice) {
+    zen.voice_wparam = wparam;
+    zen.voice_lparam = lparam;
+  } else if (is_key_down && key == HoldKeys::Key::kCompletion) {
+    zen.completion_wparam = wparam;
+    zen.completion_lparam = lparam;
   }
   const HoldKeys::Effects effects = zen.hold_keys.OnKey(
-      voice_key ? HoldKeys::Key::kVoice : HoldKeys::Key::kOther, !is_key_down,
-      ContextOf(zen, open));
+      key, !is_key_down, ContextOf(text_service, context, open));
   Apply(text_service, context, effects, usual);
-  if (voice_key) {
+  if (key == HoldKeys::Key::kVoice) {
     // Down while the voice input has this press; up ends it.
     zen.voice_key_down = is_key_down && zen.hold_keys.holding_voice();
   }
@@ -359,14 +511,25 @@ bool TipZenKeys::OutputAsync() { return g_output_async; }
 
 bool TipZenKeys::IsTimer(UINT_PTR timer) {
   return timer == kVoiceHoldTimer || timer == kVoicePollTimer ||
-         timer == kVoiceReleaseTimer;
+         timer == kReleaseTimer || timer == kCompletionHoldTimer;
 }
 
 void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
                          UINT_PTR timer) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  if (timer == kVoiceReleaseTimer) {
+  if (timer == kReleaseTimer) {
     SettleRelease(text_service, context, /*from_timer=*/true);
+    return;
+  }
+  if (timer == kCompletionHoldTimer) {
+    text_service->KillZenTimer(kCompletionHoldTimer);
+    const HoldKeys::Effects effects = zen.hold_keys.OnTimer(
+        HoldKeys::Timer::kCompletion,
+        {.ime_on = true,
+         .voice_available = zen.voice_enabled,
+         .completion_available = !zen.completion_value.empty(),
+         .peek_available = zen.has_peek});
+    Apply(text_service, context, effects, g_usual);
     return;
   }
   if (timer == kVoiceHoldTimer) {
@@ -385,11 +548,12 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
       }
     }
     const HoldKeys::Effects effects = zen.hold_keys.OnTimer(
-        HoldKeys::Timer::kVoice, ContextOf(zen, /*open=*/true));
+        HoldKeys::Timer::kVoice,
+        {.ime_on = true, .voice_available = zen.voice_enabled});
     if (effects.redraw) {
       // Listening: the microphone shows; what is heard follows.
       text_service->SetZenTimer(kVoicePollTimer, kPollWhileTalkingMs);
-      ShowListening(text_service, context);
+      Redraw(text_service, context);
     }
     return;
   }
@@ -402,9 +566,6 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
   }
   const std::optional<voice::VoiceClient::State> state =
       voice::VoiceClient().Poll(zen.recording);
-  ZenLog("poll recording=%llu ok=%d done=%d partial=%zu failed=%d",
-         zen.recording, state.has_value(), state.has_value() && state->done,
-         state.has_value() ? state->partial.size() : 0, zen.failed_polls);
   if (!state.has_value()) {
     if (++zen.failed_polls > kMaxFailedPolls) {
       // The voice process is gone: give up on this recording.
@@ -413,7 +574,7 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
       HoldKeys::Effects cancel = zen.hold_keys.CancelVoice();
       cancel.redraw = false;
       Apply(text_service, context, cancel, nullptr);
-      ShowListening(text_service, context);  // hides it
+      Redraw(text_service, context);  // hides the microphone
     }
     return;
   }
@@ -425,16 +586,19 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
     zen.partial.clear();
     if (!state->text.empty() && context != nullptr) {
       // The server ends the microphone with it.
-      TipEditSession::InsertSpokenTextAsync(text_service, context,
-                                            state->text);
+      zen.voice_shown = false;
+      SessionCommand command;
+      command.set_type(SessionCommand::INSERT_SPOKEN_TEXT);
+      command.set_text(state->text);
+      TipEditSession::ZenCommandAsync(text_service, context, command);
     } else {
-      ShowListening(text_service, context);  // hides it
+      Redraw(text_service, context);  // hides the microphone
     }
     return;
   }
   if (zen.hold_keys.listening() && state->partial != zen.partial) {
     zen.partial = state->partial;
-    ShowListening(text_service, context);
+    Redraw(text_service, context);
   }
 }
 

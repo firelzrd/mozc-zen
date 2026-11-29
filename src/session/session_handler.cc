@@ -458,6 +458,9 @@ bool SessionHandler::SendKey(commands::Command* command) {
     return false;
   }
   (*session)->SendKey(command);
+  if (output_filter_) {
+    output_filter_(command, (*session)->HasZenOverlay());
+  }
   MaybeAskForRefresh(**session, command);
   MaybeUpdateConfig(command);
   return true;
@@ -482,7 +485,10 @@ bool SessionHandler::SendCommand(commands::Command* command) {
     return false;
   }
   (*session)->SendCommand(command);
-  (*session)->AddVoiceOverlay(command->mutable_output());
+  (*session)->AddZenOverlay(command->mutable_output());
+  if (output_filter_) {
+    output_filter_(command, (*session)->HasZenOverlay());
+  }
   MaybeAskForRefresh(**session, command);
   MaybeUpdateConfig(command);
   return true;

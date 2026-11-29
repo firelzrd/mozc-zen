@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -74,6 +75,9 @@ STDMETHODIMP TipEnumDisplayAttributes::Next(
     } else if (index_ == 1) {
       attribute_array[items] =
           MakeComPtr<TipDisplayAttributeConverted>().detach();
+    } else if (index_ == 2) {
+      attribute_array[items] =
+          MakeComPtr<TipDisplayAttributeCompletion>().detach();
     } else {
       break;
     }

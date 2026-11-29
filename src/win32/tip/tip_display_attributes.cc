@@ -65,6 +65,24 @@ constexpr TF_DISPLAYATTRIBUTE kConvertedAttribute = {
     TF_ATTR_TARGET_CONVERTED  // attribute info
 };
 
+constexpr std::wstring_view kCompletionDescription =
+    L"Mozc Zen Display Attribute Completion";
+constexpr TF_DISPLAYATTRIBUTE kCompletionAttribute = {
+    {TF_CT_COLORREF, {RGB(0x99, 0x99, 0x99)}},  // text color
+    {TF_CT_NONE, {}},                           // background color
+    TF_LS_NONE,                                 // underline style
+    FALSE,                                      // underline boldness
+    {TF_CT_NONE, {}},                           // underline color
+    TF_ATTR_OTHER                               // attribute info
+};
+
+// {B42727B1-8912-404C-904C-AA69877875BC}
+constexpr GUID kDisplayAttributeCompletion = {
+    0xb42727b1,
+    0x8912,
+    0x404c,
+    {0x90, 0x4c, 0xaa, 0x69, 0x87, 0x78, 0x75, 0xbc}};
+
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 
 // {DDF5CDBA-C3FF-4BAF-B817-CC9210FAD27E}
@@ -151,6 +169,14 @@ TipDisplayAttributeConverted::TipDisplayAttributeConverted()
 
 const GUID& TipDisplayAttributeConverted::guid() {
   return kDisplayAttributeConverted;
+}
+
+TipDisplayAttributeCompletion::TipDisplayAttributeCompletion()
+    : TipDisplayAttribute(kDisplayAttributeCompletion, kCompletionAttribute,
+                          kCompletionDescription) {}
+
+const GUID& TipDisplayAttributeCompletion::guid() {
+  return kDisplayAttributeCompletion;
 }
 
 }  // namespace tsf

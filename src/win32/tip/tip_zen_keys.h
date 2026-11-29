@@ -31,11 +31,15 @@
 #define MOZC_WIN32_TIP_TIP_ZEN_KEYS_H_
 
 // Mozc Zen's keys that act when held, in the TIP (zen/hold_keys.h): holding
-// Space records speech through the voice process (voice/voice_client.h)
-// and inserts what it recognized; a short press is a Space press on the
-// release. While recording, the composition shows a microphone and what
-// is recognized so far: the server puts them in the preedit
-// (SHOW_VOICE_OVERLAY), so that what the TIP keeps is what is shown.
+// the voice key (Space) records speech through the voice process
+// (voice/voice_client.h) and inserts what it recognized; holding the
+// completion key (Tab) inserts the completion the server shows after the
+// composition (Output.zen_completion); holding the peek key (right Shift)
+// shows the composition's other form, which Enter commits. A short press of
+// Space or Tab is the key as usual. What is shown over the composition (the
+// microphone and what is heard, the peek) comes from the server's preedit
+// (SHOW_VOICE_OVERLAY, SHOW_PEEK), so that what the TIP keeps is what is
+// shown.
 
 #include <msctf.h>
 #include <windows.h>
@@ -58,7 +62,7 @@ class TipZenKeys {
   // `open`: the IME is on.
   static bool OnTestKey(TipTextService* text_service, ITfContext* context,
                         bool open, bool is_key_down, WPARAM wparam,
-                        BOOL* eaten);
+                        LPARAM lparam, BOOL* eaten);
   // The key: true if handled here (`eaten` set); false: the usual handling.
   static bool OnKey(TipTextService* text_service, ITfContext* context,
                     bool open, bool is_key_down, WPARAM wparam, LPARAM lparam,

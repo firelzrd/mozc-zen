@@ -31,9 +31,12 @@
 #ifndef MOZC_WIN32_TIP_TIP_THREAD_CONTEXT_H_
 #define MOZC_WIN32_TIP_TIP_THREAD_CONTEXT_H_
 
+#include <windows.h>
+
 #include <cstdint>
 #include <string>
 
+#include "protocol/commands.pb.h"
 #include "win32/tip/tip_input_mode_manager.h"
 #include "zen/hold_keys.h"
 
@@ -61,6 +64,8 @@ class TipThreadContext {
   // the recording of the voice process and what it has recognized so far.
   struct Zen {
     zen::HoldKeys hold_keys;
+    // The voice input: the recording of the voice process and what it has
+    // recognized so far.
     uint64_t recording = 0;
     std::string partial;
     int failed_polls = 0;
@@ -70,16 +75,39 @@ class TipThreadContext {
     // A press of the voice key that the voice input took is still down: its
     // repeats and release are swallowed even after the voice input ended.
     bool voice_key_down = false;
-    // A release of the held voice key, waiting a moment: some keyboards
-    // (remote control tools) repeat a held key as releases and presses.
-    bool release_pending = false;
-    LONG release_time = 0;  // its message time (GetMessageTime())
     // The swallowed press was released (at release_time): a press at the
     // same moment is its repeat, still swallowed.
     bool swallow_released = false;
     uint64_t prepared_ms = 0;  // the voice process checked for
-    // The voice settings, read now and then from the server.
+    // A release of a held key (voice or completion), waiting a moment:
+    // remote control tools repeat a held key as a release and a press.
+    bool release_pending = false;
+    zen::HoldKeys::Key pending_key = zen::HoldKeys::Key::kOther;
+    LONG release_time = 0;  // its message time (GetMessageTime())
+    // The presses of the voice and the completion keys held back (sent as
+    // they were when they turn out to be taps).
+    WPARAM voice_wparam = 0;
+    LPARAM voice_lparam = 0;
+    WPARAM completion_wparam = 0;
+    LPARAM completion_lparam = 0;
+    // From the last output before the key: the completion shown and the
+    // composition's other form.
+    std::string completion_reading;
+    std::string completion_value;
+    bool has_peek = false;
+    std::string peek_text;
+    commands::SessionCommand::CommandType peek_commit =
+        commands::SessionCommand::NONE;
+    int32_t peek_candidate_id = 0;
+    // What the server was asked to show.
+    bool voice_shown = false;
+    bool peek_shown = false;
+    // The settings, read now and then from the server.
     bool voice_enabled = false;
+    bool completion_enabled = false;
+    std::string voice_key;
+    std::string completion_key;
+    std::string peek_key;
     int hold_ms = 250;
     uint64_t settings_read_ms = 0;
   };

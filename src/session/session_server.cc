@@ -66,7 +66,7 @@ namespace mozc {
 SessionServer::SessionServer()
     : IPCServer(kSessionName, kNumConnections, kTimeOut),
       // Mozc Zen's engine (zenz, its words and request).
-      session_handler_(zen::CreateZenSessionHandler()) {
+      session_handler_(zen::CreateZenSessionHandler(/*serve_completions=*/true)) {
   // start session watch dog timer
   session_handler_->StartWatchDog();
 

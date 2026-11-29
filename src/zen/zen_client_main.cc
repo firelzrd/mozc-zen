@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
     }
     mozc::SystemUtil::SetUserProfileDirectory(absl::GetFlag(FLAGS_profile));
     std::cerr << "creating the engine\n";
-    handler = mozc::zen::CreateZenSessionHandler();
+    handler = mozc::zen::CreateZenSessionHandler(/*serve_completions=*/true);
     std::cerr << "engine ready\n";
   }
   std::mutex mu;

@@ -97,6 +97,14 @@ class SessionHandler {
     request_filter_ = std::move(filter);
   }
 
+  // Mozc Zen: called with every key's and command's output (`overlay`: the
+  // session shows the voice overlay or the peek), e.g. to add completions
+  // for the server's clients.
+  void SetOutputFilter(
+      std::function<void(commands::Command* command, bool overlay)> filter) {
+    output_filter_ = std::move(filter);
+  }
+
  private:
   friend class EngineReloadAccessorTestPeer;
   friend class KeyMapManagerAccessorTestPeer;
@@ -183,6 +191,7 @@ class SessionHandler {
 
   absl::BitGen bitgen_;
   std::function<void(commands::Request&)> request_filter_;
+  std::function<void(commands::Command*, bool)> output_filter_;
 };
 
 }  // namespace mozc

@@ -103,6 +103,8 @@ class HoldKeys {
   bool holding_voice() const {
     return voice_ == Voice::kPressed || voice_ == Voice::kTalking;
   }
+  // The completion key is down and held back (before or after accepting).
+  bool holding_completion() const { return completion_ != Completion::kIdle; }
 
  private:
   enum class Voice { kIdle, kPressed, kTalking, kRecognizing };

@@ -182,7 +182,7 @@ HRESULT OnTestKey(TipTextService* text_service, ITfContext* context,
 
   // Mozc Zen: the keys that act when held (Space for voice input).
   if (TipZenKeys::OnTestKey(text_service, context, open, is_key_down, wparam,
-                            eaten)) {
+                            lparam, eaten)) {
     return S_OK;
   }
 

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -276,9 +277,13 @@ class Session {
 
   const ImeContext& context() const;
 
-  // Mozc Zen: the voice overlay (SHOW_VOICE_OVERLAY) added to the output's
-  // preedit, after the composition.
-  void AddVoiceOverlay(commands::Output* output) const;
+  // Mozc Zen: the peek (SHOW_PEEK) in place of the output's preedit, and
+  // the voice overlay (SHOW_VOICE_OVERLAY) after it.
+  void AddZenOverlay(commands::Output* output) const;
+  // Whether one of them is shown (no completion then).
+  bool HasZenOverlay() const {
+    return voice_overlay_.has_value() || peek_.has_value();
+  }
 
  private:
   friend class SessionTestPeer;
@@ -289,6 +294,8 @@ class Session {
   std::unique_ptr<LiveConversion> live_;
   // Mozc Zen: shown after the composition while voice input listens.
   std::optional<std::string> voice_overlay_;
+  // Mozc Zen: shown in place of the composition while the peek key is held.
+  std::optional<std::string> peek_;
   LiveConversion& live();
   // For LiveConversion: the state as SetSessionState(), and back to
   // precomposition.
@@ -417,6 +424,8 @@ class Session {
   bool InsertSpokenText(commands::Command* command);
   // SHOW_VOICE_OVERLAY / HIDE_VOICE_OVERLAY.
   bool SetVoiceOverlay(commands::Command* command, bool show);
+  // SHOW_PEEK / HIDE_PEEK.
+  bool SetPeek(commands::Command* command, bool show);
 
   bool IsLiveConversion() const;
   // The cut from the end (`from_end`), or before the first character

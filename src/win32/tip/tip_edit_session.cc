@@ -744,28 +744,12 @@ bool TipEditSession::OnRendererCallbackAsync(TipTextService* text_service,
   }
 }
 
-bool TipEditSession::VoiceOverlayAsync(TipTextService* text_service,
-                                       ITfContext* context, bool show,
-                                       std::string text) {
+bool TipEditSession::ZenCommandAsync(TipTextService* text_service,
+                                     ITfContext* context,
+                                     const SessionCommand& command) {
   if (text_service->GetPrivateContext(context) == nullptr) {
     return false;
   }
-  SessionCommand command;
-  command.set_type(show ? SessionCommand::SHOW_VOICE_OVERLAY
-                        : SessionCommand::HIDE_VOICE_OVERLAY);
-  if (show) command.set_text(std::move(text));
-  return OnSessionCommandAsync(text_service, context, command);
-}
-
-bool TipEditSession::InsertSpokenTextAsync(TipTextService* text_service,
-                                           ITfContext* context,
-                                           std::string text) {
-  if (text_service->GetPrivateContext(context) == nullptr) {
-    return false;
-  }
-  SessionCommand command;
-  command.set_type(SessionCommand::INSERT_SPOKEN_TEXT);
-  command.set_text(std::move(text));
   return OnSessionCommandAsync(text_service, context, command);
 }
 

@@ -49,6 +49,7 @@
 #include "protocol/commands.pb.h"
 #include "rewriter/rewriter_interface.h"
 #include "session/session_handler.h"
+#include "zen/zen_completions.h"
 #include "zen/zen_settings.h"
 #include "zenz/zenz_supplemental_model.h"
 
@@ -139,7 +140,8 @@ void ApplyZenRequest(commands::Request& request) {
             << " zenz=" << zenz << " live_conversion=" << live_conversion;
 }
 
-std::unique_ptr<SessionHandler> CreateZenSessionHandler() {
+std::unique_ptr<SessionHandler> CreateZenSessionHandler(
+    bool serve_completions) {
   engine::ModulesPresetBuilder builder;
   const std::string zenz_path = ZenzModelPath();
   if (!zenz_path.empty() &&
@@ -187,6 +189,13 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler() {
   // Mozc Zen's settings over every request a client sets, and the request
   // sessions start with.
   handler->SetRequestFilter(ApplyZenRequest);
+  if (serve_completions && g_zenz != nullptr) {
+    handler->SetOutputFilter(
+        [completions = std::make_shared<ZenCompletions>(g_zenz)](
+            commands::Command* command, bool overlay) {
+          completions->OnOutput(command, overlay);
+        });
+  }
   commands::Command command;
   command.mutable_input()->set_type(commands::Input::SET_REQUEST);
   ApplyZenRequest(*command.mutable_input()->mutable_request());

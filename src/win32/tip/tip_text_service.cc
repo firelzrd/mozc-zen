@@ -421,6 +421,7 @@ class TipTextServiceImpl
         keyboard_inputmode_conversion_cookie_(TF_INVALID_COOKIE),
         input_attribute_(TF_INVALID_GUIDATOM),
         converted_attribute_(TF_INVALID_GUIDATOM),
+        completion_attribute_(TF_INVALID_GUIDATOM),
         thread_context_(nullptr),
         task_window_handle_(nullptr),
         renderer_callback_window_handle_(nullptr) {}
@@ -673,6 +674,8 @@ class TipTextServiceImpl
       *attribute = MakeComPtr<TipDisplayAttributeInput>().detach();
     } else if (::IsEqualGUID(guid, TipDisplayAttributeConverted::guid())) {
       *attribute = MakeComPtr<TipDisplayAttributeConverted>().detach();
+    } else if (::IsEqualGUID(guid, TipDisplayAttributeCompletion::guid())) {
+      *attribute = MakeComPtr<TipDisplayAttributeCompletion>().detach();
     } else {
       *attribute = nullptr;
       return E_INVALIDARG;
@@ -948,6 +951,9 @@ class TipTextServiceImpl
   TfGuidAtom input_attribute() const override { return input_attribute_; }
   TfGuidAtom converted_attribute() const override {
     return converted_attribute_;
+  }
+  TfGuidAtom completion_attribute() const override {
+    return completion_attribute_;
   }
   HWND renderer_callback_window_handle() const override {
     return renderer_callback_window_handle_;
@@ -1337,8 +1343,10 @@ class TipTextServiceImpl
     // converted strings.
     RETURN_IF_FAILED_HRESULT(category_->RegisterGUID(
         TipDisplayAttributeInput::guid(), &input_attribute_));
-    return category_->RegisterGUID(TipDisplayAttributeConverted::guid(),
-                                   &converted_attribute_);
+    RETURN_IF_FAILED_HRESULT(category_->RegisterGUID(
+        TipDisplayAttributeConverted::guid(), &converted_attribute_));
+    return category_->RegisterGUID(TipDisplayAttributeCompletion::guid(),
+                                   &completion_attribute_);
   }
 
   HRESULT InitTaskWindow() {
@@ -1526,6 +1534,7 @@ class TipTextServiceImpl
   // Represents the display attributes.
   TfGuidAtom input_attribute_;
   TfGuidAtom converted_attribute_;
+  TfGuidAtom completion_attribute_;
 
   // Used for LangBar integration.
   TipLangBar langbar_;

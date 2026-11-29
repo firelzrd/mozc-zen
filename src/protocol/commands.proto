@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -475,6 +476,11 @@ message SessionCommand {
     // until HIDE_VOICE_OVERLAY (or a key, or INSERT_SPOKEN_TEXT).
     SHOW_VOICE_OVERLAY = 31;
     HIDE_VOICE_OVERLAY = 32;
+    // While the peek key is held (Mozc Zen, for frontends that do not draw
+    // themselves): the preedit shows the composition's other form (in text,
+    // zen/peek.h) until HIDE_PEEK (or a key or another command).
+    SHOW_PEEK = 33;
+    HIDE_PEEK = 34;
   }
   required CommandType type = 1;
 
@@ -1326,6 +1332,9 @@ message Preedit {
       NONE = 0;
       UNDERLINE = 1;
       HIGHLIGHT = 2;
+      // Mozc Zen: the completion shown after the composition (not part of
+      // it: Enter does not commit it), dimmed.
+      COMPLETION = 3;
     }
     required Annotation annotation = 3;
     required string value = 4;
@@ -1505,6 +1514,14 @@ message Output {
   // a frontend that is not called back (the server's clients) sends
   // REFRESH_SUGGESTION after this many milliseconds.
   optional int32 refresh_after_ms = 101;
+  // Mozc Zen, for the server's clients: how the composition may go on (also
+  // shown as the preedit's COMPLETION segment); holding the completion key
+  // inserts it (INSERT_SPOKEN_TEXT with these).
+  message ZenCompletion {
+    optional string reading = 1;
+    optional string value = 2;
+  }
+  optional ZenCompletion zen_completion = 102;
 }
 
 message Command {

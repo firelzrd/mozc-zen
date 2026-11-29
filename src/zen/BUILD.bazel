@@ -46,10 +46,27 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "zen_completions",
+    srcs = ["zen_completions.cc"],
+    hdrs = ["zen_completions.h"],
+    deps = [
+        "//base:util",
+        "//config:config_handler",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//zenz:zenz_supplemental_model",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/synchronization",
+    ],
+)
+
+mozc_cc_library(
     name = "zen_engine",
     srcs = ["zen_engine.cc"],
     hdrs = ["zen_engine.h"],
     deps = [
+        ":zen_completions",
         ":zen_settings",
         "//base:file_util",
         "//base:system_util",
