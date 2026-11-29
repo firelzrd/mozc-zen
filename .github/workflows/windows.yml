@@ -125,6 +125,7 @@ jobs:
           bazelisk build package //zen:zen_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe out
+          Get-ChildItem bazel-bin\zen\zen_client_main.pdb, bazel-bin\server\mozc_server.pdb -ErrorAction SilentlyContinue | Copy-Item -Destination out
 
       # Also after a failure: what was built is not built again.
       - name: Save the Bazel cache

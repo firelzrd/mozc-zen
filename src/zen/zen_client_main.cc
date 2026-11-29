@@ -40,6 +40,7 @@
 // The model and data: $MOZC_ZENZ_MODEL, $MOZC_ZEN_DATA_DIR (see zen_engine).
 
 #include <chrono>
+#include <cstdio>
 #include <condition_variable>
 #include <cstdint>
 #include <iostream>
@@ -57,6 +58,10 @@
 #include "zen/zen_engine.h"
 #include "zenz/zenz_supplemental_model.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif  // _WIN32
+
 ABSL_FLAG(std::string, profile, "", "user profile directory (required)");
 ABSL_FLAG(std::string, context, "", "preceding text (surrounding text)");
 ABSL_FLAG(int, key_interval_ms, 0,
@@ -73,6 +78,29 @@ using ::mozc::commands::KeyEvent;
 using ::mozc::commands::Output;
 using ::mozc::commands::SessionCommand;
 
+#ifdef _WIN32
+// What went wrong, instead of InitMozc()'s silent exit: the exception code
+// and where (module and offset, for llvm-symbolizer with the .pdb).
+LONG CALLBACK ReportException(EXCEPTION_POINTERS* info) {
+  const void* address = info->ExceptionRecord->ExceptionAddress;
+  HMODULE module = nullptr;
+  char name[MAX_PATH] = "?";
+  if (::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCSTR>(address), &module)) {
+    ::GetModuleFileNameA(module, name, MAX_PATH);
+  }
+  std::fprintf(stderr, "exception 0x%08lX at %s+0x%llx\n",
+               info->ExceptionRecord->ExceptionCode, name,
+               static_cast<unsigned long long>(
+                   reinterpret_cast<uintptr_t>(address) -
+                   reinterpret_cast<uintptr_t>(module)));
+  std::fflush(stderr);
+  ::ExitProcess(2);
+  return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif  // _WIN32
+
 std::string Preedit(const Output& out, const char* sep) {
   std::string s;
   for (const auto& seg : out.preedit().segment()) {
@@ -87,13 +115,18 @@ std::string Preedit(const Output& out, const char* sep) {
 int main(int argc, char** argv) {
   std::vector<char*> words = absl::ParseCommandLine(argc, argv);
   mozc::InitMozc(argv[0], &argc, &argv);
+#ifdef _WIN32
+  ::SetUnhandledExceptionFilter(ReportException);
+#endif  // _WIN32
   if (absl::GetFlag(FLAGS_profile).empty()) {
     std::cerr << "--profile is required (never use the real profile)\n";
     return 1;
   }
   mozc::SystemUtil::SetUserProfileDirectory(absl::GetFlag(FLAGS_profile));
+  std::cerr << "creating the engine\n";
   std::unique_ptr<mozc::SessionHandler> handler =
       mozc::zen::CreateZenSessionHandler();
+  std::cerr << "engine ready\n";
   std::mutex mu;
   std::condition_variable cv;
   int updates = 0;
