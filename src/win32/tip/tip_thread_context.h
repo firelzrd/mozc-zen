@@ -84,6 +84,12 @@ class TipThreadContext {
     bool release_pending = false;
     zen::HoldKeys::Key pending_key = zen::HoldKeys::Key::kOther;
     LONG release_time = 0;  // its message time (GetMessageTime())
+    // The completion key accepted a completion: the press is used up until
+    // no completion key comes for the hold time after a release (remote
+    // control tools send its repeats as releases and presses, not always at
+    // the same moment).
+    bool completion_accepted = false;
+    bool swallow_completion_key = false;
     // The presses of the voice and the completion keys held back (sent as
     // they were when they turn out to be taps).
     WPARAM voice_wparam = 0;

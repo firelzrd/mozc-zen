@@ -325,6 +325,7 @@ void Apply(TipTextService* text_service, ITfContext* context,
     command.set_reading(zen.completion_reading);
     TipEditSession::ZenCommandAsync(text_service, context, command);
     zen.completion_value.clear();
+    zen.completion_accepted = true;
   }
   if (effects.commit_peek && zen.has_peek && context != nullptr) {
     // The commit ends the peek on the server.
@@ -348,6 +349,10 @@ void SettleRelease(TipTextService* text_service, ITfContext* context,
   if (!zen.release_pending) return;
   zen.release_pending = false;
   if (zen.pending_key == HoldKeys::Key::kVoice) zen.voice_key_down = false;
+  if (zen.pending_key == HoldKeys::Key::kCompletion) {
+    zen.swallow_completion_key = zen.completion_accepted;
+    zen.completion_accepted = false;
+  }
   ZenLog("release settled key=%d", static_cast<int>(zen.pending_key));
   const HoldKeys::Effects effects = zen.hold_keys.OnKey(
       zen.pending_key, /*release=*/true,
@@ -388,7 +393,7 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
             (is_key_down && open);
       break;
     case HoldKeys::Key::kCompletion:
-      eat = zen.hold_keys.holding_completion() ||
+      eat = zen.hold_keys.holding_completion() || zen.swallow_completion_key ||
             (zen.release_pending && zen.pending_key == key) ||
             (is_key_down && open &&
              ContextOf(text_service, context, open).completion_available);
@@ -436,6 +441,21 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   g_usual = usual;
   const bool held_key =
       key == HoldKeys::Key::kVoice || key == HoldKeys::Key::kCompletion;
+  // The completion key that accepted a completion, still held (its repeats).
+  if (zen.swallow_completion_key) {
+    if (key != HoldKeys::Key::kCompletion) {
+      zen.swallow_completion_key = !is_key_down;
+    } else if (!is_key_down) {
+      zen.release_time = ::GetMessageTime();
+      *eaten = TRUE;
+      return true;
+    } else if (::GetMessageTime() - zen.release_time < zen.hold_ms) {
+      *eaten = TRUE;
+      return true;
+    } else {
+      zen.swallow_completion_key = false;  // pressed again
+    }
+  }
   // A held key's repeat as a release and a press (remote control tools).
   if (key == HoldKeys::Key::kVoice && is_key_down && zen.swallow_released) {
     zen.swallow_released = false;
