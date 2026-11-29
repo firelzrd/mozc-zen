@@ -29,7 +29,7 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-#include "unix/fcitx5/zen_settings.h"
+#include "zen/zen_settings.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -41,20 +41,21 @@
 #include "config/config_handler.h"
 #include "protocol/config.pb.h"
 
-namespace fcitx {
+namespace mozc {
+namespace zen {
 
 namespace {
 
 // The Mozc Zen tab of the settings tool (Config.zen_config), as settings
 // names and values.
 void ReadZenConfig(ZenSettings& settings) {
-  const mozc::config::Config::ZenConfig zen =
-      mozc::config::ConfigHandler::GetSharedConfig()->zen_config();
+  const config::Config::ZenConfig zen =
+      config::ConfigHandler::GetSharedConfig()->zen_config();
   auto flag = [](bool on) { return std::string(on ? "1" : "0"); };
   settings["live_conversion"] = flag(zen.live_conversion());
   settings["zenz"] = flag(zen.zenz());
   settings["zenz_model"] =
-      zen.zenz_model() == mozc::config::Config::ZenConfig::XSMALL ? "xsmall"
+      zen.zenz_model() == config::Config::ZenConfig::XSMALL ? "xsmall"
                                                                   : "small";
   if (zen.zenz_threads() > 0) {
     settings["zenz_threads"] = std::to_string(zen.zenz_threads());
@@ -73,8 +74,8 @@ void ReadZenConfig(ZenSettings& settings) {
 
 ZenSettings ReadZenSettings() {
   ZenSettings settings;
-  std::ifstream in(mozc::FileUtil::JoinPath(
-      mozc::SystemUtil::GetUserProfileDirectory(), "request_flags"));
+  std::ifstream in(FileUtil::JoinPath(
+      SystemUtil::GetUserProfileDirectory(), "request_flags"));
   std::string line;
   while (std::getline(in, line)) {
     const size_t eq = line.find('=');
@@ -106,18 +107,31 @@ double ZenSettingNumber(const ZenSettings& settings, const std::string& name,
 
 std::string FindZenDataFile(const std::string& name) {
   std::vector<std::string> dirs;
-  if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
-    dirs.push_back(xdg);
-  } else if (const char* home = std::getenv("HOME"); home && *home) {
-    dirs.push_back(mozc::FileUtil::JoinPath(home, ".local/share"));
+  if (const char* own = std::getenv("MOZC_ZEN_DATA_DIR"); own && *own) {
+    dirs.push_back(own);
   }
-  dirs.push_back("/usr/local/share");
-  dirs.push_back("/usr/share");
+#ifdef _WIN32
+  dirs.push_back(
+      FileUtil::JoinPath(SystemUtil::GetServerDirectory(), "mozc-zen"));
+#else   // _WIN32
+  std::vector<std::string> roots;
+  if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+    roots.push_back(xdg);
+  } else if (const char* home = std::getenv("HOME"); home && *home) {
+    roots.push_back(FileUtil::JoinPath(home, ".local/share"));
+  }
+  roots.push_back("/usr/local/share");
+  roots.push_back("/usr/share");
+  for (const std::string& root : roots) {
+    dirs.push_back(FileUtil::JoinPath(root, "mozc-zen"));
+  }
+#endif  // _WIN32
   for (const std::string& dir : dirs) {
-    const std::string path = mozc::FileUtil::JoinPath({dir, "mozc-zen", name});
-    if (mozc::FileUtil::FileExists(path).ok()) return path;
+    const std::string path = FileUtil::JoinPath(dir, name);
+    if (FileUtil::FileExists(path).ok()) return path;
   }
   return "";
 }
 
-}  // namespace fcitx
+}  // namespace zen
+}  // namespace mozc

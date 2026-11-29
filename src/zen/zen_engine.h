@@ -28,32 +28,43 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifndef MOZC_ZEN_ZEN_ENGINE_H_
+#define MOZC_ZEN_ZEN_ENGINE_H_
 
-#ifndef MOZC_UNIX_FCITX5_ZEN_SETTINGS_H_
-#define MOZC_UNIX_FCITX5_ZEN_SETTINGS_H_
+// The engine of Mozc Zen: Mozc's with the zenz neural model (when its model
+// is found and enabled) and Mozc Zen's words, and the request that turns on
+// Mozc Zen's behaviour. Shared by the fcitx5 addon (in process) and the
+// server (Windows).
 
-#include <map>
-#include <string>
+#include <memory>
 
-namespace fcitx {
+#include "protocol/commands.pb.h"
+#include "session/session_handler.h"
 
-// Settings of Mozc Zen: the Mozc Zen tab of the settings tool (the config's
-// zen_config) over <user profile>/request_flags, which keeps the
-// experimental flags (one "name=value" per line, '#' starts a comment).
-using ZenSettings = std::map<std::string, std::string>;
-ZenSettings ReadZenSettings();
+namespace mozc {
+namespace dictionary {
+class UserDictionaryInterface;
+}  // namespace dictionary
+namespace zenz {
+class ZenzSupplementalModel;
+}  // namespace zenz
 
-// "1" or "true" is on; anything else off.
-bool ZenSettingIsOn(const ZenSettings& settings, const std::string& name,
-                     bool default_value);
-// A number; `default_value` when missing or not a number.
-double ZenSettingNumber(const ZenSettings& settings, const std::string& name,
-                         double default_value);
+namespace zen {
 
-// The first existing <data dir>/mozc-zen/<name> for $XDG_DATA_HOME (default
-// ~/.local/share), /usr/local/share and /usr/share; empty if none.
-std::string FindZenDataFile(const std::string& name);
+// Mozc Zen's settings applied to a request (live conversion, zenz, the
+// smartphone-like suggestion flags; see ReadZenSettings()).
+void ApplyZenRequest(commands::Request& request);
 
-}  // namespace fcitx
+// A session handler with the engine of Mozc Zen whose sessions start with
+// ApplyZenRequest() applied (a client may still send its own request).
+std::unique_ptr<SessionHandler> CreateZenSessionHandler();
 
-#endif  // MOZC_UNIX_FCITX5_ZEN_SETTINGS_H_
+// The zenz model and the user dictionary of the engine created last (owned
+// by it); null before, or without zenz.
+zenz::ZenzSupplementalModel* Zenz();
+dictionary::UserDictionaryInterface* UserDictionary();
+
+}  // namespace zen
+}  // namespace mozc
+
+#endif  // MOZC_ZEN_ZEN_ENGINE_H_

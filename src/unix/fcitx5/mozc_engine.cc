@@ -48,7 +48,7 @@
 #include "config/config_handler.h"
 #include "protocol/commands.pb.h"
 #include "unix/fcitx5/addon_identity.h"
-#include "unix/fcitx5/zen_settings.h"
+#include "zen/zen_settings.h"
 #include "unix/fcitx5/i18nwrapper.h"
 #include "unix/fcitx5/mozc_client_interface.h"
 #include "unix/fcitx5/mozc_client_pool.h"
@@ -170,7 +170,7 @@ std::string VoiceModelDir() {
   if (const char* env = std::getenv("MOZC_ZEN_VOICE_MODEL"); env && *env) {
     return env;
   }
-  const std::string tokens = FindZenDataFile("reazon-k2/tokens.txt");
+  const std::string tokens = mozc::zen::FindZenDataFile("reazon-k2/tokens.txt");
   return tokens.empty() ? "" : tokens.substr(0, tokens.rfind('/'));
 }
 
@@ -279,18 +279,18 @@ MozcEngine::MozcEngine(Instance* instance)
   // Voice input (settings in request_flags): voice=0 turns it off;
   // voice_hold_ms (default 250), voice_threads (default 2), voice_min_level
   // (loudest 20 ms RMS below which a recording is silence, default 0.016).
-  const ZenSettings settings = ReadZenSettings();
+  const mozc::zen::ZenSettings settings = mozc::zen::ReadZenSettings();
   // completion=0 turns next-phrase completions off.
-  completion_enabled_ = ZenSettingIsOn(settings, "completion", true);
-  if (ZenSettingIsOn(settings, "voice", true)) {
+  completion_enabled_ = mozc::zen::ZenSettingIsOn(settings, "completion", true);
+  if (mozc::zen::ZenSettingIsOn(settings, "voice", true)) {
     mozc::voice::VoiceInput::Options options;
     options.model_dir = VoiceModelDir();
     // Silero VAD: the recording is cut in pauses (see voice_input.cc).
-    options.vad_model = FindZenDataFile("silero_vad.onnx");
+    options.vad_model = mozc::zen::FindZenDataFile("silero_vad.onnx");
     options.num_threads =
-        static_cast<int>(ZenSettingNumber(settings, "voice_threads", 2));
+        static_cast<int>(mozc::zen::ZenSettingNumber(settings, "voice_threads", 2));
     options.min_peak_rms = static_cast<float>(
-        ZenSettingNumber(settings, "voice_min_level", options.min_peak_rms));
+        mozc::zen::ZenSettingNumber(settings, "voice_min_level", options.min_peak_rms));
     voice_ = mozc::voice::VoiceInput::Create(options);
   }
 }

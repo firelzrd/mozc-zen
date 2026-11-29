@@ -31,145 +31,17 @@
 #include "rewriter/rewriter_interface.h"
 #include "session/key_info_util.h"
 #include "session/session_handler.h"
-#include "unix/fcitx5/zen_settings.h"
 #include "unix/fcitx5/mozc_client_interface.h"
+#include "zen/zen_engine.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace fcitx {
 
 namespace {
 
-// zenz neural conversion model, first found of:
-//   $MOZC_ZENZ_MODEL,
-//   <user profile>/zenz.gguf (a user's own model),
-//   <data dir>/mozc-zen/zenz-<variant>.gguf for $XDG_DATA_HOME (default
-//   ~/.local/share), /usr/local/share and /usr/share,
-// where <variant> is the "zenz_model" setting (default "small"; the package
-// also ships "xsmall", lighter for slow CPUs). Empty if none exists.
-std::string ZenzModelPath() {
-  const char* env = std::getenv("MOZC_ZENZ_MODEL");
-  if (env && *env) return env;
-  const std::string own = mozc::FileUtil::JoinPath(
-      mozc::SystemUtil::GetUserProfileDirectory(), "zenz.gguf");
-  if (mozc::FileUtil::FileExists(own).ok()) return own;
-  const auto settings = ReadZenSettings();
-  const auto it = settings.find("zenz_model");
-  const std::string name = absl::StrCat(
-      "zenz-", it == settings.end() ? "small" : it->second, ".gguf");
-  return FindZenDataFile(name);
-}
-
-// zenz threads: the "zenz_threads" setting or $MOZC_ZENZ_THREADS, default
-// min(4, hardware threads - 1): one is left for the keys (background decodes
-// run while the cut moves).
-int ZenzThreads() {
-  const auto settings = ReadZenSettings();
-  if (const auto it = settings.find("zenz_threads"); it != settings.end()) {
-    if (const int n = std::atoi(it->second.c_str()); n > 0) return n;
-  }
-  if (const char* t = std::getenv("MOZC_ZENZ_THREADS"); t && std::atoi(t) > 0) {
-    return std::atoi(t);
-  }
-  const unsigned hw = std::thread::hardware_concurrency();
-  return hw == 0 ? 4 : static_cast<int>(std::max(1u, std::min(4u, hw - 1)));
-}
-
-// Request flags for experimenting with the smartphone behaviour on the
-// desktop, also from request_flags. Defaults: the smartphone behaviour except
-// auto_partial_suggestion, which stays off unless enabled.
-void ApplyRequestFlags(mozc::commands::Request& request) {
-  const auto settings = ReadZenSettings();
-  const bool mixed_conversion =
-      ZenSettingIsOn(settings, "mixed_conversion", true);
-  const bool auto_partial_suggestion =
-      ZenSettingIsOn(settings, "auto_partial_suggestion", false);
-  const bool zero_query_suggestion =
-      ZenSettingIsOn(settings, "zero_query_suggestion", true);
-  const bool zenz = ZenSettingIsOn(settings, "zenz", true);
-  const bool live_conversion =
-      ZenSettingIsOn(settings, "live_conversion", true);
-  int candidate_page_size = 9;
-  if (const auto it = settings.find("candidate_page_size");
-      it != settings.end()) {
-    candidate_page_size = std::atoi(it->second.c_str());
-  }
-  const std::string path = mozc::FileUtil::JoinPath(
-      mozc::SystemUtil::GetUserProfileDirectory(), "request_flags");
-  request.set_mixed_conversion(mixed_conversion);
-  request.set_auto_partial_suggestion(auto_partial_suggestion);
-  request.set_zero_query_suggestion(zero_query_suggestion);
-  request.set_enable_live_conversion(live_conversion);
-  if (candidate_page_size > 0) {
-    request.set_candidate_page_size(candidate_page_size);
-  }
-  // The converter consults the supplemental model (zenz) only on this path.
-  if (zenz && !ZenzModelPath().empty()) {
-    request.mutable_decoder_experiment_params()
-        ->set_disable_legacy_rewriter_in_all_conversion_mode(
-            mozc::RewriterInterface::kDisableCollocation);
-  }
-  LOG(INFO) << "request flags (" << path << "): mixed_conversion="
-            << mixed_conversion
-            << " auto_partial_suggestion=" << auto_partial_suggestion
-            << " zero_query_suggestion=" << zero_query_suggestion
-            << " candidate_page_size=" << candidate_page_size
-            << " zenz=" << zenz << " live_conversion=" << live_conversion;
-}
-
-// The zenz model of the session handler, owned by its modules (never freed:
-// the session handler is a process-wide singleton).
-mozc::zenz::ZenzSupplementalModel* g_zenz = nullptr;
-// Its user dictionary, owned by the modules as well.
-mozc::dictionary::UserDictionaryInterface* g_user_dictionary = nullptr;
-
-std::unique_ptr<mozc::SessionHandler> CreateSessionHandler() {
-  mozc::engine::ModulesPresetBuilder builder;
-  const std::string zenz_path = ZenzModelPath();
-  if (!zenz_path.empty() &&
-      ZenSettingIsOn(ReadZenSettings(), "zenz", /*default_value=*/true)) {
-    mozc::zenz::ZenzModel::Options model_options;
-    model_options.n_threads = ZenzThreads();
-    // completion_threshold: probability from which a next-phrase completion
-    // is offered (default 0.05).
-    mozc::zenz::ZenzSupplementalModel::Options options;
-    options.completion_threshold = ZenSettingNumber(
-        ReadZenSettings(), "completion_threshold",
-        options.completion_threshold);
-    if (auto zenz = mozc::zenz::ZenzSupplementalModel::CreateFromFile(
-            zenz_path, model_options, options)) {
-      g_zenz = zenz.get();
-      builder.PresetSupplementalModel(std::move(zenz));
-    }
-  }
-  auto modules =
-      builder.Build(std::make_unique<mozc::oss::OssDataManager>());
-  DCHECK_OK(modules);
-  if (modules.ok()) {
-    g_user_dictionary = &(*modules)->GetUserDictionary();
-    // Mozc Zen's words (newer words, misreadings) and the user's own list,
-    // loaded with the user dictionary.
-    std::vector<std::string> words;
-    if (std::string packaged = FindZenDataFile("words.tsv");
-        !packaged.empty()) {
-      words.push_back(std::move(packaged));
-    }
-    words.push_back(mozc::FileUtil::JoinPath(
-        mozc::SystemUtil::GetUserProfileDirectory(), "words.tsv"));
-    g_user_dictionary->SetExtraWordFiles(std::move(words));
-    g_user_dictionary->Reload();
-    // zenz keeps the user's words (both belong to the modules).
-    if (g_zenz) g_zenz->SetUserDictionary(g_user_dictionary);
-  }
-  auto engine = mozc::Engine::CreateEngine(std::move(modules.value()));
-  DCHECK_OK(engine);
-  auto result =
-      std::make_unique<mozc::SessionHandler>(std::move(engine.value()));
-  return result;
-}
-
 mozc::SessionHandler* GetSessionHandler() {
   static std::unique_ptr<mozc::SessionHandler> g_session_handler =
-      CreateSessionHandler();
+      mozc::zen::CreateZenSessionHandler();
   return g_session_handler.get();
 }
 
@@ -196,7 +68,7 @@ void MozcDirectClient::InitRequestForSvsJapanese(bool use_svs) {
   }
   request_->mutable_decoder_experiment_params()->set_variation_character_types(
       variation_types);
-  ApplyRequestFlags(*request_);
+  mozc::zen::ApplyZenRequest(*request_);
 }
 
 bool MozcDirectClient::EnsureSession() {
@@ -410,12 +282,12 @@ bool MozcDirectClient::LaunchTool(const std::string& mode,
 
 void SetBackgroundUpdateCallback(std::function<void()> callback) {
   GetSessionHandler();  // creates the model
-  if (g_zenz) g_zenz->SetUpdateCallback(std::move(callback));
+  if (auto* zenz = mozc::zen::Zenz()) zenz->SetUpdateCallback(std::move(callback));
 }
 
 void ReloadUserDictionary() {
   mozc::SessionHandler* handler = GetSessionHandler();
-  if (g_user_dictionary) g_user_dictionary->Reload();
+  if (auto* dictionary = mozc::zen::UserDictionary()) dictionary->Reload();
   // The config, when the settings dialog saved it.
   static std::optional<mozc::FileTimeStamp> config_time;
   const absl::StatusOr<mozc::FileTimeStamp> time =
@@ -440,8 +312,9 @@ void ReloadUserDictionary() {
 void RequestCompletion(
     std::string left_context, std::string reading, std::string display,
     std::function<void(std::string reading, std::string value)> done) {
-  if (!g_zenz) return;
-  g_zenz->RequestCompletion(
+  mozc::zenz::ZenzSupplementalModel* zenz = mozc::zen::Zenz();
+  if (!zenz) return;
+  zenz->RequestCompletion(
       std::move(left_context), std::move(reading), std::move(display),
       [done = std::move(done)](
           mozc::zenz::ZenzSupplementalModel::Completion completion) {

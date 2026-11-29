@@ -47,18 +47,6 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
-    name = "zen_settings",
-    srcs = ["zen_settings.cc"],
-    hdrs = ["zen_settings.h"],
-    deps = [
-        "//base:file_util",
-        "//base:system_util",
-        "//config:config_handler",
-        "//protocol:config_cc_proto",
-    ],
-)
-
-mozc_cc_library(
     name = "mozc_direct_client",
     srcs = [
         "mozc_direct_client.cc",
@@ -67,8 +55,8 @@ mozc_cc_library(
         "mozc_direct_client.h",
     ],
     deps = [
-        ":zen_settings",
         ":mozc_client_interface",
+        "//zen:zen_engine",
         "//base:file_util",
         "//base:system_util",
         "//base:vlog",
@@ -130,7 +118,7 @@ mozc_cc_library(
     deps = [
         ":fcitx_key_util",
         ":i18nwrapper",
-        ":zen_settings",
+        "//zen:zen_settings",
         ":mozc_client_pool",
         ":surrounding_text_util",
         "//base:init_mozc",

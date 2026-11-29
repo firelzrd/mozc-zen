@@ -168,6 +168,7 @@ mozc_cc_library(
         "//android/jni:__pkg__",
         "//ios:__pkg__",
         "//unix/fcitx5:__pkg__",
+        "//zen:__pkg__",
     ],
     deps = [
         ":keymap",
@@ -369,6 +370,7 @@ mozc_cc_library(
     visibility = [
         "//client:__pkg__",
         "//unix/fcitx5:__pkg__",
+        "//zen:__pkg__",
         "//win32/base:__pkg__",
     ],
     deps = [
