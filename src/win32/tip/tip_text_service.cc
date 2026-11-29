@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -111,6 +112,8 @@ volatile bool g_module_unloaded = false;
 volatile DWORD g_tls_index = TLS_OUT_OF_INDEXES;
 
 constexpr UINT kUpdateUIMessage = WM_USER;
+// The task window's timer for ScheduleRefresh().
+constexpr UINT_PTR kRefreshTimerId = 1;
 
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 
@@ -973,6 +976,15 @@ class TipTextServiceImpl
     PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
   }
 
+  void ScheduleRefresh(int delay_ms) override {
+    if (!::IsWindow(task_window_handle_)) {
+      return;
+    }
+    // A later request replaces an earlier one.
+    ::SetTimer(task_window_handle_, kRefreshTimerId,
+               static_cast<UINT>(std::max(delay_ms, 1)), nullptr);
+  }
+
   void UpdateLangbar(bool enabled, uint32_t mozc_mode) override {
     langbar_.UpdateMenu(enabled, mozc_mode);
   }
@@ -1349,8 +1361,26 @@ class TipTextServiceImpl
         self->OnUpdateUI();
         return 0;
       }
+      if (message == WM_TIMER && wparam == kRefreshTimerId) {
+        ::KillTimer(window_handle, kRefreshTimerId);
+        self->OnRefresh();
+        return 0;
+      }
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
+  }
+
+  void OnRefresh() {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
+    if (FAILED(thread_mgr_->GetFocus(&document_manager)) ||
+        !document_manager) {
+      return;
+    }
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (FAILED(document_manager->GetBase(&context)) || !context) {
+      return;
+    }
+    TipEditSession::RefreshAsync(this, context.get());
   }
 
   void OnUpdateUI() {
