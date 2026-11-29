@@ -1,6 +1,7 @@
 # Mozc Zen for Windows: the installer (Mozc64.msi) with zenz (llama.cpp),
 # built as in docs/build_mozc_in_windows.md. Runs on pushes to the windows
-# branch and by hand (Actions tab); the installer is an artifact.
+# branch and by hand (Actions tab); the installer and zen_client_main.exe
+# (the engine without a frontend, for checks) are an artifact.
 name: Windows build
 
 on:
@@ -76,10 +77,14 @@ jobs:
         working-directory: .\src
         env:
           ANDROID_NDK_HOME: ""
-        run: bazelisk build package --config release_build --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
+        run: |
+          bazelisk build package //zen:zen_client_main --config release_build --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe out
 
+      # The installer and the engine driver (zen/zen_client_main.cc).
       - uses: actions/upload-artifact@v4
         with:
-          name: Mozc64.msi
-          path: src/bazel-bin/win32/installer/Mozc64.msi
+          name: mozc-zen-windows
+          path: src/out/*
           if-no-files-found: error
