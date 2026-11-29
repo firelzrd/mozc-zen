@@ -125,7 +125,9 @@ jobs:
           bazelisk build package //zen:zen_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe out
-          Get-ChildItem -Path (Resolve-Path bazel-out) -Recurse -Include mozc_server.pdb, mozc_server.exe, zen_client_main.pdb -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName (Join-Path out ($_.Directory.Parent.Parent.Name + '-' + $_.Name)) }
+          $out = (Resolve-Path out).Path
+          $root = (bazelisk info output_path --config release_build 2>$null)
+          cmd /c "dir /s /b `"$root\*mozc_server.pdb`" `"$root\*mozc_server.exe`" `"$root\*zen_client_main.pdb`"" | ForEach-Object { $_; $d = Split-Path (Split-Path (Split-Path $_)); Copy-Item $_ (Join-Path $out ((Split-Path $d -Leaf) + '-' + (Split-Path $_ -Leaf))) }
 
       # Also after a failure: what was built is not built again.
       - name: Save the Bazel cache
