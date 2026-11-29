@@ -755,12 +755,8 @@
         <translation>When the input is longer than:</translation>
     </message>
     <message>
-        <source>The model and the threads change when the input method restarts (e.g. after logging in again).</source>
-        <translation>The model and the threads change when the input method restarts (e.g. after logging in again).</translation>
-    </message>
-    <message>
-        <source>Voice input and its threads change when the input method restarts (e.g. after logging in again).</source>
-        <translation>Voice input and its threads change when the input method restarts (e.g. after logging in again).</translation>
+        <source>Changes when the input method restarts (e.g. after logging in again).</source>
+        <translation>Changes when the input method restarts (e.g. after logging in again).</translation>
     </message>
     <message>
         <source>Voice and completion</source>

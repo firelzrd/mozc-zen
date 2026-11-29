@@ -32,8 +32,10 @@
 
 #include <QCoreApplication>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QStyle>
 #include <algorithm>
 #include <cstdint>
 #include <istream>
@@ -592,20 +594,36 @@ void ConfigDialog::SetUpZenTab() {
   zen_cut_guide_ = new QCheckBox(
       tr("Show how to cancel the cut point while it is placed"));
 
+  // A setting that changes only when the input method restarts: an
+  // information icon after it says so (in a tooltip, as the setting's own).
+  const QString restart_note =
+      tr("Changes when the input method restarts (e.g. after logging in "
+         "again).");
+  auto restarts = [&](QWidget* widget) {
+    auto* row = new QWidget;
+    auto* box = new QHBoxLayout(row);
+    box->setContentsMargins(0, 0, 0, 0);
+    box->addWidget(widget, 1);
+    auto* info = new QLabel;
+    const int size = info->style()->pixelMetric(QStyle::PM_SmallIconSize);
+    info->setPixmap(info->style()
+                        ->standardIcon(QStyle::SP_MessageBoxInformation)
+                        .pixmap(size, size));
+    info->setToolTip(restart_note);
+    widget->setToolTip(restart_note);
+    box->addWidget(info);
+    return row;
+  };
+
   // Converting and editing.
   form->addRow(zen_live_conversion_);
   form->addRow(zen_zenz_);
-  form->addRow(tr("Conversion model:"), zen_zenz_model_);
-  form->addRow(tr("Conversion threads:"), zen_zenz_threads_);
+  form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
+  form->addRow(tr("Conversion threads:"), restarts(zen_zenz_threads_));
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
   form->addRow(zen_cut_guide_);
   form->addRow(zen_henkan_muhenkan_);
-  auto* note = new QLabel(
-      tr("The model and the threads change when the input method restarts "
-         "(e.g. after logging in again)."));
-  note->setWordWrap(true);
-  form->addRow(note);
 
   // The keys held: completion, voice input, the reading.
   auto* held_tab = new QWidget;
@@ -614,17 +632,13 @@ void ConfigDialog::SetUpZenTab() {
   held->addRow(zen_completion_);
   held->addRow(tr("Offer completions from:"), zen_completion_threshold_);
   held->addRow(tr("Hold to accept a completion:"), zen_completion_key_);
-  held->addRow(zen_voice_);
+  held->addRow(restarts(zen_voice_));
   held->addRow(tr("Hold to talk:"), zen_voice_key_);
-  held->addRow(tr("Speech recognition threads:"), zen_voice_threads_);
+  held->addRow(tr("Speech recognition threads:"),
+               restarts(zen_voice_threads_));
   held->addRow(tr("Silence level (quieter recordings are dropped):"),
                zen_voice_min_level_);
   held->addRow(tr("Hold to show the reading:"), zen_peek_key_);
-  auto* held_note = new QLabel(
-      tr("Voice input and its threads change when the input method restarts "
-         "(e.g. after logging in again)."));
-  held_note->setWordWrap(true);
-  held->addRow(held_note);
 
   configDialogTabWidget->insertTab(0, tab, tr("Mozc Zen"));
   configDialogTabWidget->insertTab(1, held_tab, tr("Voice and completion"));
