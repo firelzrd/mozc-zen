@@ -122,7 +122,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ""
         run: |
-          bazelisk build package //zen:zen_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
+          bazelisk build package //zen:zen_client_main //zen:hold_keys //zen:peek //voice:microphone --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe out
           $out = (Resolve-Path out).Path
