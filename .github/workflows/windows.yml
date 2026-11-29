@@ -41,16 +41,49 @@ jobs:
         working-directory: .\src
         run: python build_tools/update_deps.py
 
+      # Qt takes most of the time: built once per version of build_qt.py.
+      - name: Restore Qt
+        id: qt
+        uses: actions/cache/restore@v4
+        with:
+          path: src/third_party/qt
+          key: qt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/build_qt.py', 'src/build_tools/update_deps.py') }}
+
       - name: Build Qt
+        if: steps.qt.outputs.cache-hit != 'true'
         shell: pwsh
         working-directory: .\src
         run: |
           python build_tools/build_qt.py --release --confirm_license
           Remove-Item third_party\qt_src -Recurse -Force
 
+      # Saved at once, so that a later failure does not lose it.
+      - name: Save Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: src/third_party/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+
+      # Bazel's outputs of earlier runs: only what changed is built again.
+      - name: Restore the Bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\bazel-disk-cache
+          key: bazel-${{ runner.os }}-${{ github.sha }}
+          restore-keys: bazel-${{ runner.os }}-
+
+      - name: Restore llama.cpp
+        id: llama
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}\llama-prefix
+          key: llama-${{ runner.os }}-${{ hashFiles('packaging/fetch.sh', 'src/experiments/zenz/llama_zenz.patch', '.github/workflows/windows.yml') }}
+
       # llama.cpp at the commit packaging/fetch.sh pins, patched for zenz's
       # pre-tokenizer; static, with the dynamic CRT as mozc_server.
       - name: Build llama.cpp
+        if: steps.llama.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $commit = (Select-String -Path packaging\fetch.sh -Pattern '^LLAMA_COMMIT=(.*)$').Matches[0].Groups[1].Value
@@ -70,7 +103,18 @@ jobs:
           Copy-Item "$src\include\llama.h", "$src\ggml\include\*.h" "$prefix\include"
           Get-ChildItem "$src\build" -Recurse -Filter *.lib | Copy-Item -Destination "$prefix\lib"
           Get-ChildItem "$prefix\lib"
-          "MOZC_LLAMA_PREFIX=$($prefix -replace '\\', '/')" >> $env:GITHUB_ENV
+
+      - name: Save llama.cpp
+        if: steps.llama.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\llama-prefix
+          key: ${{ steps.llama.outputs.cache-primary-key }}
+
+      - name: Use llama.cpp
+        shell: pwsh
+        run: |
+          "MOZC_LLAMA_PREFIX=$("$env:RUNNER_TEMP\llama-prefix" -replace '\\', '/')" >> $env:GITHUB_ENV
 
       - name: Build Mozc Zen
         shell: pwsh
@@ -78,9 +122,17 @@ jobs:
         env:
           ANDROID_NDK_HOME: ""
         run: |
-          bazelisk build package //zen:zen_client_main --config release_build --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
+          bazelisk build package //zen:zen_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item bazel-bin\win32\installer\Mozc64.msi, bazel-bin\zen\zen_client_main.exe out
+
+      # Also after a failure: what was built is not built again.
+      - name: Save the Bazel cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: C:\bazel-disk-cache
+          key: bazel-${{ runner.os }}-${{ github.sha }}
 
       # The installer and the engine driver (zen/zen_client_main.cc).
       - uses: actions/upload-artifact@v4
