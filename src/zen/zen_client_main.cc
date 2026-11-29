@@ -73,6 +73,9 @@ ABSL_FLAG(bool, server, false,
           "talk to the installed server (as the Windows TIP does: its own "
           "request, the IPC, the server's sandbox) instead of an engine in "
           "this process; implies --poll");
+ABSL_FLAG(bool, client_request, false,
+          "in process: send the request a Windows client sends (all the "
+          "additional renderable character groups, SVS)");
 ABSL_FLAG(bool, poll, false,
           "as the server's clients: not called back, refresh while the "
           "output asks for it (refresh_after_ms)");
@@ -190,6 +193,22 @@ int main(int argc, char** argv) {
     Input create;
     create.set_type(Input::CREATE_SESSION);
     eval(create);
+    if (absl::GetFlag(FLAGS_client_request)) {
+      Input set;
+      set.set_type(Input::SET_REQUEST);
+      mozc::commands::Request* request = set.mutable_request();
+      const auto* groups =
+          mozc::commands::Request::AdditionalRenderableCharacterGroup_descriptor();
+      for (int i = 0; i < groups->value_count(); ++i) {
+        request->add_additional_renderable_character_groups(
+            static_cast<mozc::commands::Request::AdditionalRenderableCharacterGroup>(
+                groups->value(i)->number()));
+      }
+      request->mutable_decoder_experiment_params()
+          ->set_variation_character_types(
+              mozc::commands::DecoderExperimentParams::SVS_JAPANESE);
+      eval(set);
+    }
   }
   {
     Input on;
