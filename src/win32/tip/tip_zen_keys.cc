@@ -278,9 +278,13 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
   const bool voice_key = IsVoiceKey(wparam);
-  ZenLog("key vk=%u down=%d open=%d holding=%d listening=%d swallow=%d "
-         "voice_down=%d",
-         static_cast<unsigned>(wparam), is_key_down, open,
+  ZenLog("key vk=%u down=%d lparam=%08lx async=%04x open=%d holding=%d "
+         "listening=%d swallow=%d voice_down=%d",
+         static_cast<unsigned>(wparam), is_key_down,
+         static_cast<unsigned long>(lparam),
+         static_cast<unsigned>(::GetAsyncKeyState(static_cast<int>(wparam)) &
+                               0xffff),
+         open,
          zen.hold_keys.holding_voice(), zen.hold_keys.listening(),
          zen.swallow_voice_key, zen.voice_key_down);
   g_usual = usual;
