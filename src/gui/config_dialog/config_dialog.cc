@@ -615,33 +615,33 @@ void ConfigDialog::SetUpZenTab() {
     return row;
   };
 
-  // Converting and editing.
+  // Conversion.
   form->addRow(zen_live_conversion_);
   form->addRow(zen_zenz_);
   form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
   form->addRow(tr("Conversion threads:"), restarts(zen_zenz_threads_));
+  // Committing and editing.
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
   form->addRow(zen_cut_guide_);
+  // Keys: turning the IME on / off, and the keys held (the hold time is
+  // theirs: the reading, completion, voice).
   form->addRow(zen_henkan_muhenkan_);
-
-  // The keys held: completion, voice input, the reading.
-  auto* held_tab = new QWidget;
-  auto* held = new QFormLayout(held_tab);
-  held->addRow(tr("Hold time:"), zen_hold_ms_);
-  held->addRow(zen_completion_);
-  held->addRow(tr("Offer completions from:"), zen_completion_threshold_);
-  held->addRow(tr("Hold to accept a completion:"), zen_completion_key_);
-  held->addRow(restarts(zen_voice_));
-  held->addRow(tr("Hold to talk:"), zen_voice_key_);
-  held->addRow(tr("Speech recognition threads:"),
+  form->addRow(tr("Hold time:"), zen_hold_ms_);
+  form->addRow(tr("Hold to show the reading:"), zen_peek_key_);
+  // Completion.
+  form->addRow(zen_completion_);
+  form->addRow(tr("Offer completions from:"), zen_completion_threshold_);
+  form->addRow(tr("Hold to accept a completion:"), zen_completion_key_);
+  // Voice input.
+  form->addRow(restarts(zen_voice_));
+  form->addRow(tr("Hold to talk:"), zen_voice_key_);
+  form->addRow(tr("Speech recognition threads:"),
                restarts(zen_voice_threads_));
-  held->addRow(tr("Silence level (quieter recordings are dropped):"),
+  form->addRow(tr("Silence level (quieter recordings are dropped):"),
                zen_voice_min_level_);
-  held->addRow(tr("Hold to show the reading:"), zen_peek_key_);
 
   configDialogTabWidget->insertTab(0, tab, tr("Mozc Zen"));
-  configDialogTabWidget->insertTab(1, held_tab, tr("Voice and completion"));
   configDialogTabWidget->setCurrentIndex(0);
 }
 

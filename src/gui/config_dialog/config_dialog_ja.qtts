@@ -782,10 +782,6 @@
         <translation>入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
     </message>
     <message>
-        <source>Voice and completion</source>
-        <translation>音声と補完</translation>
-    </message>
-    <message>
         <source>Mozc Zen</source>
         <translation>Mozc Zen</translation>
     </message>

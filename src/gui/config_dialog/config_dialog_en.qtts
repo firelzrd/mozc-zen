@@ -759,10 +759,6 @@
         <translation>Changes when the input method restarts (e.g. after logging in again).</translation>
     </message>
     <message>
-        <source>Voice and completion</source>
-        <translation>Voice and completion</translation>
-    </message>
-    <message>
         <source>Mozc Zen</source>
         <translation>Mozc Zen</translation>
     </message>
