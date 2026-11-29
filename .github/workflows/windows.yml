@@ -91,7 +91,7 @@ jobs:
           git clone -q --filter=blob:none https://github.com/ggml-org/llama.cpp.git $src
           git -C $src checkout -q $commit
           git -C $src apply "$env:GITHUB_WORKSPACE\src\experiments\zenz\llama_zenz.patch"
-          cmake -S $src -B "$src\build" -G "Visual Studio 17 2022" -A x64 `
+          cmake -S $src -B "$src\build" -A x64 `
             -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON `
             -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_AVX512=OFF `
             -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF `
