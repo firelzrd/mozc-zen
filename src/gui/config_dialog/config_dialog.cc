@@ -592,30 +592,42 @@ void ConfigDialog::SetUpZenTab() {
   zen_cut_guide_ = new QCheckBox(
       tr("Show how to cancel the cut point while it is placed"));
 
+  // Converting and editing.
   form->addRow(zen_live_conversion_);
   form->addRow(zen_zenz_);
   form->addRow(tr("Conversion model:"), zen_zenz_model_);
   form->addRow(tr("Conversion threads:"), zen_zenz_threads_);
-  form->addRow(zen_completion_);
-  form->addRow(tr("Offer completions from:"), zen_completion_threshold_);
-  form->addRow(tr("Hold to accept a completion:"), zen_completion_key_);
-  form->addRow(zen_voice_);
-  form->addRow(tr("Hold to talk:"), zen_voice_key_);
-  form->addRow(tr("Hold time:"), zen_hold_ms_);
-  form->addRow(tr("Speech recognition threads:"), zen_voice_threads_);
-  form->addRow(tr("Silence level (quieter recordings are dropped):"),
-               zen_voice_min_level_);
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
   form->addRow(zen_cut_guide_);
   form->addRow(zen_henkan_muhenkan_);
-  form->addRow(tr("Hold to show the reading:"), zen_peek_key_);
   auto* note = new QLabel(
-      tr("The models, the threads and voice input change when the input "
-         "method restarts (e.g. after logging in again)."));
+      tr("The model and the threads change when the input method restarts "
+         "(e.g. after logging in again)."));
   note->setWordWrap(true);
   form->addRow(note);
+
+  // The keys held: completion, voice input, the reading.
+  auto* held_tab = new QWidget;
+  auto* held = new QFormLayout(held_tab);
+  held->addRow(tr("Hold time:"), zen_hold_ms_);
+  held->addRow(zen_completion_);
+  held->addRow(tr("Offer completions from:"), zen_completion_threshold_);
+  held->addRow(tr("Hold to accept a completion:"), zen_completion_key_);
+  held->addRow(zen_voice_);
+  held->addRow(tr("Hold to talk:"), zen_voice_key_);
+  held->addRow(tr("Speech recognition threads:"), zen_voice_threads_);
+  held->addRow(tr("Silence level (quieter recordings are dropped):"),
+               zen_voice_min_level_);
+  held->addRow(tr("Hold to show the reading:"), zen_peek_key_);
+  auto* held_note = new QLabel(
+      tr("Voice input and its threads change when the input method restarts "
+         "(e.g. after logging in again)."));
+  held_note->setWordWrap(true);
+  held->addRow(held_note);
+
   configDialogTabWidget->insertTab(0, tab, tr("Mozc Zen"));
+  configDialogTabWidget->insertTab(1, held_tab, tr("Voice and completion"));
   configDialogTabWidget->setCurrentIndex(0);
 }
 

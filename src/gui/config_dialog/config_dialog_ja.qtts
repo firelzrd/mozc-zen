@@ -778,8 +778,16 @@
         <translation>確定し始める入力の長さ:</translation>
     </message>
     <message>
-        <source>The models, the threads and voice input change when the input method restarts (e.g. after logging in again).</source>
-        <translation>モデル、スレッド数、音声入力の変更は、入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
+        <source>The model and the threads change when the input method restarts (e.g. after logging in again).</source>
+        <translation>変換モデルとスレッド数の変更は、入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
+    </message>
+    <message>
+        <source>Voice input and its threads change when the input method restarts (e.g. after logging in again).</source>
+        <translation>音声入力とそのスレッド数の変更は、入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
+    </message>
+    <message>
+        <source>Voice and completion</source>
+        <translation>音声と補完</translation>
     </message>
     <message>
         <source>Mozc Zen</source>
