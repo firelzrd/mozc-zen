@@ -328,6 +328,27 @@ TEST_F(LiveEditorTest, MovingBetweenThePhrasesShown) {
   EXPECT_EQ(Commit().text, "の名前");
 }
 
+TEST_F(LiveEditorTest, ChoosingStartsFromWhatIsShownEvenIfNotFound) {
+  editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
+  driver_.Run(false);
+  reading_ = "わたしのなまえ";
+  ASSERT_TRUE(MoveBlock(-1));
+  ASSERT_TRUE(MoveBlock(-1));
+  EXPECT_EQ(editor_.focus(), 0);
+  // The conversion now finds another first candidate than the one shown.
+  provider_.words["わたし"] = "渡し";
+  ASSERT_TRUE(Convert(+1));
+  Check();
+  // Shown first, inserted (私 渡し わたし わたし*): the next is 渡し...
+  EXPECT_EQ(Joined(editor_), "渡し|の|名前");
+  ASSERT_TRUE(Convert(+1));
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(Joined(editor_), "わたし*|の|名前");
+  // ... and the cycle comes back to what was shown.
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(Joined(editor_), "私|の|名前");
+}
+
 TEST_F(LiveEditorTest, TheShownDisplayFillsTheRestWhileTheCutMoves) {
   StartWith("わたしのなまえはなかのです", 12);
   provider_.ready = false;  // conversions never come in time

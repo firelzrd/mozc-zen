@@ -1296,8 +1296,9 @@ void ZenzSupplementalModel::PostCorrect(
 
   std::vector<prediction::Result> zenz_results;
   // Spoken parts and user dictionary words: the conversion that keeps them
-  // comes first (it is what the live display showed); the beam reconverts
-  // them from the reading as alternatives.
+  // leads; the beam reconverts them from the reading as alternatives. (What
+  // the live display showed is put first by the engine itself:
+  // EngineConverter::PredictForLiveConversion, LiveEditor::OnCandidates.)
   if (HasSpoken(pieces) || !UserWordSpans(base_copy).empty()) {
     Aligned top, gated;
     if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,

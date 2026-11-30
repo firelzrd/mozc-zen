@@ -123,7 +123,7 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // Words of the user dictionary that Mozc's own conversion uses are shown
   // where zenz converts their reading otherwise, unless zenz is sure of
   // another word of `dictionary` (Mozc's whole dictionary) for it (see
-  // Options::user_word_override_threshold). The dictionaries must outlive
+  // Options::user_word_override_margin). The dictionaries must outlive
   // this model (all belong to the modules).
   void SetDictionaries(const dictionary::UserDictionaryInterface* user,
                        const dictionary::DictionaryInterface* dictionary) {

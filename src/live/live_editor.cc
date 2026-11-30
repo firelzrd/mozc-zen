@@ -292,16 +292,23 @@ void LiveEditor::OnCandidates(const uint64_t id,
   }
   if (phase_ != Phase::kChoosing || focus_ != pending.block) return;
   candidates_ = std::move(candidates);
+  if (!pending.from_cutting) {
+    // What is shown is the first candidate, as with Space under live
+    // conversion (EngineConverter::PredictForLiveConversion), even if the
+    // conversion did not find it; the cycle goes on from it.
+    const auto it =
+        std::find(candidates_.begin(), candidates_.end(), block.display);
+    if (it == candidates_.end()) {
+      candidates_.insert(candidates_.begin(), block.display);
+    } else {
+      std::rotate(candidates_.begin(), it, it + 1);
+    }
+  }
   const int size = static_cast<int>(candidates_.size());
   if (pending.from_cutting) {
     candidate_ = pending.direction > 0 ? 0 : size - 1;
   } else {
-    // From what is shown on.
-    const auto it =
-        std::find(candidates_.begin(), candidates_.end(), block.display);
-    const int at =
-        it == candidates_.end() ? -1 : static_cast<int>(it - candidates_.begin());
-    candidate_ = ((at + pending.direction) % size + size) % size;
+    candidate_ = ((pending.direction) % size + size) % size;
   }
   block.display = candidates_[candidate_];
   block.origin = Origin::kUser;
