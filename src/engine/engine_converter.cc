@@ -680,8 +680,11 @@ bool EngineConverter::PredictForLiveConversion(
     const composer::Composer& composer, const commands::Context& context) {
   std::string shown;
   std::string pending;
+  // A copy of what is shown, the first of the candidates below.
+  std::optional<converter::Candidate> shown_candidate;
   if (const converter::Candidate* live = GetLiveCandidate(composer, &pending)) {
     shown = absl::StrCat(live->value, pending);
+    if (pending.empty()) shown_candidate = *live;
   }
   // Space lists conversions of what was typed; completions of longer
   // readings ("ありがとう" -> "ありがとうございます") are Tab's prediction.
@@ -708,6 +711,28 @@ bool EngineConverter::PredictForLiveConversion(
       for (int i = static_cast<int>(segment->candidates_size()) - 1; i >= 0;
            --i) {
         if (segment->candidate(i).key != query) segment->erase_candidate(i);
+      }
+      UpdateCandidateList();
+      InitializeSelectedCandidateIndices();
+    }
+  }
+  // What live conversion showed is the first candidate, whatever order the
+  // prediction found the others in, so that Space goes from it to the next.
+  if (shown_candidate.has_value() &&
+      segments_.conversion_segments_size() == 1) {
+    Segment* segment = segments_.mutable_conversion_segment(0);
+    int found = -1;
+    for (size_t i = 0; i < segment->candidates_size(); ++i) {
+      if (segment->candidate(i).value == shown) {
+        found = static_cast<int>(i);
+        break;
+      }
+    }
+    if (found != 0) {
+      if (found > 0) {
+        segment->move_candidate(found, 0);
+      } else {
+        *segment->push_front_candidate() = *shown_candidate;
       }
       UpdateCandidateList();
       InitializeSelectedCandidateIndices();
