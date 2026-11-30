@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -604,48 +605,98 @@ ZenzModel::Prediction ZenzModel::PredictReading(
   return prediction;
 }
 
+std::vector<double> ZenzModel::ScoreTails(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, absl::Span<const std::string> values) {
+  absl::MutexLock lock(mutex_);
+  Impl& m = *impl_;
+  if (values.empty()) return {};
+  const std::vector<llama_token> pt =
+      m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
+  if (pt.empty() || pt.size() >= 400) return {};
+  std::vector<std::vector<llama_token>> outs;
+  for (const std::string& value : values) {
+    std::vector<llama_token> out = m.Tokenize(value, /*add_special=*/false);
+    if (out.empty()) return {};
+    out.push_back(m.end_token);
+    outs.push_back(std::move(out));
+  }
+  // The output tokens all values share, short of the last token of each.
+  size_t shared = 0;
+  if (outs.size() > 1) {
+    shared = outs[0].size() - 1;
+    for (const std::vector<llama_token>& out : outs) {
+      size_t n = 0;
+      while (n < shared && n + 1 < out.size() && out[n] == outs[0][n]) ++n;
+      shared = n;
+    }
+  }
+  // The first scored position; the token before it is decoded again for
+  // the logits predicting it, so the greedy cache (sequence 0) is reused
+  // only up to that token.
+  const size_t first = pt.size() + shared;
+  auto token_at = [&](size_t pos) {
+    return pos < pt.size() ? pt[pos] : outs[0][pos - pt.size()];
+  };
+  size_t reuse = 0;
+  const size_t reuse_limit = std::min(m.cached.size(), first - 1);
+  while (reuse < reuse_limit && m.cached[reuse] == token_at(reuse)) ++reuse;
+
+  // One scratch sequence, emptied before each use and removed on every
+  // return: the cells it adds are freed, sequence 0 is never changed.
+  constexpr llama_seq_id kScratch = 1;
+  llama_memory_t mem = llama_get_memory(m.ctx);
+  auto remove_scratch =
+      absl::Cleanup([&] { llama_memory_seq_rm(mem, kScratch, -1, -1); });
+  constexpr size_t kMaxBatch = 512;  // n_batch / n_ubatch of the context
+  std::vector<double> scores;
+  for (const std::vector<llama_token>& out : outs) {
+    const size_t tail = out.size() - shared;  // scored tokens, >= 1
+    const size_t n = (first - reuse) + (tail - 1);
+    if (n > kMaxBatch) return {};
+    llama_memory_seq_rm(mem, kScratch, -1, -1);
+    if (reuse > 0) llama_memory_seq_cp(mem, 0, kScratch, 0, reuse);
+    llama_batch batch = llama_batch_init(n, 0, 1);
+    auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
+    for (size_t i = 0; i < n; ++i) {
+      const size_t pos = reuse + i;
+      batch.token[i] = pos < first ? token_at(pos) : out[pos - pt.size()];
+      batch.pos[i] = pos;
+      batch.n_seq_id[i] = 1;
+      batch.seq_id[i][0] = kScratch;
+      batch.logits[i] = pos + 1 >= first;
+    }
+    batch.n_tokens = n;
+    if (llama_decode(m.ctx, batch) != 0) {
+      // As ConvertGreedy after a failed decode: nothing is trusted.
+      llama_memory_clear(mem, true);
+      m.cached.clear();
+      m.cached_prompt_len = 0;
+      m.last_output.clear();
+      m.last_result = {};
+      return {};
+    }
+    double lp = 0;
+    for (size_t k = 0; k < tail; ++k) {
+      const float* lg = llama_get_logits_ith(m.ctx, (first - 1 - reuse) + k);
+      if (lg == nullptr) return {};
+      lp += lg[out[shared + k]] - LogSumExp(lg, m.n_vocab);
+    }
+    scores.push_back(lp);
+  }
+  std::move(remove_scratch).Invoke();
+  DCHECK_EQ(llama_memory_seq_pos_max(mem, kScratch), -1);
+  return scores;
+}
+
 double ZenzModel::Score(absl::string_view left_context,
                         absl::string_view right_context,
                         absl::string_view reading, absl::string_view value) {
-  absl::MutexLock lock(mutex_);
-  constexpr double kFailed = std::numeric_limits<double>::quiet_NaN();
-  Impl& m = *impl_;
-  const std::vector<llama_token> pt =
-      m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
-  std::vector<llama_token> out = m.Tokenize(value, /*add_special=*/false);
-  if (pt.empty() || out.empty() || pt.size() + out.size() >= 500) {
-    return kFailed;
-  }
-  out.push_back(m.end_token);
-
-  llama_memory_t mem = llama_get_memory(m.ctx);
-  llama_memory_clear(mem, true);
-  m.cached.clear();  // the greedy cache is gone
-  m.cached_prompt_len = 0;
-  m.last_output.clear();
-  m.last_result = {};
-  // The prompt and the output but its last token, with the logits from the
-  // prompt's last token on: each predicts the next output token.
-  const size_t n = pt.size() + out.size() - 1;
-  llama_batch batch = llama_batch_init(n, 0, 1);
-  auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
-  for (size_t i = 0; i < n; ++i) {
-    batch.token[i] = i < pt.size() ? pt[i] : out[i - pt.size()];
-    batch.pos[i] = i;
-    batch.n_seq_id[i] = 1;
-    batch.seq_id[i][0] = 0;
-    batch.logits[i] = i + 1 >= pt.size();
-  }
-  batch.n_tokens = n;
-  if (llama_decode(m.ctx, batch) != 0) return kFailed;
-  double lp = 0;
-  for (size_t k = 0; k < out.size(); ++k) {
-    const float* lg = llama_get_logits_ith(m.ctx, pt.size() - 1 + k);
-    if (lg == nullptr) return kFailed;
-    lp += lg[out[k]] - LogSumExp(lg, m.n_vocab);
-  }
-  llama_memory_clear(mem, true);
-  return lp;
+  const std::string values[] = {std::string(value)};
+  const std::vector<double> scores =
+      ScoreTails(left_context, right_context, reading, values);
+  return scores.empty() ? std::numeric_limits<double>::quiet_NaN()
+                        : scores.front();
 }
 
 #else  // MOZC_HAVE_LLAMA
@@ -672,6 +723,12 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
 ZenzModel::Prediction ZenzModel::PredictReading(
     absl::string_view left_context, absl::string_view reading, int max_chars,
     const std::atomic<bool>* cancel) {
+  return {};
+}
+
+std::vector<double> ZenzModel::ScoreTails(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, absl::Span<const std::string> values) {
   return {};
 }
 

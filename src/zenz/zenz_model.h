@@ -38,6 +38,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "absl/synchronization/mutex.h"
 
 namespace mozc::zenz {
@@ -117,9 +118,21 @@ class ZenzModel {
                                  absl::string_view reading, int beam_width)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
-  // Log probability that the model converts `reading` to `value` (including
-  // the end of the output), for comparing given conversions; `value` is
-  // tokenized as text. Clears the greedy cache. NaN on failure.
+  // Log probabilities of `values`, conversions of `reading` (each tokenized
+  // as text and followed by the end of the output), counted from the first
+  // output token where they differ from one another (from the first output
+  // token for a single value): what decides between them. The greedy
+  // cache's entries for the common prefix are reused, and the cache is left
+  // as it was (the decoding uses a scratch sequence, always removed again).
+  // Empty on failure.
+  std::vector<double> ScoreTails(absl::string_view left_context,
+                                 absl::string_view right_context,
+                                 absl::string_view reading,
+                                 absl::Span<const std::string> values)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Log probability of the whole output `value` (ScoreTails of one value);
+  // NaN on failure.
   double Score(absl::string_view left_context, absl::string_view right_context,
                absl::string_view reading, absl::string_view value)
       ABSL_LOCKS_EXCLUDED(mutex_);
