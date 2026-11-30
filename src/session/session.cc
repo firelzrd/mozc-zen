@@ -393,7 +393,10 @@ bool Session::SendCommand(commands::Command* command) {
       result = CommitRawText(command);
       break;
     case commands::SessionCommand::COMMIT_READING:
-      // Sent for the peek: the reading committed so is not learned.
+      result = CommitReading(command);
+      break;
+    case commands::SessionCommand::COMMIT_PEEK:
+      // The reading, as a one-off: not learned.
       result = CommitInternal(command,
                               context_->GetRequest().zero_query_suggestion(),
                               /*as_reading=*/true, /*learn=*/false);

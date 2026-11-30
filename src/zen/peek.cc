@@ -53,7 +53,7 @@ std::optional<Peek> PeekOf(const commands::Output& output,
   if (live_conversion) {
     // The reading, always: the peek key with Enter commits kana.
     return Peek{.text = key.empty() ? value : key,
-                .commit = commands::SessionCommand::COMMIT_READING};
+                .commit = commands::SessionCommand::COMMIT_PEEK};
   }
   // Kana is shown: the conversion of the whole reading, if any.
   for (const auto& candidate : output.all_candidate_words().candidates()) {

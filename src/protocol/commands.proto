@@ -459,8 +459,7 @@ message SessionCommand {
     REQUEST_NWP = 27;
 
     // Commit the reading (kana) of the composition as is, even when live
-    // conversion shows a converted text. Sent for the peek (Mozc Zen), so it
-    // is not learned (the key binding CommitReading is).
+    // conversion shows a converted text.
     COMMIT_READING = 28;
 
     // Recompute the suggestion for the current composition without changing
@@ -482,6 +481,9 @@ message SessionCommand {
     // zen/peek.h) until HIDE_PEEK (or a key or another command).
     SHOW_PEEK = 33;
     HIDE_PEEK = 34;
+    // Mozc Zen: commit the peek of live conversion, the whole reading as is,
+    // without learning from it (a one-off kana: Output.zen_peek).
+    COMMIT_PEEK = 35;
   }
   required CommandType type = 1;
 

@@ -63,7 +63,7 @@ TEST(PeekTest, LiveConversionAlwaysPeeksAtTheReading) {
   std::optional<Peek> peek = PeekOf(Composing("はし", "橋"), true);
   ASSERT_TRUE(peek.has_value());
   EXPECT_EQ(peek->text, "はし");
-  EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_READING);
+  EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_PEEK);
 
   // Kana shown (e.g. left so by zenz): still the reading, never a
   // conversion, whatever the candidates.
@@ -72,7 +72,7 @@ TEST(PeekTest, LiveConversionAlwaysPeeksAtTheReading) {
   peek = PeekOf(kana, true);
   ASSERT_TRUE(peek.has_value());
   EXPECT_EQ(peek->text, "はし");
-  EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_READING);
+  EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_PEEK);
 }
 
 TEST(PeekTest, WithoutLiveConversionPeeksAtTheConversion) {
@@ -100,11 +100,11 @@ TEST(PeekTest, ReadPeekReadsWhatTheServerPut) {
   EXPECT_FALSE(ReadPeek(output).has_value());
   output.mutable_zen_peek()->set_text("はし");
   output.mutable_zen_peek()->set_commit(
-      commands::SessionCommand::COMMIT_READING);
+      commands::SessionCommand::COMMIT_PEEK);
   const std::optional<Peek> peek = ReadPeek(output);
   ASSERT_TRUE(peek.has_value());
   EXPECT_EQ(peek->text, "はし");
-  EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_READING);
+  EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_PEEK);
 }
 
 }  // namespace
