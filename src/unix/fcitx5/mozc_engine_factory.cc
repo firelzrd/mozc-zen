@@ -1,6 +1,7 @@
 /*
  * Copyright (C) 2020~2020 by CSSlayer
  * wengxt@gmail.com
+ * Copyright 2026, Masahito Suzuki.
  *
  * This library is free software; you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -39,34 +40,36 @@
 namespace fcitx {
 namespace {
 
-// The user dictionary is Mozc's: the dictionary tool (from the menu too)
-// edits <config>/mozc/user_dictionary.db, and Mozc Zen reads it (never
-// writes it) through a symlink in its profile. An older copy made on the
-// first run is replaced if it holds nothing more (it is the same file, or
-// Mozc has none); otherwise it is kept and stays in use.
-void LinkUserDictionary(const std::string& config_home,
-                        const std::string& profile_dir) {
+// Mozc Zen's user dictionary is its own, apart from Mozc's: on the first run
+// it starts as a copy of <config>/mozc/user_dictionary.db, which is never
+// touched. The symlink to Mozc's that older versions made is replaced by a
+// copy of the file it points to (the dictionary tool's saves replaced it
+// with a file of its own anyway).
+void SetUpUserDictionary(const std::string& config_home,
+                         const std::string& profile_dir) {
   namespace sfs = std::filesystem;
   const sfs::path mozc_dict =
       sfs::path(config_home) / "mozc" / "user_dictionary.db";
   const sfs::path own = sfs::path(profile_dir) / "user_dictionary.db";
   std::error_code ec;
-  if (sfs::is_symlink(own, ec)) return;
-  if (sfs::exists(own, ec)) {
-    std::ifstream a(own, std::ios::binary), b(mozc_dict, std::ios::binary);
-    const std::string own_data((std::istreambuf_iterator<char>(a)), {});
-    const std::string mozc_data((std::istreambuf_iterator<char>(b)), {});
-    if (!b || own_data != mozc_data) {
-      FCITX_WARN() << "Mozc Zen keeps its own " << own.string()
-                   << " (it differs from " << mozc_dict.string() << ")";
+  if (sfs::is_symlink(own, ec)) {
+    const sfs::path target = sfs::canonical(own, ec);
+    if (ec) {  // pointing nowhere: Mozc has none
+      sfs::remove(own, ec);
       return;
     }
-    sfs::remove(own, ec);
+    // Copied beside it, then renamed over the link (not over the target).
+    const sfs::path copy = sfs::path(own).concat(".copy");
+    sfs::copy_file(target, copy, sfs::copy_options::overwrite_existing, ec);
+    if (!ec) sfs::rename(copy, own, ec);
+    if (ec) {
+      FCITX_WARN() << "cannot copy " << target.string() << " to "
+                   << own.string() << ": " << ec.message();
+    }
+    return;
   }
-  // A link to a file not there yet is fine: the tool creates it.
-  sfs::create_symlink(mozc_dict, own, ec);
-  if (ec) {
-    FCITX_WARN() << "cannot link " << own.string() << ": " << ec.message();
+  if (!sfs::exists(own, ec) && sfs::exists(mozc_dict, ec)) {
+    sfs::copy_file(mozc_dict, own, ec);
   }
 }
 
@@ -126,7 +129,7 @@ class MozcEngineFactory : public AddonFactory {
         std::filesystem::copy_file(from, to, ec);
       }
     }
-    LinkUserDictionary(config_home, profile_dir);
+    SetUpUserDictionary(config_home, profile_dir);
     mozc::SystemUtil::SetUserProfileDirectory(profile_dir);
     // The tools it starts (settings, dictionary) open the same profile.
     setenv("MOZC_USER_PROFILE_DIRECTORY", profile_dir.c_str(), 1);
