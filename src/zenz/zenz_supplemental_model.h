@@ -33,6 +33,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/string_view.h"
@@ -198,9 +199,14 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     std::string word_key, zenz_word, user_word;
     bool operator==(const CompareJob&) const = default;
   };
+  // The spans of `conversion` with a suppression word of the user dictionary
+  // (抑制単語), which Mozc's candidates never have, each with Mozc's
+  // conversion of its segments in `base`: the one rule for every conversion
+  // zenz makes.
+  std::vector<std::pair<size_t, std::string>> SuppressedSpans(
+      const prediction::Result& base, const Aligned& conversion) const;
   // Puts Mozc's conversion back into `top` and `gated` where zenz's has a
-  // suppression word of the user dictionary (抑制単語), which Mozc's
-  // candidates never have.
+  // suppression word (SuppressedSpans).
   void DropSuppressedWords(const prediction::Result& base, Aligned& top,
                            Aligned& gated) const;
   // Whether zenz's sentence wins (computed now, or remembered).

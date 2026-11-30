@@ -901,33 +901,31 @@ void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
   for (const AlignedSpan& s : gated.spans) gated.value += s.value;
 }
 
-void ZenzSupplementalModel::DropSuppressedWords(const prediction::Result& base,
-                                                Aligned& top,
-                                                Aligned& gated) const {
+std::vector<std::pair<size_t, std::string>>
+ZenzSupplementalModel::SuppressedSpans(const prediction::Result& base,
+                                       const Aligned& conversion) const {
+  std::vector<std::pair<size_t, std::string>> found;
   if (user_dictionary_ == nullptr ||
       !user_dictionary_->HasSuppressedEntries()) {
-    return;
+    return found;
   }
   // Mozc's segments by their start (in characters of the key); zenz's spans
   // are made of whole segments (AlignToSpans merges them).
   struct Segment {
     size_t start, end;
-    std::string key, value, content_key, functional_value;
+    std::string value, content_key;
   };
   std::vector<Segment> segments;
   size_t pos = 0;
   for (const auto& seg : base.inner_segments()) {
     const size_t start = pos;
     pos += Util::CharsLen(seg.GetKey());
-    segments.push_back({start, pos, std::string(seg.GetKey()),
-                        std::string(seg.GetValue()),
-                        std::string(seg.GetContentKey()),
-                        std::string(seg.GetFunctionalValue())});
+    segments.push_back({start, pos, std::string(seg.GetValue()),
+                        std::string(seg.GetContentKey())});
   }
-  bool changed = false;
   size_t start = 0;
-  for (size_t k = 0; k < top.spans.size(); ++k) {
-    AlignedSpan& span = top.spans[k];
+  for (size_t k = 0; k < conversion.spans.size(); ++k) {
+    const AlignedSpan& span = conversion.spans[k];
     const size_t end = start + Util::CharsLen(span.key);
     // The segments the span covers (none if not on their boundaries).
     auto first = std::find_if(segments.begin(), segments.end(),
@@ -958,13 +956,23 @@ void ZenzSupplementalModel::DropSuppressedWords(const prediction::Result& base,
     // Mozc's conversion of these segments, whose candidates were filtered.
     std::string mozc;
     for (auto it = first; it <= last; ++it) mozc += it->value;
-    span.value = std::move(mozc);
-    if (k < gated.spans.size() && gated.spans[k].key == span.key) {
-      gated.spans[k].value = span.value;
-    }
-    changed = true;
+    found.emplace_back(k, std::move(mozc));
   }
-  if (!changed) return;
+  return found;
+}
+
+void ZenzSupplementalModel::DropSuppressedWords(const prediction::Result& base,
+                                                Aligned& top,
+                                                Aligned& gated) const {
+  const std::vector<std::pair<size_t, std::string>> suppressed =
+      SuppressedSpans(base, top);
+  if (suppressed.empty()) return;
+  for (const auto& [k, mozc] : suppressed) {
+    top.spans[k].value = mozc;
+    if (k < gated.spans.size() && gated.spans[k].key == top.spans[k].key) {
+      gated.spans[k].value = mozc;
+    }
+  }
   top.value.clear();
   for (const AlignedSpan& s : top.spans) top.value += s.value;
   gated.value.clear();
@@ -1279,6 +1287,11 @@ void ZenzSupplementalModel::PostCorrect(
     }
     beam.push_back(std::move(a));
   }
+  // The user dictionary's suppression words are in none of them (the
+  // display drops them the same way: DropSuppressedWords).
+  std::erase_if(beam, [&](const Aligned& a) {
+    return !SuppressedSpans(base_copy, a).empty();
+  });
   if (beam.empty()) return;
 
   std::vector<prediction::Result> zenz_results;
