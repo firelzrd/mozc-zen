@@ -42,9 +42,8 @@ namespace {
 
 // Mozc Zen's user dictionary is its own, apart from Mozc's: on the first run
 // it starts as a copy of <config>/mozc/user_dictionary.db, which is never
-// touched. The symlink to Mozc's that older versions made is replaced by a
-// copy of the file it points to (the dictionary tool's saves replaced it
-// with a file of its own anyway).
+// touched. One already there is left as it is, a symlink too (the user may
+// have made it on purpose, e.g. to share Mozc's; saves keep it).
 void SetUpUserDictionary(const std::string& config_home,
                          const std::string& profile_dir) {
   namespace sfs = std::filesystem;
@@ -52,25 +51,8 @@ void SetUpUserDictionary(const std::string& config_home,
       sfs::path(config_home) / "mozc" / "user_dictionary.db";
   const sfs::path own = sfs::path(profile_dir) / "user_dictionary.db";
   std::error_code ec;
-  if (sfs::is_symlink(own, ec)) {
-    const sfs::path target = sfs::canonical(own, ec);
-    if (ec) {  // pointing nowhere: Mozc has none
-      sfs::remove(own, ec);
-      return;
-    }
-    // Copied beside it, then renamed over the link (not over the target).
-    const sfs::path copy = sfs::path(own).concat(".copy");
-    sfs::copy_file(target, copy, sfs::copy_options::overwrite_existing, ec);
-    if (!ec) sfs::rename(copy, own, ec);
-    if (ec) {
-      FCITX_WARN() << "cannot copy " << target.string() << " to "
-                   << own.string() << ": " << ec.message();
-    }
-    return;
-  }
-  if (!sfs::exists(own, ec) && sfs::exists(mozc_dict, ec)) {
-    sfs::copy_file(mozc_dict, own, ec);
-  }
+  if (sfs::is_symlink(own, ec) || sfs::exists(own, ec)) return;
+  if (sfs::exists(mozc_dict, ec)) sfs::copy_file(mozc_dict, own, ec);
 }
 
 }  // namespace

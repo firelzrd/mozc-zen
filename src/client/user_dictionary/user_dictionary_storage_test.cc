@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -32,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -95,6 +97,31 @@ TEST_F(UserDictionaryStorageTest, LockTest) {
   EXPECT_NOT_OK(storage1.Save());
   EXPECT_OK(storage2.Save());
 }
+
+#ifndef _WIN32
+// Saving through a symlink (the user's own) writes the file it points to and
+// keeps the link.
+TEST_F(UserDictionaryStorageTest, SaveThroughSymlink) {
+  namespace sfs = std::filesystem;
+  const sfs::path dir(SystemUtil::GetUserProfileDirectory());
+  const sfs::path target = dir / "shared.db";
+  const sfs::path link = dir / "link.db";
+  sfs::create_symlink(target, link);
+
+  UserDictionaryStorage storage(link.string());
+  ASSERT_TRUE(storage.Lock());
+  ASSERT_OK(storage.CreateDictionary("shared"));
+  EXPECT_OK(storage.Save());
+  EXPECT_TRUE(storage.UnLock());
+
+  EXPECT_TRUE(sfs::is_symlink(link));
+  EXPECT_FALSE(sfs::exists(dir / "link.db.tmp"));
+  UserDictionaryStorage reader(target.string());
+  ASSERT_OK(reader.Load());
+  ASSERT_EQ(reader.GetProto().dictionaries_size(), 1);
+  EXPECT_EQ(reader.GetProto().dictionaries(0).name(), "shared");
+}
+#endif  // _WIN32
 
 TEST_F(UserDictionaryStorageTest, BasicOperationsTest) {
   UserDictionaryStorage storage(GetUserDictionaryFile());

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -31,6 +32,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <ios>
 #include <memory>
 #include <ostream>
@@ -153,7 +155,23 @@ absl::Status UserDictionaryStorage::Save() const {
         "Must be locked before saving the dictionary (SYNC_FAILURE)");
   }
 
-  const std::string tmp_filename = absl::StrCat(filename_, ".tmp");
+  // Through a symlink (the user's own, e.g. to share a dictionary): written
+  // to the file it points to, so that the link stays.
+  std::string filename = filename_;
+  {
+    std::error_code ec;
+    // Followed by hand: the file may not exist yet.
+    for (int hops = 0;
+         hops < 8 && std::filesystem::is_symlink(filename, ec); ++hops) {
+      std::filesystem::path target = std::filesystem::read_symlink(filename, ec);
+      if (ec) break;
+      if (target.is_relative()) {
+        target = std::filesystem::path(filename).parent_path() / target;
+      }
+      filename = target.lexically_normal().string();
+    }
+  }
+  const std::string tmp_filename = absl::StrCat(filename, ".tmp");
   std::string size_error_msg;
   bool too_big_file_bytes = false;
   {
@@ -186,11 +204,11 @@ absl::Status UserDictionaryStorage::Save() const {
     }
   }
 
-  if (absl::Status s = FileUtil::AtomicRename(tmp_filename, filename_);
+  if (absl::Status s = FileUtil::AtomicRename(tmp_filename, filename);
       !s.ok()) {
     std::string msg =
         absl::StrFormat("%s; Atomic rename from %s to %s failed (SYNC_FAILURE)",
-                        s.message(), tmp_filename, filename_);
+                        s.message(), tmp_filename, filename);
     if (too_big_file_bytes) {
       absl::StrAppend(&msg, "; ", size_error_msg);
     }
