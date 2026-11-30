@@ -212,6 +212,13 @@ struct ZenzSupplementalModel::Async {
   static constexpr size_t kMaxCompared = 32;
   std::deque<CompareJob> compares ABSL_GUARDED_BY(mutex);
   std::deque<std::pair<CompareJob, bool>> compared ABSL_GUARDED_BY(mutex);
+  // The latest decision for a word at a place (CompareJob::left, start,
+  // word_key, zenz_word, user_word), the answer while a comparison of the
+  // sentence typed on is made; and the two words' scores on their own,
+  // which do not depend on the context (zenz_word's minus user_word's).
+  // Newest first, at most kMaxCompared each.
+  std::deque<std::pair<CompareJob, bool>> decided ABSL_GUARDED_BY(mutex);
+  std::deque<std::pair<CompareJob, double>> priors ABSL_GUARDED_BY(mutex);
 
 };
 
@@ -361,7 +368,17 @@ void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
 void ZenzSupplementalModel::CancelBackground() const {
   absl::MutexLock lock(async_->mutex);
   async_->pending.reset();
+  async_->compares.clear();  // for the text before it; asked again if needed
   async_->cancel = true;
+}
+
+absl::string_view ZenzSupplementalModel::LeftContext(
+    const ConversionRequest& request) {
+  // The application's surrounding text; else the text the session
+  // committed just before.
+  const std::string& preceding = request.context().preceding_text();
+  return preceding.empty() ? absl::string_view(request.history_result().value)
+                           : absl::string_view(preceding);
 }
 
 ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
@@ -807,18 +824,41 @@ bool ZenzSupplementalModel::CompareNow(const CompareJob& job) const {
   const std::string values[] = {job.zenz, job.user};
   const std::vector<double> scores =
       model_->ScoreTails(job.left, job.right, job.key, values);
-  // The words on their own: the model's preference without the context.
-  const std::string words[] = {job.zenz_word, job.user_word};
-  const std::vector<double> prior =
-      model_->ScoreTails("", "", job.word_key, words);
+  // The words on their own: the model's preference without the context,
+  // computed once for the pair.
+  std::optional<double> prior;
+  {
+    absl::MutexLock lock(a.mutex);
+    for (const auto& [words, difference] : a.priors) {
+      if (words.SameWords(job)) {
+        prior = difference;
+        break;
+      }
+    }
+  }
+  if (!prior.has_value()) {
+    const std::string words[] = {job.zenz_word, job.user_word};
+    const std::vector<double> alone =
+        model_->ScoreTails("", "", job.word_key, words);
+    if (alone.size() == 2) {
+      prior = alone[0] - alone[1];
+      absl::MutexLock lock(a.mutex);
+      a.priors.emplace_front(job, *prior);
+      if (a.priors.size() > Async::kMaxCompared) a.priors.pop_back();
+    }
+  }
   // A failed comparison keeps the user word (and is not tried again).
-  const bool zenz_wins =
-      scores.size() == 2 && prior.size() == 2 &&
-      (scores[0] - scores[1]) - (prior[0] - prior[1]) >=
-          options_.user_word_override_margin;
+  const bool zenz_wins = scores.size() == 2 && prior.has_value() &&
+                         (scores[0] - scores[1]) - *prior >=
+                             options_.user_word_override_margin;
   absl::MutexLock lock(a.mutex);
   a.compared.emplace_front(job, zenz_wins);
   if (a.compared.size() > Async::kMaxCompared) a.compared.pop_back();
+  std::erase_if(a.decided, [&](const auto& entry) {
+    return entry.first.SamePlace(job);
+  });
+  a.decided.emplace_front(job, zenz_wins);
+  if (a.decided.size() > Async::kMaxCompared) a.decided.pop_back();
   return zenz_wins;
 }
 
@@ -882,7 +922,8 @@ void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
                        std::move(user_sentence),
                        std::string(content_key),
                        std::string(word),
-                       std::string(seg.GetContentValue())};
+                       std::string(seg.GetContentValue()),
+                       start};
         if (ZenzWins(std::move(job), use_async)) continue;
       }
     }
@@ -988,9 +1029,18 @@ bool ZenzSupplementalModel::ZenzWins(CompareJob job,
       for (const auto& [done, zenz_wins] : a.compared) {
         if (done == job) return zenz_wins;
       }
+      // Until a result is in: as decided last for this word here, else the
+      // user word.
+      bool provisional = false;
+      for (const auto& [done, zenz_wins] : a.decided) {
+        if (done.SamePlace(job)) {
+          provisional = zenz_wins;
+          break;
+        }
+      }
       // zenz's sentence is final only when no decode is running or waiting
       // (otherwise it is the last one plus the new kana): asked again then.
-      if (a.running || a.pending.has_value()) return false;
+      if (a.running || a.pending.has_value()) return provisional;
       if (std::find(a.compares.begin(), a.compares.end(), job) ==
           a.compares.end()) {
         // Only for the newest prompt: older ones are dropped.
@@ -1001,7 +1051,7 @@ bool ZenzSupplementalModel::ZenzWins(CompareJob job,
         a.compares.push_front(std::move(job));
         if (a.compares.size() > Async::kMaxCompares) a.compares.pop_back();
       }
-      return false;  // the user word until the result is in
+      return provisional;
     }
   }
   return CompareNow(job);
@@ -1130,7 +1180,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
   Aligned top, gated;
   // The greedy decode, remembered, in the background only.
   if (!ConvertKeystroke(request, base.key, base, span_keys,
-                        request.context().preceding_text(), "",
+                        LeftContext(request), "",
                         /*use_async=*/true, top, gated, /*no_wait=*/true,
                         /*peek=*/!start)) {
     return std::nullopt;
@@ -1151,7 +1201,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
   Aligned top, gated;
   // Now, stopping the background decode (one key press waits for this).
   if (!ConvertKeystroke(request, base.key, base, span_keys,
-                        request.context().preceding_text(), "",
+                        LeftContext(request), "",
                         /*use_async=*/true, top, gated)) {
     return std::nullopt;
   }
@@ -1200,12 +1250,7 @@ void ZenzSupplementalModel::PostCorrect(
   }
   if (span_keys.empty()) span_keys.push_back(key);
 
-  // Prefer the application's surrounding text; fall back to the text the
-  // session committed just before.
-  const std::string& preceding = request.context().preceding_text();
-  const absl::string_view left_context =
-      preceding.empty() ? absl::string_view(request.history_result().value)
-                        : absl::string_view(preceding);
+  const absl::string_view left_context = LeftContext(request);
   const std::string preedit = request.composer().GetStringForPreedit();
 
   // Keystrokes (suggestion): one greedy decode with draft verification; the

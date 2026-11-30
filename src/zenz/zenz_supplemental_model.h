@@ -197,7 +197,19 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     // The word's reading and the two words, compared on their own too: what
     // the context adds is the difference.
     std::string word_key, zenz_word, user_word;
+    // Where the word's reading starts in `key` (in characters).
+    size_t start = 0;
     bool operator==(const CompareJob&) const = default;
+    // The same two words (for their scores on their own).
+    bool SameWords(const CompareJob& other) const {
+      return word_key == other.word_key && zenz_word == other.zenz_word &&
+             user_word == other.user_word;
+    }
+    // The same two words at the same place after the same left context
+    // (the sentences may differ after it).
+    bool SamePlace(const CompareJob& other) const {
+      return SameWords(other) && left == other.left && start == other.start;
+    }
   };
   // The spans of `conversion` with a suppression word of the user dictionary
   // (抑制単語), which Mozc's candidates never have, each with Mozc's
@@ -212,8 +224,10 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // Whether zenz's sentence wins (computed now, or remembered).
   bool CompareNow(const CompareJob& job) const;
   // Whether zenz's sentence wins: remembered or computed now; with
-  // `use_async` and a callback set, the comparison is queued for the
-  // worker instead (false until its result is in).
+  // `use_async` and a callback set, the comparison is queued for the worker
+  // instead, and meanwhile the last decision for the same word at the same
+  // place after the same left context answers (typing on decides again in
+  // the background without flipping the display back), else the user word.
   bool ZenzWins(CompareJob job, bool use_async) const;
   bool ConvertKeystroke(const ConversionRequest& request,
                         const std::string& key,
@@ -228,6 +242,9 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
                         absl::string_view preedit, Aligned& top,
                         Aligned& gated) const;
   void CancelBackground() const;
+  // The left context of every conversion: the application's surrounding
+  // text, else the text committed just before.
+  static absl::string_view LeftContext(const ConversionRequest& request);
   struct CompletionJob {
     std::string left, reading, display;
     std::function<void(Completion)> done;
