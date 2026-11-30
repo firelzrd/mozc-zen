@@ -57,6 +57,7 @@
 #include "base/system_util.h"
 #include "client/client.h"
 #include "client/client_interface.h"
+#include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "session/session_handler.h"
 #include "zen/zen_engine.h"
@@ -306,6 +307,14 @@ int main(int argc, char** argv) {
                           .count();
       std::cout << "  key '" << label << "' " << ms << "ms preedit=["
                 << Preedit(out, "|") << "]";
+      if (out.has_candidate_window()) {
+        // The candidate window and its category (CONVERSION, PREDICTION
+        // or SUGGESTION).
+        std::cout << " candidates="
+                  << mozc::commands::Category_Name(
+                         out.candidate_window().category())
+                  << "(" << out.candidate_window().size() << ")";
+      }
       if (out.has_result()) {
         std::cout << " committed=[" << out.result().value() << "]";
       }

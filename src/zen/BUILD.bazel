@@ -114,6 +114,7 @@ mozc_cc_binary(
         "//client",
         "//client:client_interface",
         "//base:system_util",
+        "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
         "//session:session_handler",
         "//zenz:zenz_supplemental_model",
