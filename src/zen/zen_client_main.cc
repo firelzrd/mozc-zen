@@ -33,7 +33,9 @@
 //   zen_client_main --profile=DIR [--context=TEXT] [--key_interval_ms=N] INPUT...
 // INPUT: romaji; "[text]" is spoken text; "<" Backspace; {L} {R} Left /
 // Right, {SL} {SR} with Shift, {E} Enter, {SP} Space, {H} Home, {D} Delete,
-// {RF} refresh. With --key_interval_ms, waits that long after each key and
+// {RF} refresh, {W} wait --key_interval_ms and refresh, {X} a new session
+// (context, history and learning reset). With
+// --key_interval_ms, waits that long after each key and
 // refreshes when zenz finished in the background meanwhile (like typing);
 // with --poll, refreshes as long as the output asks for it. With --server it
 // types into the installed server instead (no --profile).
@@ -188,40 +190,44 @@ int main(int argc, char** argv) {
     }
     return out;
   };
-  if (!server) {
-    Input create;
-    create.set_type(Input::CREATE_SESSION);
-    eval(create);
-    if (absl::GetFlag(FLAGS_client_request)) {
-      Input set;
-      set.set_type(Input::SET_REQUEST);
-      mozc::commands::Request* request = set.mutable_request();
-      const auto* groups =
-          mozc::commands::Request::AdditionalRenderableCharacterGroup_descriptor();
-      for (int i = 0; i < groups->value_count(); ++i) {
-        request->add_additional_renderable_character_groups(
-            static_cast<mozc::commands::Request::AdditionalRenderableCharacterGroup>(
-                groups->value(i)->number()));
+  // A session of its own, turned on (in process; the server's is its own).
+  auto start_session = [&] {
+    if (!server) {
+      Input create;
+      create.set_type(Input::CREATE_SESSION);
+      eval(create);
+      if (absl::GetFlag(FLAGS_client_request)) {
+        Input set;
+        set.set_type(Input::SET_REQUEST);
+        mozc::commands::Request* request = set.mutable_request();
+        const auto* groups =
+            mozc::commands::Request::AdditionalRenderableCharacterGroup_descriptor();
+        for (int i = 0; i < groups->value_count(); ++i) {
+          request->add_additional_renderable_character_groups(
+              static_cast<mozc::commands::Request::AdditionalRenderableCharacterGroup>(
+                  groups->value(i)->number()));
+        }
+        request->mutable_decoder_experiment_params()
+            ->set_variation_character_types(
+                mozc::commands::DecoderExperimentParams::SVS_JAPANESE);
+        eval(set);
       }
-      request->mutable_decoder_experiment_params()
-          ->set_variation_character_types(
-              mozc::commands::DecoderExperimentParams::SVS_JAPANESE);
-      eval(set);
     }
-  }
-  {
-    Input on;
-    on.set_type(Input::SEND_KEY);
-    on.mutable_key()->set_special_key(KeyEvent::ON);
-    eval(on);
-  }
+    {
+      Input on;
+      on.set_type(Input::SEND_KEY);
+      on.mutable_key()->set_special_key(KeyEvent::ON);
+      eval(on);
+    }
+  };
+  start_session();
+  const int interval = absl::GetFlag(FLAGS_key_interval_ms);
   auto refresh = [&] {
     Input input;
     input.set_type(Input::SEND_COMMAND);
     input.mutable_command()->set_type(SessionCommand::REFRESH_SUGGESTION);
     return eval(input);
   };
-  const int interval = absl::GetFlag(FLAGS_key_interval_ms);
   for (size_t w = 1; w < words.size(); ++w) {
     const std::string word = words[w];
     for (size_t pos = 0; pos < word.size(); ++pos) {
@@ -251,6 +257,32 @@ int main(int argc, char** argv) {
         pos = close;
         if (name == "RF") {
           std::cout << "  key 'RF' preedit=[" << Preedit(refresh(), "|")
+                    << "]\n";
+          continue;
+        }
+        if (name == "X") {
+          // Each sentence on its own: a new session and context, nothing
+          // learned from the earlier ones.
+          context.set_preceding_text(absl::GetFlag(FLAGS_context));
+          if (!server) {
+            Input del;
+            del.set_type(Input::DELETE_SESSION);
+            eval(del);
+            id = 0;
+            for (const Input::CommandType type :
+                 {Input::CLEAR_USER_HISTORY, Input::CLEAR_USER_PREDICTION}) {
+              Input clear;
+              clear.set_type(type);
+              eval(clear);
+            }
+          }
+          start_session();
+          std::cout << "  key 'X' reset\n";
+          continue;
+        }
+        if (name == "W") {  // wait --key_interval_ms, then refresh
+          std::this_thread::sleep_for(std::chrono::milliseconds(interval));
+          std::cout << "  key 'W' preedit=[" << Preedit(refresh(), "|")
                     << "]\n";
           continue;
         }
