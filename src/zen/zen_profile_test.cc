@@ -1,0 +1,140 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+#include "zen/zen_profile.h"
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "testing/gunit.h"
+
+namespace mozc {
+namespace zen {
+namespace {
+
+namespace sfs = std::filesystem;
+
+class ZenProfileTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    root_ = sfs::path(::testing::TempDir()) /
+            ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    sfs::remove_all(root_);
+    sfs::create_directories(mozc_dir());
+    sfs::create_directories(zen_dir());
+  }
+  void TearDown() override { sfs::remove_all(root_); }
+
+  sfs::path mozc_dir() const { return root_ / "mozc"; }
+  sfs::path zen_dir() const { return root_ / "mozc-zen"; }
+  bool Prepare() {
+    return PrepareProfile(mozc_dir().string(), zen_dir().string(), "1.0.1");
+  }
+  static void Write(const sfs::path& path, const std::string& text) {
+    std::ofstream(path) << text;
+  }
+  static std::string Read(const sfs::path& path) {
+    std::ifstream in(path);
+    std::string text;
+    std::getline(in, text);
+    return text;
+  }
+
+  sfs::path root_;
+};
+
+TEST_F(ZenProfileTest, FirstRunCopiesMozcs) {
+  Write(mozc_dir() / "config1.db", "config");
+  Write(mozc_dir() / "user_dictionary.db", "dictionary");
+  EXPECT_TRUE(Prepare());
+  EXPECT_FALSE(sfs::is_symlink(zen_dir() / "user_dictionary.db"));
+  EXPECT_EQ(Read(zen_dir() / "config1.db"), "config");
+  EXPECT_EQ(Read(zen_dir() / "user_dictionary.db"), "dictionary");
+  EXPECT_EQ(LastVersion(zen_dir().string()), "1.0.1");
+}
+
+TEST_F(ZenProfileTest, OwnFilesAreKept) {
+  Write(mozc_dir() / "user_dictionary.db", "mozc");
+  Write(zen_dir() / "user_dictionary.db", "zen");
+  EXPECT_TRUE(Prepare());
+  EXPECT_EQ(Read(zen_dir() / "user_dictionary.db"), "zen");
+}
+
+TEST_F(ZenProfileTest, TheLinkOf100BecomesACopy) {
+  Write(mozc_dir() / "user_dictionary.db", "mozc");
+  sfs::create_symlink(mozc_dir() / "user_dictionary.db",
+                      zen_dir() / "user_dictionary.db");
+  EXPECT_TRUE(Prepare());
+  EXPECT_FALSE(sfs::is_symlink(zen_dir() / "user_dictionary.db"));
+  EXPECT_EQ(Read(zen_dir() / "user_dictionary.db"), "mozc");
+  EXPECT_EQ(Read(mozc_dir() / "user_dictionary.db"), "mozc");
+}
+
+TEST_F(ZenProfileTest, TheUsersLinksAreKept) {
+  // A link once the version is recorded.
+  Write(mozc_dir() / "user_dictionary.db", "mozc");
+  EXPECT_TRUE(Prepare());
+  sfs::remove(zen_dir() / "user_dictionary.db");
+  sfs::create_symlink(mozc_dir() / "user_dictionary.db",
+                      zen_dir() / "user_dictionary.db");
+  EXPECT_TRUE(Prepare());
+  EXPECT_TRUE(sfs::is_symlink(zen_dir() / "user_dictionary.db"));
+
+  // A link elsewhere, after 1.0.0.
+  sfs::remove(zen_dir() / "last_version");
+  sfs::remove(zen_dir() / "user_dictionary.db");
+  Write(root_ / "shared.db", "shared");
+  sfs::create_symlink(root_ / "shared.db", zen_dir() / "user_dictionary.db");
+  EXPECT_TRUE(Prepare());
+  EXPECT_TRUE(sfs::is_symlink(zen_dir() / "user_dictionary.db"));
+}
+
+TEST_F(ZenProfileTest, ALinkOf100ToNothingIsRemoved) {
+  sfs::create_symlink(mozc_dir() / "user_dictionary.db",
+                      zen_dir() / "user_dictionary.db");
+  EXPECT_TRUE(Prepare());
+  EXPECT_FALSE(sfs::is_symlink(zen_dir() / "user_dictionary.db"));
+  EXPECT_FALSE(sfs::exists(zen_dir() / "user_dictionary.db"));
+}
+
+TEST_F(ZenProfileTest, AFailedMigrationIsNotRecorded) {
+  // Mozc's dictionary cannot be copied (a directory here).
+  sfs::create_directory(mozc_dir() / "user_dictionary.db");
+  sfs::create_symlink(mozc_dir() / "user_dictionary.db",
+                      zen_dir() / "user_dictionary.db");
+  EXPECT_FALSE(Prepare());
+  EXPECT_TRUE(LastVersion(zen_dir().string()).empty());
+  EXPECT_TRUE(sfs::is_symlink(zen_dir() / "user_dictionary.db"));
+}
+
+}  // namespace
+}  // namespace zen
+}  // namespace mozc

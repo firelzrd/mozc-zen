@@ -25,75 +25,17 @@
 #include <fcitx/addoninstance.h>
 
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 #include "base/system_util.h"
 #include "mozc_engine.h"
 #include "unix/fcitx5/addon_identity.h"
 #include "unix/fcitx5/i18nwrapper.h"
+#include "zen/zen_profile.h"
 #include "zen/zen_version.h"
 
 namespace fcitx {
-namespace {
-
-// The version of Mozc Zen that last ran with this profile, for migrations;
-// recorded once they are done. 1.0.0 recorded nothing.
-constexpr char kLastVersionFile[] = "last_version";
-
-std::string ReadLastVersion(const std::string& profile_dir) {
-  std::ifstream in(std::filesystem::path(profile_dir) / kLastVersionFile);
-  std::string version;
-  std::getline(in, version);
-  return version;
-}
-
-void WriteLastVersion(const std::string& profile_dir) {
-  std::ofstream out(std::filesystem::path(profile_dir) / kLastVersionFile,
-                    std::ios::trunc);
-  out << kMozcZenVersion << "\n";
-}
-
-// Mozc Zen's user dictionary is its own, apart from Mozc's: on the first run
-// it starts as a copy of <config>/mozc/user_dictionary.db, which is never
-// touched. One already there is left as it is, a symlink too (the user may
-// have made it on purpose, e.g. to share Mozc's; saves keep it), except the
-// symlink to Mozc's that 1.0.0 made itself on every start: after 1.0.0
-// (`last_version` empty) it becomes a copy of the file it points to.
-void SetUpUserDictionary(const std::string& config_home,
-                         const std::string& profile_dir,
-                         const std::string& last_version) {
-  namespace sfs = std::filesystem;
-  const sfs::path mozc_dict =
-      sfs::path(config_home) / "mozc" / "user_dictionary.db";
-  const sfs::path own = sfs::path(profile_dir) / "user_dictionary.db";
-  std::error_code ec;
-  if (last_version.empty() && sfs::is_symlink(own, ec) &&
-      sfs::read_symlink(own, ec) == mozc_dict) {
-    if (!sfs::exists(mozc_dict, ec)) {  // pointing nowhere: Mozc has none
-      sfs::remove(own, ec);
-    } else {
-      // Copied beside it, then renamed over the link (not over the target).
-      const sfs::path copy = sfs::path(own).concat(".copy");
-      sfs::copy_file(mozc_dict, copy, sfs::copy_options::overwrite_existing,
-                     ec);
-      if (!ec) sfs::rename(copy, own, ec);
-      if (ec) {
-        FCITX_WARN() << "cannot copy " << mozc_dict.string() << " to "
-                     << own.string() << ": " << ec.message();
-      }
-    }
-    return;
-  }
-  if (sfs::is_symlink(own, ec) || sfs::exists(own, ec)) return;
-  if (sfs::exists(mozc_dict, ec)) sfs::copy_file(mozc_dict, own, ec);
-}
-
-}  // namespace
 
 class MozcEngineFactory : public AddonFactory {
  public:
@@ -137,20 +79,9 @@ class MozcEngineFactory : public AddonFactory {
     const std::string profile_dir =
         stringutils::joinPath(config_home, MOZC_FCITX5_PROFILE_DIR_NAME);
     fs::makePath(profile_dir);
-    // First run: start from the existing Mozc config (e.g. a custom keymap).
-    // A copy; the original is never touched.
-    {
-      const std::string from =
-          stringutils::joinPath(config_home, "mozc", "config1.db");
-      const std::string to = stringutils::joinPath(profile_dir, "config1.db");
-      std::error_code ec;
-      if (!std::filesystem::exists(to, ec) &&
-          std::filesystem::exists(from, ec)) {
-        std::filesystem::copy_file(from, to, ec);
-      }
-    }
-    SetUpUserDictionary(config_home, profile_dir, ReadLastVersion(profile_dir));
-    WriteLastVersion(profile_dir);
+    // From Mozc's profile on the first run, never touching it; migrations.
+    mozc::zen::PrepareProfile(stringutils::joinPath(config_home, "mozc"),
+                              profile_dir, kMozcZenVersion);
     mozc::SystemUtil::SetUserProfileDirectory(profile_dir);
     // The tools it starts (settings, dictionary) open the same profile.
     setenv("MOZC_USER_PROFILE_DIRECTORY", profile_dir.c_str(), 1);
