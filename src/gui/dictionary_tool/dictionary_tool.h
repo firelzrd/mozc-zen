@@ -32,12 +32,16 @@
 #define MOZC_GUI_DICTIONARY_TOOL_DICTIONARY_TOOL_H_
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSplitter>
 #include <QSplitterHandle>
+#include <QTimer>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -48,6 +52,7 @@
 #include "data_manager/pos_list_provider.h"
 #include "dictionary/user_dictionary_util.h"
 #include "dictionary/user_pos.h"
+#include "gui/dictionary_tool/dictionary_search_index.h"
 #include "gui/dictionary_tool/find_dialog.h"
 #include "gui/dictionary_tool/import_dialog.h"
 #include "gui/dictionary_tool/ui_dictionary_tool.h"
@@ -100,6 +105,13 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   // The check box of a dictionary in the list was toggled (other changes of
   // the item, e.g. its name, are ignored).
   void OnDictionaryItemChanged(QListWidgetItem* item);
+
+  // The text of the search bar changed: the search runs after a short pause
+  // in typing (at once when the text is cleared).
+  void OnSearchTextChanged(const QString& text);
+
+  // Filters the dictionaries and the words by the text of the search bar.
+  void ApplySearch();
 
  private:
   // Data type to provide information on a dictionary.
@@ -194,6 +206,27 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   // Returns nullptr if no dictionary is selected.
   QListWidgetItem* GetFirstSelectedDictionary() const;
 
+  // The incremental search (Mozc Zen). The search hides the dictionaries
+  // with no matching entry in the list and the words that do not match in
+  // the table; it changes nothing else, so the storage keeps every entry in
+  // its order (SyncToStorage() writes the hidden rows too) and the actions
+  // on the selected words act on the visible ones only.
+
+  // Shows only the matching rows of the current dictionary (all of them
+  // when there is no keyword). Rows added or edited later stay shown until
+  // the next search.
+  void ApplyRowFilter();
+
+  // Returns the search index of a dictionary, built from the storage when
+  // there is none for it yet; nullptr when the dictionary does not exist.
+  const DictionarySearchIndex* GetSearchIndex(uint64_t dic_id);
+
+  // Drops the search index of a dictionary whose entries changed.
+  void InvalidateSearchIndex(uint64_t dic_id);
+
+  // Whether a search keyword is set.
+  bool IsSearching() const { return !search_keyword_.empty(); }
+
   ImportDialog* import_dialog_;
   FindDialog* find_dialog_;
   std::unique_ptr<UserDictionaryStorage> storage_;
@@ -260,6 +293,25 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   bool monitoring_user_edit_;
 
   bool is_available_;
+
+  // The search bar at the right end of the toolbar, and the timer that runs
+  // the search after a pause in typing.
+  QLineEdit* search_edit_;
+  QTimer* search_timer_;
+
+  // The normalized keyword of the search in effect (empty: no search).
+  std::string search_keyword_;
+
+  // The search index of each dictionary, built when first searched and
+  // dropped when its entries change.
+  std::map<uint64_t, std::unique_ptr<DictionarySearchIndex>> search_indexes_;
+
+  // The dictionary last selected by the user (not by the search), selected
+  // again when the search shows it after hiding the current one.
+  uint64_t user_selected_dic_id_;
+
+  // Whether the search is changing the selection of the list.
+  bool selecting_by_search_;
 
   // The dictionaries shown unchecked in the list.
   std::set<uint64_t> disabled_dic_ids_;

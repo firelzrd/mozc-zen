@@ -30,12 +30,15 @@
 
 #include "gui/dictionary_tool/dictionary_tool.h"
 
+#include <QApplication>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QShortcut>
+#include <QSizePolicy>
 #include <QTimer>
 #include <QtGui>
 #include <algorithm>
@@ -68,6 +71,7 @@
 #include "gui/base/encoding_util.h"
 #include "gui/base/util.h"
 #include "gui/config_dialog/combobox_delegate.h"
+#include "gui/dictionary_tool/dictionary_search_index.h"
 #include "gui/dictionary_tool/find_dialog.h"
 #include "gui/dictionary_tool/import_dialog.h"
 #include "protocol/config.pb.h"
@@ -98,6 +102,9 @@ inline QString QUtf8(absl::string_view str) {
 // set longer timeout because it takes longer time
 // to reload all user dictionary.
 constexpr absl::Duration kSessionTimeout = absl::Milliseconds(100000);
+
+// The search runs after this pause in typing.
+constexpr int kSearchDelayMsec = 150;
 
 int GetTableHeight(QTableWidget* widget) {
   // Dragon Hack:
@@ -332,7 +339,11 @@ DictionaryTool::DictionaryTool(QWidget* parent)
       max_entry_size_(mozc::UserDictionaryStorage::max_entry_size()),
       modified_(false),
       monitoring_user_edit_(false),
-      is_available_(true) {
+      is_available_(true),
+      search_edit_(nullptr),
+      search_timer_(nullptr),
+      user_selected_dic_id_(0),
+      selecting_by_search_(false) {
   setupUi(this);
 
   // Create and set up ImportDialog object.
@@ -376,6 +387,25 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   toolbar_->addWidget(dic_menu_button_);
   toolbar_->addWidget(new_word_button_);
   toolbar_->addWidget(delete_word_button_);
+
+  // The search bar, at the right end of the toolbar.
+  QWidget* toolbar_spacer = new QWidget(this);
+  toolbar_spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+  toolbar_->addWidget(toolbar_spacer);
+  search_edit_ = new QLineEdit(this);
+  search_edit_->setPlaceholderText(tr("Search"));
+  search_edit_->setToolTip(
+      tr("Shows the dictionaries and the words whose reading, word or "
+         "comment contains the text."));
+  search_edit_->setClearButtonEnabled(true);
+  search_edit_->setMaximumWidth(240);
+  toolbar_->addWidget(search_edit_);
+  search_timer_ = new QTimer(this);
+  search_timer_->setSingleShot(true);
+  search_timer_->setInterval(kSearchDelayMsec);
+  connect(search_timer_, SIGNAL(timeout()), this, SLOT(ApplySearch()));
+  connect(search_edit_, SIGNAL(textChanged(const QString&)), this,
+          SLOT(OnSearchTextChanged(const QString&)));
 
   if constexpr (port::IsAppleBase()) {
     // Cosmetic tweaks for Mac.
@@ -606,6 +636,9 @@ void DictionaryTool::OnDictionarySelectionChanged() {
     export_action_->setEnabled(false);
   } else {
     current_dic_id_ = dic_info.id;
+    if (!selecting_by_search_) {
+      user_selected_dic_id_ = dic_info.id;
+    }
     max_entry_size_ = mozc::UserDictionaryStorage::max_entry_size();
     SetupDicContentEditor(dic_info);
   }
@@ -656,13 +689,16 @@ void DictionaryTool::SetupDicContentEditor(const DictionaryInfo& dic_info) {
 
   StartMonitoringUserEdit();
 
+  modified_ = false;
+
+  // Shows the matching rows only while searching.
+  ApplyRowFilter();
+
   // Update state of other GUI components.
   UpdateUIStatus();
 
   const bool dictionary_is_full = dic_content_->rowCount() >= max_entry_size_;
   new_word_button_->setEnabled(!dictionary_is_full);
-
-  modified_ = false;
 }
 
 void DictionaryTool::CreateDictionary() {
@@ -709,10 +745,16 @@ void DictionaryTool::DeleteDictionary() {
   }
   // Its id leaves the disabled dictionaries when saved.
   disabled_dic_ids_.erase(dic_info.id);
+  InvalidateSearchIndex(dic_info.id);
 
   modified_ = false;
   QListWidgetItem* item = dic_list_->takeItem(dic_info.row);
   delete item;
+
+  // The list may have selected a dictionary hidden by the search.
+  if (IsSearching()) {
+    ApplySearch();
+  }
 
   UpdateUIStatus();
 }
@@ -890,6 +932,7 @@ void DictionaryTool::ImportHelper(uint64_t dic_id, const QString& dic_name,
       user_dictionary::ImportFromTextLineIterator(ime_type, iter.get(), dic);
 
   const int added_entries_size = dic->entries_size() - old_size;
+  InvalidateSearchIndex(dic_id);
 
   // Update window state.
   InitDictionaryList();
@@ -897,6 +940,10 @@ void DictionaryTool::ImportHelper(uint64_t dic_id, const QString& dic_name,
     if (dic_id == dic_list_->item(row)->data(Qt::UserRole).toULongLong()) {
       dic_list_->setCurrentRow(row);
     }
+  }
+  // The list shows every dictionary again: filters it.
+  if (IsSearching()) {
+    ApplySearch();
   }
 
   UpdateUIStatus();
@@ -954,6 +1001,7 @@ void DictionaryTool::ImportFromDefaultIME() {
   }
 
   const int added_entries_size = dic->entries_size() - old_size;
+  InvalidateSearchIndex(dic_info.id);
 
   OnDictionarySelectionChanged();
   UpdateUIStatus();
@@ -1036,7 +1084,10 @@ void DictionaryTool::GetSortedSelectedRows(std::vector<int>* rows) const {
   }
   rows->reserve(items.count());
   for (int i = 0; i < items.size(); ++i) {
-    rows->push_back(items[i]->row());
+    // Only the rows shown (not hidden by the search).
+    if (!dic_content_->isRowHidden(items[i]->row())) {
+      rows->push_back(items[i]->row());
+    }
   }
 
   std::sort(rows->begin(), rows->end(), std::greater<int>());
@@ -1113,6 +1164,9 @@ void DictionaryTool::EditPos(const absl::string_view pos) {
 
   for (int i = 0; i < items.size(); ++i) {
     const int row = items[i]->row();
+    if (dic_content_->isRowHidden(row)) {
+      continue;  // hidden by the search
+    }
     dic_content_->setItem(row, 2, new QTableWidgetItem(new_pos));
   }
 
@@ -1122,6 +1176,7 @@ void DictionaryTool::EditPos(const absl::string_view pos) {
 
 void DictionaryTool::MoveTo(int dictionary_row) {
   UserDictionary* target_dict = nullptr;
+  uint64_t target_dict_id = 0;
   {
     const QListWidgetItem* selected_dict = GetFirstSelectedDictionary();
     if (selected_dict == nullptr) {
@@ -1134,8 +1189,8 @@ void DictionaryTool::MoveTo(int dictionary_row) {
       return;
     }
 
-    target_dict = storage_->GetUserDictionary(
-        target_dict_item->data(Qt::UserRole).toULongLong());
+    target_dict_id = target_dict_item->data(Qt::UserRole).toULongLong();
+    target_dict = storage_->GetUserDictionary(target_dict_id);
   }
 
   std::vector<int> rows;
@@ -1180,6 +1235,7 @@ void DictionaryTool::MoveTo(int dictionary_row) {
         progress->setValue(progress_index);
         ++progress_index;
       }
+      InvalidateSearchIndex(target_dict_id);
     }
     for (size_t i = 0; i < rows.size(); ++i) {
       dic_content_->removeRow(rows[i]);
@@ -1215,6 +1271,9 @@ void DictionaryTool::EditComment() {
   setUpdatesEnabled(false);
   for (int i = 0; i < items.size(); ++i) {
     const int row = items[i]->row();
+    if (dic_content_->isRowHidden(row)) {
+      continue;  // hidden by the search
+    }
     dic_content_->setItem(row, 3, new QTableWidgetItem(new_comment));
   }
 
@@ -1256,6 +1315,10 @@ void DictionaryTool::OnHeaderClicked(int logicalIndex) {
     sort_state_.order = Qt::AscendingOrder;
   }
   modified_ = true;
+  // The rows moved: filters them again.
+  if (IsSearching()) {
+    ApplyRowFilter();
+  }
 }
 
 void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
@@ -1271,13 +1334,14 @@ void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
 
   // Count the number of selected words and create delete menu with an
   // appropriate text.
-  const QList<QTableWidgetItem*> items = dic_content_->selectedItems();
+  std::vector<int> selected_rows;
+  GetSortedSelectedRows(&selected_rows);
   QString delete_menu_text = tr("Delete this word");
   QString move_to_menu_text = tr("Move this word to");
-  if (!items.empty()) {
-    const int first_row = items[0]->row();
-    for (int i = 1; i < items.size(); ++i) {
-      if (items[i]->row() != first_row) {
+  if (!selected_rows.empty()) {
+    const int first_row = selected_rows[0];
+    for (size_t i = 1; i < selected_rows.size(); ++i) {
+      if (selected_rows[i] != first_row) {
         // More than one words are selected.
         delete_menu_text = tr("Delete the selected words");
         move_to_menu_text = tr("Move the selected words to");
@@ -1410,6 +1474,7 @@ void DictionaryTool::SyncToStorage() {
     entry->set_comment(dic_content_->item(i, 3)->text().toStdString());
     user_dictionary::SanitizeEntry(entry);
   }
+  InvalidateSearchIndex(current_dic_id_);
 
   modified_ = false;
 }
@@ -1692,6 +1757,135 @@ bool DictionaryTool::IsWritableToExport(const QString& file_name) {
   }
 }
 
+void DictionaryTool::OnSearchTextChanged(const QString& text) {
+  if (text.isEmpty()) {
+    // Cleared (e.g. with the clear button): shows everything at once.
+    search_timer_->stop();
+    ApplySearch();
+    return;
+  }
+  search_timer_->start();
+}
+
+void DictionaryTool::ApplySearch() {
+  search_timer_->stop();
+  search_keyword_ =
+      NormalizeForDictionarySearch(search_edit_->text().toStdString());
+
+  // The edits of the current dictionary are searched too.
+  SyncToStorage();
+
+  const bool searching = IsSearching();
+  bool building = false;
+  if (searching) {
+    for (int row = 0; row < dic_list_->count(); ++row) {
+      if (!search_indexes_.contains(
+              dic_list_->item(row)->data(Qt::UserRole).toULongLong())) {
+        building = true;
+        break;
+      }
+    }
+  }
+  if (building) {
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+  }
+
+  // Shows the dictionaries with a matching entry.
+  for (int row = 0; row < dic_list_->count(); ++row) {
+    QListWidgetItem* item = dic_list_->item(row);
+    bool visible = true;
+    if (searching) {
+      const DictionarySearchIndex* index =
+          GetSearchIndex(item->data(Qt::UserRole).toULongLong());
+      visible = index != nullptr && index->ContainsMatch(search_keyword_);
+    }
+    item->setHidden(!visible);
+  }
+
+  const DictionaryInfo current = current_dictionary();
+  if (current.item != nullptr && !current.item->isHidden()) {
+    ApplyRowFilter();
+  } else {
+    // Selects the dictionary the user selected last if shown, else the first
+    // one shown, else none (the table is then empty and the status bar says
+    // that nothing matches).
+    int target_row = -1;
+    for (int row = 0; row < dic_list_->count(); ++row) {
+      QListWidgetItem* item = dic_list_->item(row);
+      if (item->isHidden()) {
+        continue;
+      }
+      if (target_row < 0) {
+        target_row = row;
+      }
+      if (item->data(Qt::UserRole).toULongLong() == user_selected_dic_id_) {
+        target_row = row;
+        break;
+      }
+    }
+    selecting_by_search_ = true;
+    if (target_row >= 0) {
+      dic_list_->setCurrentRow(target_row);
+    } else {
+      dic_list_->clearSelection();
+    }
+    selecting_by_search_ = false;
+  }
+
+  if (building) {
+    QApplication::restoreOverrideCursor();
+  }
+
+  UpdateUIStatus();
+}
+
+void DictionaryTool::ApplyRowFilter() {
+  const int row_count = dic_content_->rowCount();
+  // Whether each row matches; empty: every row is shown.
+  std::vector<bool> matches;
+  if (IsSearching() && current_dic_id_ != 0) {
+    // The rows are the entries of the storage once synced.
+    SyncToStorage();
+    const DictionarySearchIndex* index = GetSearchIndex(current_dic_id_);
+    if (index != nullptr && index->size() == static_cast<size_t>(row_count)) {
+      matches = index->Match(search_keyword_);
+    } else {
+      LOG(ERROR) << "The search index does not match the table";
+    }
+  }
+
+  setUpdatesEnabled(false);
+  for (int row = 0; row < row_count; ++row) {
+    const bool hidden = !matches.empty() && !matches[row];
+    if (dic_content_->isRowHidden(row) != hidden) {
+      dic_content_->setRowHidden(row, hidden);
+    }
+  }
+  setUpdatesEnabled(true);
+}
+
+const DictionarySearchIndex* DictionaryTool::GetSearchIndex(
+    const uint64_t dic_id) {
+  const UserDictionary* dic = storage_->GetUserDictionary(dic_id);
+  if (dic == nullptr) {
+    return nullptr;
+  }
+  std::unique_ptr<DictionarySearchIndex>& index = search_indexes_[dic_id];
+  // The size check is only a safeguard: the index is dropped on each change.
+  if (index == nullptr ||
+      index->size() != static_cast<size_t>(dic->entries_size())) {
+    index = std::make_unique<DictionarySearchIndex>();
+    for (const UserDictionary::Entry& entry : dic->entries()) {
+      index->Add(entry.key(), entry.value(), entry.comment());
+    }
+  }
+  return index.get();
+}
+
+void DictionaryTool::InvalidateSearchIndex(const uint64_t dic_id) {
+  search_indexes_.erase(dic_id);
+}
+
 void DictionaryTool::UpdateUIStatus() {
   const bool is_enable_new_dic =
       dic_list_->count() < storage_->max_dictionary_size();
@@ -1704,17 +1898,31 @@ void DictionaryTool::UpdateUIStatus() {
   import_default_ime_action_->setEnabled(dic_list_->count() > 0);
 #endif  // _WIN32
 
-  const bool is_enable_new_word =
-      dic_list_->count() > 0 && dic_content_->rowCount() < max_entry_size_;
+  const DictionaryInfo dic_info = current_dictionary();
+
+  // No word can be added without a selected dictionary (as when the search
+  // matches no dictionary).
+  const bool is_enable_new_word = dic_info.item != nullptr &&
+                                  dic_content_->rowCount() < max_entry_size_;
 
   new_word_button_->setEnabled(is_enable_new_word);
   delete_word_button_->setEnabled(dic_content_->rowCount() > 0);
 
-  const DictionaryInfo dic_info = current_dictionary();
   if (dic_info.item != nullptr) {
-    statusbar_message_ = tr("%1: %2 entries")
-                             .arg(dic_info.item->text())
-                             .arg(dic_content_->rowCount());
+    const int hidden_rows =
+        dic_content_->verticalHeader()->hiddenSectionCount();
+    if (hidden_rows > 0) {
+      statusbar_message_ = tr("%1: %2 of %3 entries match")
+                               .arg(dic_info.item->text())
+                               .arg(dic_content_->rowCount() - hidden_rows)
+                               .arg(dic_content_->rowCount());
+    } else {
+      statusbar_message_ = tr("%1: %2 entries")
+                               .arg(dic_info.item->text())
+                               .arg(dic_content_->rowCount());
+    }
+  } else if (IsSearching()) {
+    statusbar_message_ = tr("No match");
   } else {
     statusbar_message_.clear();
   }

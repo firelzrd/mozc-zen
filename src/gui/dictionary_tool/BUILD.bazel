@@ -1,4 +1,5 @@
 # Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -29,6 +30,8 @@
 
 load(
     "//:build_defs.bzl",
+    "mozc_cc_library",
+    "mozc_cc_test",
     "mozc_infoplist_strings",
     "mozc_select",
 )
@@ -121,6 +124,28 @@ mozc_qt_rcc(
     qrc_name = "qrc_dictionary_tool",
 )
 
+# Incremental search of the dictionary entries (Mozc Zen).
+mozc_cc_library(
+    name = "dictionary_search_index",
+    srcs = ["dictionary_search_index.cc"],
+    hdrs = ["dictionary_search_index.h"],
+    deps = [
+        "//base/strings:japanese",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/strings:string_view",
+    ],
+)
+
+mozc_cc_test(
+    name = "dictionary_search_index_test",
+    size = "small",
+    srcs = ["dictionary_search_index_test.cc"],
+    deps = [
+        ":dictionary_search_index",
+        "//testing:gunit_main",
+    ],
+)
+
 mozc_cc_qt_library(
     name = "dictionary_tool",
     srcs = [
@@ -148,6 +173,7 @@ mozc_cc_qt_library(
         ":uic_import_dialog",
     ],
     deps = [
+        ":dictionary_search_index",
         "//base:file_stream",
         "//base:file_util",
         "//base:port",

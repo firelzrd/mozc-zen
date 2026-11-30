@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -81,6 +82,10 @@ void FindDialog::UpdateUIStatus() {
 }
 
 bool FindDialog::Match(const QString &query, int row, int column) {
+  // Rows hidden by the search bar of the dictionary tool are skipped.
+  if (table_->isRowHidden(row)) {
+    return false;
+  }
   if (last_item_ != nullptr && last_item_ == table_->item(row, column)) {
     return false;
   }

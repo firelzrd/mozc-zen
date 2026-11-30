@@ -409,6 +409,22 @@ The target dictionary can have maximum %1 entries.</source>
         <source>%1: %2 entries</source>
         <translation>%1: 総数 %2 個</translation>
     </message>
+    <message>
+        <source>Search</source>
+        <translation>検索</translation>
+    </message>
+    <message>
+        <source>Shows the dictionaries and the words whose reading, word or comment contains the text.</source>
+        <translation>読み・単語・コメントにこの文字列を含む辞書と単語だけを表示します。</translation>
+    </message>
+    <message>
+        <source>%1: %2 of %3 entries match</source>
+        <translation>%1: 総数 %3 個中 %2 個が該当</translation>
+    </message>
+    <message>
+        <source>No match</source>
+        <translation>該当なし</translation>
+    </message>
 </context>
 <context>
     <name>mozc::gui::FindDialog</name>
