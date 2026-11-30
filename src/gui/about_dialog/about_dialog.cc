@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -41,6 +42,7 @@
 #include "base/system_util.h"
 #include "base/version.h"
 #include "gui/base/util.h"
+#include "zen/zen_version.h"
 
 namespace mozc {
 namespace gui {
@@ -96,7 +98,9 @@ AboutDialog::AboutDialog(QWidget *parent)
   window_palette.setColor(QPalette::WindowText, QColor(0, 0, 0));
   setPalette(window_palette);
   setAutoFillBackground(true);
-  std::string version_info = "(" + Version::GetMozcVersion() + ")";
+  // Mozc Zen's version, then the Mozc it is based on.
+  std::string version_info =
+      std::string(kMozcZenVersion) + " (Mozc " + Version::GetMozcVersion() + ")";
   version_label->setText(QLatin1String(version_info.c_str()));
   GuiUtil::ReplaceWidgetLabels(this);
 

@@ -33,6 +33,27 @@ load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library", "mozc_cc_test")
 
 package(default_visibility = ["//:__subpackages__"])
 
+# Mozc Zen's version (packaging/VERSION) for C++: kMozcZenVersion.
+genrule(
+    name = "zen_version_h",
+    srcs = ["@mozc_zen_files//:ZEN_VERSION"],
+    outs = ["zen_version.h"],
+    cmd = """
+        {
+          echo '// Generated from packaging/VERSION.'
+          echo '#ifndef MOZC_ZEN_ZEN_VERSION_H_'
+          echo '#define MOZC_ZEN_ZEN_VERSION_H_'
+          echo "inline constexpr char kMozcZenVersion[] = \\\"$$(tr -d '\\r\\n' < $<)\\\";"
+          echo '#endif  // MOZC_ZEN_ZEN_VERSION_H_'
+        } > $@
+    """,
+)
+
+mozc_cc_library(
+    name = "zen_version",
+    hdrs = ["zen_version.h"],
+)
+
 mozc_cc_library(
     name = "zen_settings",
     srcs = ["zen_settings.cc"],

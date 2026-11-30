@@ -1,4 +1,5 @@
 # Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -87,6 +88,7 @@ mozc_cc_qt_library(
         "//base:version",
         "//gui/base:gui_base",
         "//gui/base:singleton_window_helper",
+        "//zen:zen_version",
     ],
 )
 
