@@ -66,9 +66,6 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     std::string value;
     double prob = 0;
     std::vector<AlignedSpan> spans;
-    // The model's probability of each span's value, where it decoded it
-    // (empty or shorter when not known).
-    std::vector<double> span_probs;
   };
 
   struct Options {
@@ -82,9 +79,13 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     double span_confidence_threshold = 0.5;
     // A user dictionary word in Mozc's conversion gives way to the model's
     // conversion of its reading only when that is another dictionary word
-    // of the reading (箸 for a registered 橋) and the model is this sure of
-    // it (箸で in 箸でご飯を食べる: 0.87); otherwise the user word is shown.
-    double user_word_override_threshold = 0.7;
+    // of the reading (箸 for a registered 橋) and the context makes it more
+    // probable than the user word by this log probability: the model's
+    // sentence over the one with the user word, less the two words on their
+    // own (so the model's general preference, e.g. 記者 over a registered
+    // 汽車 typed alone, never overrides a user word); otherwise the user
+    // word is shown.
+    double user_word_override_margin = 1.0;
     // Next-phrase completions are offered from this probability (of the
     // whole predicted reading) up. On sample contexts the ones above 0.05
     // were right (おります。, いたします。, ございます。) and the ones below
@@ -179,9 +180,30 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   std::vector<composer::SpokenSpan> UserWordSpans(
       const prediction::Result& base) const;
   // Puts the user words of `base` back into `top` and `gated` where zenz
-  // converted their segment otherwise (see SetDictionaries).
-  void KeepUserWords(const prediction::Result& base, Aligned& top,
-                     Aligned& gated) const;
+  // converted their segment otherwise (see SetDictionaries). Where zenz
+  // has another word of the reading, the two sentences are compared
+  // (ZenzModel::ScoreTails): at once unless `use_async`; with `use_async`
+  // in the background (the user word is shown until the result is in,
+  // then the frontend is called back). The prompt is `left_context`,
+  // `right_context` and `key`.
+  void KeepUserWords(const prediction::Result& base,
+                     absl::string_view left_context,
+                     absl::string_view right_context, const std::string& key,
+                     bool use_async, Aligned& top, Aligned& gated) const;
+  struct CompareJob {
+    // The prompt and the sentences: zenz's and the one with the user word.
+    std::string left, right, key, zenz, user;
+    // The word's reading and the two words, compared on their own too: what
+    // the context adds is the difference.
+    std::string word_key, zenz_word, user_word;
+    bool operator==(const CompareJob&) const = default;
+  };
+  // Whether zenz's sentence wins (computed now, or remembered).
+  bool CompareNow(const CompareJob& job) const;
+  // Whether zenz's sentence wins: remembered or computed now; with
+  // `use_async` and a callback set, the comparison is queued for the
+  // worker instead (false until its result is in).
+  bool ZenzWins(CompareJob job, bool use_async) const;
   bool ConvertKeystroke(const ConversionRequest& request,
                         const std::string& key,
                         const prediction::Result& base,

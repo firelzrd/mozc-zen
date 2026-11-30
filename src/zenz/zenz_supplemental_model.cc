@@ -203,6 +203,15 @@ struct ZenzSupplementalModel::Async {
   // The latest finished background decodes, newest first.
   std::deque<std::pair<Job, ZenzModel::GreedyResult>> recent
       ABSL_GUARDED_BY(mutex);
+  // Comparisons of a user word with zenz's word (KeepUserWords): waiting
+  // ones, newest first, all for the newest prompt (at most kMaxCompares);
+  // and the results (whether zenz wins), newest first (at most
+  // kMaxCompared). Their keys are the whole prompt and both sentences, so
+  // an edit anywhere (before the word too) never reuses a result.
+  static constexpr size_t kMaxCompares = 4;
+  static constexpr size_t kMaxCompared = 32;
+  std::deque<CompareJob> compares ABSL_GUARDED_BY(mutex);
+  std::deque<std::pair<CompareJob, bool>> compared ABSL_GUARDED_BY(mutex);
 
 };
 
@@ -239,22 +248,40 @@ void ZenzSupplementalModel::WorkerLoop() {
   Async& a = *async_;
   while (true) {
     Async::Job job;
+    std::optional<CompareJob> compare;
     std::optional<CompletionJob> completion;
     {
       absl::MutexLock lock(a.mutex);
       a.mutex.Await(absl::Condition(
           +[](Async* a) ABSL_EXCLUSIVE_LOCKS_REQUIRED(a->mutex) {
             return a->stop || a->pending.has_value() ||
-                   a->completion.has_value();
+                   !a->compares.empty() || a->completion.has_value();
           },
           &a));
       if (a.stop) return;
       if (!a.pending.has_value()) {
-        // Keystrokes first; a completion when there is none.
-        completion = *std::move(a.completion);
-        a.completion.reset();
+        // Keystrokes first, then comparisons (of what the keystrokes
+        // decoded, whose cache they reuse); a completion when there is none.
+        if (!a.compares.empty()) {
+          compare = std::move(a.compares.front());
+          a.compares.pop_front();
+        } else {
+          completion = *std::move(a.completion);
+          a.completion.reset();
+        }
         a.cancel = false;
       }
+    }
+    if (compare.has_value()) {
+      CompareNow(*compare);  // remembers the result
+      compare.reset();
+      std::function<void()> callback;
+      {
+        absl::MutexLock lock(a.mutex);
+        callback = a.callback;
+      }
+      if (callback) callback();
+      continue;
     }
     if (completion.has_value()) {
       RunCompletion(*std::move(completion));
@@ -715,8 +742,6 @@ bool ZenzSupplementalModel::AppendTypedPiece(
     gated.spans.push_back(
         {s.key, keep ? s.value : MatchSymbolForms(s.key, preedit)});
     gated.value += gated.spans.back().value;
-    top.span_probs.resize(top.spans.size(), 0.0);
-    top.span_probs.push_back(conf);
     top.spans.push_back(s);
     top.value += s.value;
   }
@@ -771,11 +796,44 @@ std::vector<composer::SpokenSpan> ZenzSupplementalModel::UserWordSpans(
   return spans;
 }
 
+bool ZenzSupplementalModel::CompareNow(const CompareJob& job) const {
+  Async& a = *async_;
+  {
+    absl::MutexLock lock(a.mutex);
+    for (const auto& [done, zenz_wins] : a.compared) {
+      if (done == job) return zenz_wins;
+    }
+  }
+  const std::string values[] = {job.zenz, job.user};
+  const std::vector<double> scores =
+      model_->ScoreTails(job.left, job.right, job.key, values);
+  // The words on their own: the model's preference without the context.
+  const std::string words[] = {job.zenz_word, job.user_word};
+  const std::vector<double> prior =
+      model_->ScoreTails("", "", job.word_key, words);
+  // A failed comparison keeps the user word (and is not tried again).
+  const bool zenz_wins =
+      scores.size() == 2 && prior.size() == 2 &&
+      (scores[0] - scores[1]) - (prior[0] - prior[1]) >=
+          options_.user_word_override_margin;
+  absl::MutexLock lock(a.mutex);
+  a.compared.emplace_front(job, zenz_wins);
+  if (a.compared.size() > Async::kMaxCompared) a.compared.pop_back();
+  return zenz_wins;
+}
+
 void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
-                                          Aligned& top, Aligned& gated) const {
+                                          absl::string_view left_context,
+                                          absl::string_view right_context,
+                                          const std::string& key,
+                                          const bool use_async, Aligned& top,
+                                          Aligned& gated) const {
   const std::vector<composer::SpokenSpan> words = UserWordSpans(base);
   if (words.empty()) return;
-  bool changed = false;
+  // zenz's own sentence, which every comparison is made against.
+  const std::string zenz_sentence = top.value;
+  // The spans of `top` that get their user word back.
+  std::vector<std::pair<size_t, std::string>> kept;
   size_t pos = 0;  // in characters of the key
   size_t next = 0;  // in `words`
   for (const auto& seg : base.inner_segments()) {
@@ -797,35 +855,78 @@ void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
     const absl::string_view mozc = seg.GetValue();
     const std::string& zenz = top.spans[k].value;
     if (zenz == mozc) continue;
-    // Another word of the reading that zenz is sure of wins (箸 in context
-    // for a registered 橋); the reading in kana (アントロピック for a
-    // registered Anthropic, even if the dictionary has it) and words the
-    // dictionary does not have for it do not.
+    // Another word of the reading may win (箸 in context for a registered
+    // 橋), by comparing the sentences; the reading in kana (アントロピック
+    // for a registered Anthropic, even if the dictionary has it) and words
+    // the dictionary does not have for it do not.
     const absl::string_view functional = seg.GetFunctionalValue();
-    const double prob = k < top.span_probs.size() ? top.span_probs[k] : 0.0;
-    if (dictionary_ != nullptr && absl::EndsWith(zenz, functional) &&
-        prob >= options_.user_word_override_threshold) {
+    if (dictionary_ != nullptr && absl::EndsWith(zenz, functional)) {
       const absl::string_view word =
           absl::string_view(zenz).substr(0, zenz.size() - functional.size());
       const absl::string_view content_key = seg.GetContentKey();
+      HasValue callback(word);
       if (word != content_key &&
           word != japanese::HiraganaToKatakana(content_key)) {
-        HasValue callback(word);
         dictionary_->LookupExact(content_key, &callback);
-        if (callback.found()) continue;
+      }
+      if (callback.found()) {
+        // Each user word is compared with zenz's sentence on its own.
+        std::string user_sentence;
+        for (size_t i = 0; i < top.spans.size(); ++i) {
+          user_sentence += i == k ? std::string(mozc) : top.spans[i].value;
+        }
+        CompareJob job{std::string(left_context),
+                       std::string(right_context),
+                       key,
+                       zenz_sentence,
+                       std::move(user_sentence),
+                       std::string(content_key),
+                       std::string(word),
+                       std::string(seg.GetContentValue())};
+        if (ZenzWins(std::move(job), use_async)) continue;
       }
     }
-    top.spans[k].value = std::string(mozc);
-    if (k < gated.spans.size() && gated.spans[k].key == top.spans[k].key) {
-      gated.spans[k].value = std::string(mozc);
-    }
-    changed = true;
+    kept.emplace_back(k, std::string(mozc));
   }
-  if (!changed) return;
+  if (kept.empty()) return;
+  for (const auto& [k, value] : kept) {
+    top.spans[k].value = value;
+    if (k < gated.spans.size() && gated.spans[k].key == top.spans[k].key) {
+      gated.spans[k].value = value;
+    }
+  }
   top.value.clear();
   for (const AlignedSpan& s : top.spans) top.value += s.value;
   gated.value.clear();
   for (const AlignedSpan& s : gated.spans) gated.value += s.value;
+}
+
+bool ZenzSupplementalModel::ZenzWins(CompareJob job,
+                                     const bool use_async) const {
+  Async& a = *async_;
+  if (use_async) {
+    absl::MutexLock lock(a.mutex);
+    if (a.callback) {
+      for (const auto& [done, zenz_wins] : a.compared) {
+        if (done == job) return zenz_wins;
+      }
+      // zenz's sentence is final only when no decode is running or waiting
+      // (otherwise it is the last one plus the new kana): asked again then.
+      if (a.running || a.pending.has_value()) return false;
+      if (std::find(a.compares.begin(), a.compares.end(), job) ==
+          a.compares.end()) {
+        // Only for the newest prompt: older ones are dropped.
+        std::erase_if(a.compares, [&](const CompareJob& waiting) {
+          return waiting.left != job.left || waiting.right != job.right ||
+                 waiting.key != job.key;
+        });
+        a.compares.push_front(std::move(job));
+        if (a.compares.size() > Async::kMaxCompares) a.compares.pop_back();
+      }
+      return false;  // the user word until the result is in
+    }
+  }
+  return CompareNow(job);
 }
 
 bool ZenzSupplementalModel::ConvertKeystroke(
@@ -855,7 +956,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
       return false;
     }
     gated.prob = top.prob;
-    KeepUserWords(base, top, gated);
+    KeepUserWords(base, left_context, right, key, use_async, top, gated);
     return true;
   }
   // Pieces (spoken or fixed parts, long input): fixed parts are shown as
@@ -874,8 +975,6 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     }
     if (piece.spoken.has_value()) {
       top.spans.push_back({piece_key, *piece.spoken});
-      top.span_probs.resize(top.spans.size() - 1, 0.0);
-      top.span_probs.push_back(1.0);
       gated.spans.push_back(top.spans.back());
       top.value += *piece.spoken;
       gated.value += *piece.spoken;
@@ -905,7 +1004,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     left += top.value.substr(top_size);
   }
   gated.prob = top.prob;
-  KeepUserWords(base, top, gated);
+  KeepUserWords(base, left_context, right, key, use_async, top, gated);
   return true;
 }
 
