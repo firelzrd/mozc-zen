@@ -192,5 +192,6 @@ mozc_cc_binary(
     linkstatic = 1,
     deps = [
         ":mozc_engine",
+        "//zen:zen_version",
     ],
 )
