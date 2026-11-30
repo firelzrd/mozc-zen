@@ -71,8 +71,9 @@ QString ReplaceString(const QString &str) {
           "https://support.google.com/gboard/community?hl=ja");
   Replace(replaced, "[ForumName]", QObject::tr("product forum"));
 #else  // GOOGLE_JAPANESE_INPUT_BUILD
-  Replace(replaced, "[ProductUrl]", "https://github.com/google/mozc");
-  Replace(replaced, "[ForumUrl]", "https://github.com/google/mozc/issues");
+  // Mozc Zen's own pages, not Mozc's.
+  Replace(replaced, "[ProductUrl]", "https://github.com/firelzrd/mozc-zen");
+  Replace(replaced, "[ForumUrl]", "https://github.com/firelzrd/mozc-zen/issues");
   Replace(replaced, "[ForumName]", QObject::tr("issues"));
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
