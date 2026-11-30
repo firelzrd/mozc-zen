@@ -102,26 +102,26 @@ void SetFlagsFromEnv() {
 #if defined(__linux__) && !defined(__ANDROID__)
 namespace {
 
-// Qt 6 has no fcitx input method module where the distribution lacks
-// fcitx5's frontend for Qt 6 (e.g. Ubuntu 22.04), so the tools could not
-// take Japanese input with QT_IM_MODULE=fcitx. fcitx5 also serves the ibus
-// protocol (its ibus frontend), whose module Qt ships: use it then.
+// The tools take input from fcitx5, in which Mozc Zen runs on Linux, also
+// when started without QT_IM_MODULE (e.g. from a fcitx5 started without the
+// session's variables). Qt 6 has no fcitx module where the distribution
+// lacks fcitx5's frontend for Qt 6 (e.g. Ubuntu 22.04); fcitx5 also serves
+// the ibus protocol (its ibus frontend), whose module Qt ships: use it then.
 void UseAvailableInputMethodModule() {
   const char* module = std::getenv("QT_IM_MODULE");
-  if (module == nullptr) {
-    return;
-  }
-  const std::string name(module);
+  const std::string name = module != nullptr ? module : "fcitx";
   if (name != "fcitx" && name != "fcitx5") {
     return;
   }
   const QDir dir(QLibraryInfo::path(QLibraryInfo::PluginsPath) +
                  "/platforminputcontexts");
-  if (!dir.entryList(QStringList{"*fcitx*"}, QDir::Files).isEmpty() ||
-      dir.entryList(QStringList{"*ibus*"}, QDir::Files).isEmpty()) {
+  if (!dir.entryList(QStringList{"*fcitx*"}, QDir::Files).isEmpty()) {
+    setenv("QT_IM_MODULE", name.c_str(), 1);  // set if it was not
     return;
   }
-  setenv("QT_IM_MODULE", "ibus", 1);
+  if (!dir.entryList(QStringList{"*ibus*"}, QDir::Files).isEmpty()) {
+    setenv("QT_IM_MODULE", "ibus", 1);
+  }
 }
 
 }  // namespace
