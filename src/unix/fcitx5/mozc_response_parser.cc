@@ -486,8 +486,10 @@ void MozcResponseParser::ParseCandidates(
 
   ic->inputPanel().setCandidateList(std::make_unique<MozcCandidateList>(
       candidates, ic, engine_, *engine_->config().verticalList));
-  mozc_state->SetChoosingCandidate(candidates.category() ==
-                                   mozc::commands::CONVERSION);
+  // Chosen with Space (conversion, or the whole-sentence predictions of live
+  // conversion), not the suggestions shown while typing.
+  mozc_state->SetChoosingCandidate(candidates.category() !=
+                                   mozc::commands::SUGGESTION);
 }
 
 void MozcResponseParser::ParsePeek(const mozc::commands::Output& response,

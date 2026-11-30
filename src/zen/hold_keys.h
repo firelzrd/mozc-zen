@@ -64,9 +64,10 @@ class HoldKeys {
     bool voice_available = false;       // a voice engine to record with
     bool completion_available = false;  // a completion is shown
     bool peek_available = false;        // the composition has another form
-    // The conversion's candidate window is open (not the suggestions or the
-    // predictions): the voice key is the plain key, and its repeats go
-    // through the candidates.
+    // A candidate window opened with Space is shown (the conversion's, or
+    // the whole-sentence predictions of live conversion; not the
+    // suggestions shown while typing): the voice key is the plain key, and
+    // its repeats go through the candidates.
     bool choosing_candidate = false;
   };
 

@@ -105,8 +105,9 @@ class TipThreadContext {
     commands::SessionCommand::CommandType peek_commit =
         commands::SessionCommand::NONE;
     int32_t peek_candidate_id = 0;
-    // The candidate window shown is the conversion's (not the suggestions
-    // or the predictions): the voice key goes through the candidates.
+    // The candidate window shown was opened with Space (conversion or the
+    // whole-sentence predictions; not the suggestions shown while typing):
+    // the voice key goes through the candidates.
     bool choosing_candidate = false;
     // What the server was asked to show.
     bool voice_shown = false;

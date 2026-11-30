@@ -95,8 +95,9 @@ class MozcState : public InputContextProperty {
   void SetAuxString(const std::string& str);
   // Live conversion: the keys for the cut point (empty: not placed).
   void SetLiveGuide(std::string guide) { live_guide_ = std::move(guide); }
-  // The candidate window shown is the conversion's (not the suggestions or
-  // the predictions): holding the voice key goes through the candidates.
+  // The candidate window shown was opened with Space (conversion or the
+  // whole-sentence predictions; not the suggestions shown while typing):
+  // holding the voice key goes through the candidates.
   void SetChoosingCandidate(bool choosing) { choosing_candidate_ = choosing; }
   // Sets a current composition mode (e.g., Hankaku Katakana).
   void SetCompositionMode(mozc::commands::CompositionMode mode,
