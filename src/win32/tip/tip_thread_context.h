@@ -96,8 +96,8 @@ class TipThreadContext {
     LPARAM voice_lparam = 0;
     WPARAM completion_wparam = 0;
     LPARAM completion_lparam = 0;
-    // From the last output before the key: the completion shown and the
-    // composition's other form.
+    // From the last output before the key: the completion shown, the
+    // composition's other form and the kind of candidate window.
     std::string completion_reading;
     std::string completion_value;
     bool has_peek = false;
@@ -105,6 +105,9 @@ class TipThreadContext {
     commands::SessionCommand::CommandType peek_commit =
         commands::SessionCommand::NONE;
     int32_t peek_candidate_id = 0;
+    // The candidate window shown is the conversion's (not the suggestions
+    // or the predictions): the voice key goes through the candidates.
+    bool choosing_candidate = false;
     // What the server was asked to show.
     bool voice_shown = false;
     bool peek_shown = false;

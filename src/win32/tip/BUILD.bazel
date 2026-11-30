@@ -902,6 +902,7 @@ mozc_cc_library(
         ":tip_text_service",
         ":tip_thread_context",
         "//client:client_interface",
+        "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
         "//voice:voice_client",

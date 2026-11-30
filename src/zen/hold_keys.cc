@@ -60,7 +60,8 @@ void HoldKeys::VoiceKey(Key key, bool release, const Context& context,
       effects.consumed = true;  // repeated while held
       return;
     }
-    if (!context.ime_on || !context.voice_available) {
+    if (!context.ime_on || !context.voice_available ||
+        context.choosing_candidate) {
       return;  // the key as usual
     }
     // Recording from the press keeps the beginning of the speech.

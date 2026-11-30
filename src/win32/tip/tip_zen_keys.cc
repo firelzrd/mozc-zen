@@ -40,6 +40,7 @@
 #include <string_view>
 #include <utility>
 
+#include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "voice/voice_client.h"
@@ -201,6 +202,9 @@ HoldKeys::Context ContextOf(TipTextService* text_service, ITfContext* context,
     const commands::Output& output = private_context->last_output();
     zen.completion_reading = output.zen_completion().reading();
     zen.completion_value = output.zen_completion().value();
+    zen.choosing_candidate =
+        output.has_candidate_window() &&
+        output.candidate_window().category() == commands::CONVERSION;
     const std::optional<zen::Peek> peek = zen::PeekOf(output);
     zen.has_peek = peek.has_value();
     if (peek.has_value()) {
@@ -212,7 +216,8 @@ HoldKeys::Context ContextOf(TipTextService* text_service, ITfContext* context,
   return {.ime_on = open,
           .voice_available = zen.voice_enabled,
           .completion_available = !zen.completion_value.empty(),
-          .peek_available = zen.has_peek};
+          .peek_available = zen.has_peek,
+          .choosing_candidate = zen.choosing_candidate};
 }
 
 void SendZenCommand(TipTextService* text_service, ITfContext* context,
@@ -390,7 +395,8 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
       eat = zen.hold_keys.holding_voice() || zen.swallow_voice_key ||
             zen.voice_key_down || zen.swallow_released ||
             (zen.release_pending && zen.pending_key == key) ||
-            (is_key_down && open);
+            (is_key_down && open &&
+             !ContextOf(text_service, context, open).choosing_candidate);
       break;
     case HoldKeys::Key::kCompletion:
       eat = zen.hold_keys.holding_completion() || zen.swallow_completion_key ||
@@ -549,7 +555,8 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
         {.ime_on = true,
          .voice_available = zen.voice_enabled,
          .completion_available = !zen.completion_value.empty(),
-         .peek_available = zen.has_peek});
+         .peek_available = zen.has_peek,
+         .choosing_candidate = zen.choosing_candidate});
     Apply(text_service, context, effects, g_usual);
     return;
   }

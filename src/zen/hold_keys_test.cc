@@ -184,6 +184,39 @@ TEST(HoldKeysTest, AnotherKeyWhilePeekingEndsThePeek) {
   EXPECT_FALSE(keys.peeking());
 }
 
+TEST(HoldKeysTest, TheVoiceKeyGoesThroughTheConversionCandidates) {
+  HoldKeys keys;
+  HoldKeys::Context choosing = Ready();
+  choosing.choosing_candidate = true;
+  // The press, its repeats and the release all go on to the converter (each
+  // press is the next candidate), and nothing records.
+  for (int i = 0; i < 3; ++i) {
+    const HoldKeys::Effects e = keys.OnKey(Key::kVoice, false, choosing);
+    EXPECT_FALSE(e.consumed);
+    EXPECT_FALSE(e.start_voice);
+    EXPECT_THAT(e.start_timers, IsEmpty());
+    EXPECT_FALSE(keys.holding_voice());
+  }
+  EXPECT_FALSE(keys.OnKey(Key::kVoice, true, choosing).consumed);
+  EXPECT_FALSE(keys.listening());
+  // Without the candidate window (e.g. only the suggestions shown), holding
+  // records again.
+  const HoldKeys::Effects e = keys.OnKey(Key::kVoice, false, Ready());
+  EXPECT_TRUE(e.consumed);
+  EXPECT_TRUE(e.start_voice);
+}
+
+TEST(HoldKeysTest, AHoldStartedBeforeTheCandidateWindowKeepsRecording) {
+  HoldKeys keys;
+  keys.OnKey(Key::kVoice, false, Ready());
+  HoldKeys::Context choosing = Ready();
+  choosing.choosing_candidate = true;
+  // Its repeats stay swallowed.
+  EXPECT_TRUE(keys.OnKey(Key::kVoice, false, choosing).consumed);
+  EXPECT_TRUE(keys.OnTimer(Timer::kVoice, choosing).redraw);
+  EXPECT_TRUE(keys.OnKey(Key::kVoice, true, choosing).finish_voice);
+}
+
 TEST(HoldKeysTest, CancellingDropsTheRecording) {
   HoldKeys keys;
   keys.OnKey(Key::kVoice, false, Ready());

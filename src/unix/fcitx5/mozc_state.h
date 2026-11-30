@@ -1,4 +1,5 @@
 // Copyright 2012~2013, Weng Xuetian <wengxt@gmail.com>
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -94,6 +95,9 @@ class MozcState : public InputContextProperty {
   void SetAuxString(const std::string& str);
   // Live conversion: the keys for the cut point (empty: not placed).
   void SetLiveGuide(std::string guide) { live_guide_ = std::move(guide); }
+  // The candidate window shown is the conversion's (not the suggestions or
+  // the predictions): holding the voice key goes through the candidates.
+  void SetChoosingCandidate(bool choosing) { choosing_candidate_ = choosing; }
   // Sets a current composition mode (e.g., Hankaku Katakana).
   void SetCompositionMode(mozc::commands::CompositionMode mode,
                           bool updateUI = true);
@@ -178,6 +182,8 @@ class MozcState : public InputContextProperty {
   mozc::commands::SessionCommand::CommandType peek_commit_ =
       mozc::commands::SessionCommand::NONE;
   int32_t peek_candidate_id_ = 0;
+  // Cleared with the candidate window (ClearAll()).
+  bool choosing_candidate_ = false;
   // Keys held down (by keycode), to mark automatic repeats.
   std::set<uint32_t> pressed_keys_;
   // The keys that act when held (zen/hold_keys.h): voice input, the

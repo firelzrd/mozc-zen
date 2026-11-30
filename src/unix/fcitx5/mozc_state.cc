@@ -1,4 +1,5 @@
 // Copyright 2012~2013, Weng Xuetian <wengxt@gmail.com>
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -320,7 +321,8 @@ HoldKeys::Context MozcState::HoldContext() const {
   return {.ime_on = composition_mode_ != mozc::commands::DIRECT,
           .voice_available = engine_->voice() != nullptr,
           .completion_available = !completion_value_.empty(),
-          .peek_available = has_peek_};
+          .peek_available = has_peek_,
+          .choosing_candidate = choosing_candidate_};
 }
 
 std::unique_ptr<EventSourceTime>& MozcState::HoldTimer(HoldKeys::Timer t) {
@@ -715,6 +717,7 @@ void MozcState::ClearAll() {
   SetPreeditInfo(Text());
   SetAuxString("");
   ic_->inputPanel().reset();
+  choosing_candidate_ = false;
   url_.clear();
 }
 
