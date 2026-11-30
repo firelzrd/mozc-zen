@@ -123,6 +123,7 @@ mozc_cc_binary(
         "//protocol:user_dictionary_storage_cc_proto",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/strings",
     ],
 )
 

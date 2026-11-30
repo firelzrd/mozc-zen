@@ -31,6 +31,7 @@
 // Writes a user dictionary for experiments: each argument "reading:word"
 // becomes a noun entry of <profile>/user_dictionary.db.
 //   make_user_dict_main --profile=DIR きょうこう:京工 ...
+// "reading:word:suppress" makes a suppression word (抑制単語).
 
 #include <iostream>
 #include <string>
@@ -38,6 +39,8 @@
 
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
+#include "absl/strings/match.h"
+#include "absl/strings/string_view.h"
 #include "base/file_util.h"
 #include "client/user_dictionary/user_dictionary_storage.h"
 #include "protocol/user_dictionary_storage.pb.h"
@@ -56,9 +59,17 @@ int main(int argc, char** argv) {
     const std::string arg = args[i];
     const size_t colon = arg.find(':');
     auto* entry = dictionary->add_entries();
+    // "reading:word" (a noun) or "reading:word:suppress" (抑制単語).
+    std::string value = arg.substr(colon + 1);
+    auto pos = mozc::user_dictionary::UserDictionary::NOUN;
+    if (constexpr absl::string_view kSuppress = ":suppress";
+        absl::EndsWith(value, kSuppress)) {
+      value.resize(value.size() - kSuppress.size());
+      pos = mozc::user_dictionary::UserDictionary::SUPPRESSION_WORD;
+    }
     entry->set_key(arg.substr(0, colon));
-    entry->set_value(arg.substr(colon + 1));
-    entry->set_pos(mozc::user_dictionary::UserDictionary::NOUN);
+    entry->set_value(value);
+    entry->set_pos(pos);
   }
   if (!storage.Lock() || !storage.Save().ok()) {
     std::cerr << "cannot save\n";
