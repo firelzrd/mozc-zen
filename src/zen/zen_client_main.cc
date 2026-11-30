@@ -314,6 +314,18 @@ int main(int argc, char** argv) {
                   << mozc::commands::Category_Name(
                          out.candidate_window().category())
                   << "(" << out.candidate_window().size() << ")";
+        if (out.candidate_window().category() != mozc::commands::SUGGESTION) {
+          // The first ones, the focused one marked.
+          std::cout << " [";
+          for (const auto& c : out.candidate_window().candidate()) {
+            if (c.index() >= 6) break;
+            std::cout << (c.index() == out.candidate_window().focused_index()
+                              ? "*"
+                              : "")
+                      << c.value() << " ";
+          }
+          std::cout << "]";
+        }
       }
       if (out.has_result()) {
         std::cout << " committed=[" << out.result().value() << "]";
