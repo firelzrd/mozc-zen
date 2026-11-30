@@ -102,6 +102,18 @@ mozc_cc_binary(
 )
 
 mozc_cc_binary(
+    name = "score_main",
+    testonly = True,
+    srcs = ["score_main.cc"],
+    deps = [
+        "//zenz:zenz_model",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_binary(
     name = "make_user_dict_main",
     testonly = True,
     srcs = ["make_user_dict_main.cc"],

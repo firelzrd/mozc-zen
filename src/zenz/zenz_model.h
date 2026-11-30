@@ -117,6 +117,13 @@ class ZenzModel {
                                  absl::string_view reading, int beam_width)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Log probability that the model converts `reading` to `value` (including
+  // the end of the output), for comparing given conversions; `value` is
+  // tokenized as text. Clears the greedy cache. NaN on failure.
+  double Score(absl::string_view left_context, absl::string_view right_context,
+               absl::string_view reading, absl::string_view value)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
  private:
   struct Impl;
   explicit ZenzModel(std::unique_ptr<Impl> impl);

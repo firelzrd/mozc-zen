@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -139,15 +140,16 @@ struct ZenzModel::Impl {
     if (model) llama_model_free(model);
   }
 
-  std::vector<llama_token> Tokenize(const std::string& text) const {
+  std::vector<llama_token> Tokenize(absl::string_view text,
+                                    bool add_special = true) const {
     std::vector<llama_token> tokens(text.size() + 8);
     int n = llama_tokenize(vocab, text.data(), text.size(), tokens.data(),
-                           tokens.size(), /*add_special=*/true,
+                           tokens.size(), add_special,
                            /*parse_special=*/false);
     if (n < 0) {
       tokens.resize(-n);
       n = llama_tokenize(vocab, text.data(), text.size(), tokens.data(),
-                         tokens.size(), true, false);
+                         tokens.size(), add_special, false);
     }
     tokens.resize(std::max(n, 0));
     return tokens;
@@ -602,6 +604,50 @@ ZenzModel::Prediction ZenzModel::PredictReading(
   return prediction;
 }
 
+double ZenzModel::Score(absl::string_view left_context,
+                        absl::string_view right_context,
+                        absl::string_view reading, absl::string_view value) {
+  absl::MutexLock lock(mutex_);
+  constexpr double kFailed = std::numeric_limits<double>::quiet_NaN();
+  Impl& m = *impl_;
+  const std::vector<llama_token> pt =
+      m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
+  std::vector<llama_token> out = m.Tokenize(value, /*add_special=*/false);
+  if (pt.empty() || out.empty() || pt.size() + out.size() >= 500) {
+    return kFailed;
+  }
+  out.push_back(m.end_token);
+
+  llama_memory_t mem = llama_get_memory(m.ctx);
+  llama_memory_clear(mem, true);
+  m.cached.clear();  // the greedy cache is gone
+  m.cached_prompt_len = 0;
+  m.last_output.clear();
+  m.last_result = {};
+  // The prompt and the output but its last token, with the logits from the
+  // prompt's last token on: each predicts the next output token.
+  const size_t n = pt.size() + out.size() - 1;
+  llama_batch batch = llama_batch_init(n, 0, 1);
+  auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
+  for (size_t i = 0; i < n; ++i) {
+    batch.token[i] = i < pt.size() ? pt[i] : out[i - pt.size()];
+    batch.pos[i] = i;
+    batch.n_seq_id[i] = 1;
+    batch.seq_id[i][0] = 0;
+    batch.logits[i] = i + 1 >= pt.size();
+  }
+  batch.n_tokens = n;
+  if (llama_decode(m.ctx, batch) != 0) return kFailed;
+  double lp = 0;
+  for (size_t k = 0; k < out.size(); ++k) {
+    const float* lg = llama_get_logits_ith(m.ctx, pt.size() - 1 + k);
+    if (lg == nullptr) return kFailed;
+    lp += lg[out[k]] - LogSumExp(lg, m.n_vocab);
+  }
+  llama_memory_clear(mem, true);
+  return lp;
+}
+
 #else  // MOZC_HAVE_LLAMA
 
 struct ZenzModel::Impl {};
@@ -627,6 +673,12 @@ ZenzModel::Prediction ZenzModel::PredictReading(
     absl::string_view left_context, absl::string_view reading, int max_chars,
     const std::atomic<bool>* cancel) {
   return {};
+}
+
+double ZenzModel::Score(absl::string_view left_context,
+                        absl::string_view right_context,
+                        absl::string_view reading, absl::string_view value) {
+  return std::numeric_limits<double>::quiet_NaN();
 }
 
 #endif  // MOZC_HAVE_LLAMA
