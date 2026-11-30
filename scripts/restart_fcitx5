@@ -31,9 +31,24 @@
 # Restart the running fcitx5 in the same graphical session (to pick up addons).
 PID=$(pgrep -x fcitx5 | head -1)
 [ -n "$PID" ] || { echo "fcitx5 is not running"; exit 1; }
-for kv in $(tr '\0' '\n' < /proc/$PID/environ | grep -E '^(DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|XDG_[A-Z_]+)='); do
+VARS='^(DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|XDG_[A-Z_]+|QT_IM_MODULE|GTK_IM_MODULE|XMODIFIERS|LANG|LC_[A-Z]+)='
+for kv in $(tr '\0' '\n' < /proc/$PID/environ | grep -E "$VARS"); do
   export "$kv"
 done
+# The input method variables, for the programs fcitx5 starts (the settings
+# and dictionary tools): from the desktop session when this fcitx5 lacks
+# them (e.g. it was itself restarted from a shell without them).
+if [ -z "${QT_IM_MODULE:-}" ]; then
+  for shell in gnome-shell plasmashell xfce4-session cinnamon mate-session; do
+    SPID=$(pgrep -u "$(id -u)" -x "$shell" | head -1)
+    [ -n "$SPID" ] || continue
+    for kv in $(tr '\0' '\n' < /proc/$SPID/environ 2>/dev/null |
+                grep -E '^(QT_IM_MODULE|GTK_IM_MODULE|XMODIFIERS)='); do
+      export "$kv"
+    done
+    break
+  done
+fi
 fcitx5 -r -d > /dev/null 2>&1
 sleep 1
 pgrep -x fcitx5 > /dev/null && echo "fcitx5 restarted" || echo "fcitx5 failed to start"
