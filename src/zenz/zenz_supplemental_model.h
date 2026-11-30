@@ -66,6 +66,9 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     std::string value;
     double prob = 0;
     std::vector<AlignedSpan> spans;
+    // The model's probability of each span's value, where it decoded it
+    // (empty or shorter when not known).
+    std::vector<double> span_probs;
   };
 
   struct Options {
@@ -77,6 +80,11 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     // Live conversion keeps a span in kana unless this share of the beam
     // probability agrees with the top candidate on it.
     double span_confidence_threshold = 0.5;
+    // A user dictionary word in Mozc's conversion gives way to the model's
+    // conversion of its reading only when that is another dictionary word
+    // of the reading (箸 for a registered 橋) and the model is this sure of
+    // it (箸で in 箸でご飯を食べる: 0.87); otherwise the user word is shown.
+    double user_word_override_threshold = 0.7;
     // Next-phrase completions are offered from this probability (of the
     // whole predicted reading) up. On sample contexts the ones above 0.05
     // were right (おります。, いたします。, ございます。) and the ones below
@@ -110,12 +118,15 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // is called on that thread when a newer result is ready; the frontend then
   // asks again (REFRESH_SUGGESTION) and gets it from the cache. Other edits,
   // prediction and conversion stay synchronous. nullptr disables it.
-  // Words of this user dictionary that Mozc's own conversion uses are kept
-  // as they are; zenz converts the rest around them (as with spoken text).
-  // The dictionary must outlive this model (both belong to the modules).
-  void SetUserDictionary(
-      const dictionary::UserDictionaryInterface* dictionary) {
-    user_dictionary_ = dictionary;
+  // Words of the user dictionary that Mozc's own conversion uses are shown
+  // where zenz converts their reading otherwise, unless zenz is sure of
+  // another word of `dictionary` (Mozc's whole dictionary) for it (see
+  // Options::user_word_override_threshold). The dictionaries must outlive
+  // this model (all belong to the modules).
+  void SetDictionaries(const dictionary::UserDictionaryInterface* user,
+                       const dictionary::DictionaryInterface* dictionary) {
+    user_dictionary_ = user;
+    dictionary_ = dictionary;
   }
 
   void SetUpdateCallback(std::function<void()> callback);
@@ -163,10 +174,14 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
                                        const std::string& key) const;
   // A conversion of the whole reading for the keystroke path, with spoken
   // parts kept as recognized; `top` is ungated, `gated` the live display.
-  // Parts of the reading shown as they are: spoken text, and user
-  // dictionary words in Mozc's conversion `base`.
-  std::vector<composer::SpokenSpan> FixedSpans(
-      const ConversionRequest& request, const prediction::Result& base) const;
+  // User dictionary words that are the content of one of the segments of
+  // Mozc's conversion `base`, as spans of the reading.
+  std::vector<composer::SpokenSpan> UserWordSpans(
+      const prediction::Result& base) const;
+  // Puts the user words of `base` back into `top` and `gated` where zenz
+  // converted their segment otherwise (see SetDictionaries).
+  void KeepUserWords(const prediction::Result& base, Aligned& top,
+                     Aligned& gated) const;
   bool ConvertKeystroke(const ConversionRequest& request,
                         const std::string& key,
                         const prediction::Result& base,
@@ -199,6 +214,7 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   Options options_;
   const std::unique_ptr<Async> async_;
   const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
+  const dictionary::DictionaryInterface* dictionary_ = nullptr;
 };
 
 }  // namespace mozc::zenz

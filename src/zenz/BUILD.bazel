@@ -77,6 +77,7 @@ mozc_cc_library(
         ":reading_alignment",
         ":zenz_model",
         "//base:util",
+        "//base/strings:japanese",
         "//base/strings:unicode",
         "//composer",
         "//converter:attribute",

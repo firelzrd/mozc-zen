@@ -165,8 +165,10 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
   DCHECK_OK(modules);
   if (modules.ok()) {
     g_user_dictionary = &(*modules)->GetUserDictionary();
-    // zenz keeps the user's words (both belong to the modules).
-    if (g_zenz) g_zenz->SetUserDictionary(g_user_dictionary);
+    // zenz keeps the user's words (all belong to the modules).
+    if (g_zenz) {
+      g_zenz->SetDictionaries(g_user_dictionary, &(*modules)->GetDictionary());
+    }
     // Background decodes need the worker, which starts with a callback: a
     // frontend that is called back sets its own; clients of the server ask
     // again instead (Output.refresh_after_ms).

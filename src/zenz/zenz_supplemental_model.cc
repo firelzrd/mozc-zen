@@ -47,6 +47,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
+#include "base/strings/japanese.h"
 #include "base/strings/unicode.h"
 #include "base/util.h"
 #include "composer/composer.h"
@@ -714,6 +715,8 @@ bool ZenzSupplementalModel::AppendTypedPiece(
     gated.spans.push_back(
         {s.key, keep ? s.value : MatchSymbolForms(s.key, preedit)});
     gated.value += gated.spans.back().value;
+    top.span_probs.resize(top.spans.size(), 0.0);
+    top.span_probs.push_back(conf);
     top.spans.push_back(s);
     top.value += s.value;
   }
@@ -743,37 +746,86 @@ class HasValue : public dictionary::DictionaryInterface::Callback {
 
 }  // namespace
 
-std::vector<composer::SpokenSpan> ZenzSupplementalModel::FixedSpans(
-    const ConversionRequest& request, const prediction::Result& base) const {
-  std::vector<composer::SpokenSpan> spans = request.composer().spoken_spans();
-  if (user_dictionary_ != nullptr) {
-    // A user word as the content of one of Mozc's segments: Mozc favors
-    // user words, and its segments tell where one applies (a reading
-    // inside a longer word is left alone). One-character readings are too
-    // ambiguous to force.
-    size_t pos = 0;  // in characters of the key
-    for (const auto& seg : base.inner_segments()) {
-      const absl::string_view content_key = seg.GetContentKey();
-      const absl::string_view content_value = seg.GetContentValue();
-      if (Util::CharsLen(content_key) >= 2 && content_key != content_value) {
-        HasValue callback(content_value);
-        user_dictionary_->LookupExact(content_key, &callback);
-        if (callback.found() && !user_dictionary_->IsSuppressedEntry(
-                                    content_key, content_value)) {
-          spans.push_back({pos, std::string(content_key),
-                           std::string(content_value)});
-        }
+std::vector<composer::SpokenSpan> ZenzSupplementalModel::UserWordSpans(
+    const prediction::Result& base) const {
+  std::vector<composer::SpokenSpan> spans;
+  if (user_dictionary_ == nullptr) return spans;
+  // A user word as the content of one of Mozc's segments: Mozc favors user
+  // words, and its segments tell where one applies (a reading inside a
+  // longer word is left alone). One-character readings are too ambiguous.
+  size_t pos = 0;  // in characters of the key
+  for (const auto& seg : base.inner_segments()) {
+    const absl::string_view content_key = seg.GetContentKey();
+    const absl::string_view content_value = seg.GetContentValue();
+    if (Util::CharsLen(content_key) >= 2 && content_key != content_value) {
+      HasValue callback(content_value);
+      user_dictionary_->LookupExact(content_key, &callback);
+      if (callback.found() &&
+          !user_dictionary_->IsSuppressedEntry(content_key, content_value)) {
+        spans.push_back(
+            {pos, std::string(content_key), std::string(content_value)});
       }
-      pos += Util::CharsLen(seg.GetKey());
     }
+    pos += Util::CharsLen(seg.GetKey());
   }
-  // In order; on overlaps the earlier (spoken text first) wins.
-  std::stable_sort(spans.begin(), spans.end(),
-                   [](const composer::SpokenSpan& a,
-                      const composer::SpokenSpan& b) {
-                     return a.start < b.start;
-                   });
   return spans;
+}
+
+void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
+                                          Aligned& top, Aligned& gated) const {
+  const std::vector<composer::SpokenSpan> words = UserWordSpans(base);
+  if (words.empty()) return;
+  bool changed = false;
+  size_t pos = 0;  // in characters of the key
+  size_t next = 0;  // in `words`
+  for (const auto& seg : base.inner_segments()) {
+    const size_t start = pos;
+    pos += Util::CharsLen(seg.GetKey());
+    if (next >= words.size() || words[next].start != start) continue;
+    ++next;
+    // zenz's conversion of exactly this segment (none where zenz's spans
+    // cross its boundaries).
+    size_t at = 0, k = 0;
+    while (k < top.spans.size() && at < start) {
+      at += Util::CharsLen(top.spans[k].key);
+      ++k;
+    }
+    if (at != start || k >= top.spans.size() ||
+        top.spans[k].key != seg.GetKey()) {
+      continue;
+    }
+    const absl::string_view mozc = seg.GetValue();
+    const std::string& zenz = top.spans[k].value;
+    if (zenz == mozc) continue;
+    // Another word of the reading that zenz is sure of wins (箸 in context
+    // for a registered 橋); the reading in kana (アントロピック for a
+    // registered Anthropic, even if the dictionary has it) and words the
+    // dictionary does not have for it do not.
+    const absl::string_view functional = seg.GetFunctionalValue();
+    const double prob = k < top.span_probs.size() ? top.span_probs[k] : 0.0;
+    if (dictionary_ != nullptr && absl::EndsWith(zenz, functional) &&
+        prob >= options_.user_word_override_threshold) {
+      const absl::string_view word =
+          absl::string_view(zenz).substr(0, zenz.size() - functional.size());
+      const absl::string_view content_key = seg.GetContentKey();
+      if (word != content_key &&
+          word != japanese::HiraganaToKatakana(content_key)) {
+        HasValue callback(word);
+        dictionary_->LookupExact(content_key, &callback);
+        if (callback.found()) continue;
+      }
+    }
+    top.spans[k].value = std::string(mozc);
+    if (k < gated.spans.size() && gated.spans[k].key == top.spans[k].key) {
+      gated.spans[k].value = std::string(mozc);
+    }
+    changed = true;
+  }
+  if (!changed) return;
+  top.value.clear();
+  for (const AlignedSpan& s : top.spans) top.value += s.value;
+  gated.value.clear();
+  for (const AlignedSpan& s : gated.spans) gated.value += s.value;
 }
 
 bool ZenzSupplementalModel::ConvertKeystroke(
@@ -793,7 +845,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
       no_wait ? std::vector<Piece>{{0, key_chars.size(), std::nullopt}}
               : CutLongPieces(key_chars,
                               SplitBySpoken(key_chars,
-                                            FixedSpans(request, base)));
+                                            request.composer().spoken_spans()));
   if (pieces.size() <= 1 && !HasSpoken(pieces)) {
     ZenzModel::GreedyResult g =
         use_async ? KeystrokeGreedy(left_context, right, key, nullptr, no_wait,
@@ -803,6 +855,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
       return false;
     }
     gated.prob = top.prob;
+    KeepUserWords(base, top, gated);
     return true;
   }
   // Pieces (spoken or fixed parts, long input): fixed parts are shown as
@@ -821,6 +874,8 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     }
     if (piece.spoken.has_value()) {
       top.spans.push_back({piece_key, *piece.spoken});
+      top.span_probs.resize(top.spans.size() - 1, 0.0);
+      top.span_probs.push_back(1.0);
       gated.spans.push_back(top.spans.back());
       top.value += *piece.spoken;
       gated.value += *piece.spoken;
@@ -850,6 +905,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     left += top.value.substr(top_size);
   }
   gated.prob = top.prob;
+  KeepUserWords(base, top, gated);
   return true;
 }
 
@@ -936,13 +992,18 @@ void ZenzSupplementalModel::PostCorrect(
   // The result for the whole reading: the top one for conversion; for
   // suggestion one whose key is the query (others may be longer
   // predictions), preferring a multi-segment (realtime conversion) result
-  // since its bunsetsu boundaries are the spans for live gating.
+  // since its bunsetsu boundaries are the spans for live gating, unless
+  // Mozc's first one has user dictionary words (a registered word for the
+  // whole reading is a single-segment prediction).
   const prediction::Result* base = &results.front();
   if (!is_conversion) {
     base = nullptr;
     for (const prediction::Result& r : results) {
       if (r.key.empty() || r.key != request.key()) continue;
-      if (base == nullptr) base = &r;
+      if (base == nullptr) {
+        base = &r;
+        if (!UserWordSpans(r).empty()) break;
+      }
       if (r.inner_segment_boundary.size() > 1) {
         base = &r;
         break;
@@ -987,7 +1048,7 @@ void ZenzSupplementalModel::PostCorrect(
   // display; otherwise the whole reading.
   const std::vector<std::string> key_chars = SplitChars(key);
   const std::vector<Piece> pieces = CutLongPieces(
-      key_chars, SplitBySpoken(key_chars, FixedSpans(request, base_copy)));
+      key_chars, SplitBySpoken(key_chars, request.composer().spoken_spans()));
   Aligned prefix{.prob = 1.0};
   std::string beam_key = key;
   std::vector<std::string> beam_span_keys = span_keys;
@@ -1053,7 +1114,7 @@ void ZenzSupplementalModel::PostCorrect(
   // Spoken parts and user dictionary words: the conversion that keeps them
   // comes first (it is what the live display showed); the beam reconverts
   // them from the reading as alternatives.
-  if (HasSpoken(pieces)) {
+  if (HasSpoken(pieces) || !UserWordSpans(base_copy).empty()) {
     Aligned top, gated;
     if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,
                          preedit, /*use_async=*/false, top, gated)) {
