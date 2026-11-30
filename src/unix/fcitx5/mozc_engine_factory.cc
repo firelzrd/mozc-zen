@@ -154,6 +154,10 @@ class MozcEngineFactory : public AddonFactory {
     mozc::SystemUtil::SetUserProfileDirectory(profile_dir);
     // The tools it starts (settings, dictionary) open the same profile.
     setenv("MOZC_USER_PROFILE_DIRECTORY", profile_dir.c_str(), 1);
+    // ... and take input from fcitx5 even if it was started without the
+    // session's input method variables (mozc_tool falls back to Qt's ibus
+    // module when Qt has no fcitx one).
+    setenv("QT_IM_MODULE", "fcitx", /*overwrite=*/0);
     return new MozcEngine(manager->instance());
   }
 
