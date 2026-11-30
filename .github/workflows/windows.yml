@@ -148,14 +148,13 @@ jobs:
 
       # What the installer adds for Mozc Zen, laid out as installed
       # (bazel/zen_files_repository.bzl): the sherpa-onnx DLLs, mozc-zen\
-      # (the models and words.tsv) and licenses\.
+      # (the models) and licenses\.
       - name: Lay out the installer's files
         shell: pwsh
         run: |
           $f = "$env:RUNNER_TEMP\zen-files"
           New-Item -ItemType Directory -Force "$f\mozc-zen", "$f\licenses" | Out-Null
           Copy-Item "$env:RUNNER_TEMP\zen-cache\models\*" "$f\mozc-zen" -Recurse -Force
-          Copy-Item src\data\mozc_zen\words.tsv "$f\mozc-zen"
           Copy-Item "$env:MOZC_SHERPA_PREFIX\lib\*.dll" $f
           Copy-Item LICENSE "$f\licenses\mozc-LICENSE.txt"
           Copy-Item src\data\dictionary_oss\README.txt "$f\licenses\mozc-dictionary_oss-README.txt"

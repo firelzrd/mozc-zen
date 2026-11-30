@@ -32,7 +32,7 @@
 
 Set MOZC_ZEN_FILES_DIR (e.g. with --repo_env=MOZC_ZEN_FILES_DIR=/path) to a
 directory laid out as the installation directory: the sherpa-onnx DLLs,
-mozc-zen/ (the models and words.tsv) and licenses/ (see
+mozc-zen/ (the models) and licenses/ (see
 .github/workflows/windows.yml). @mozc_zen_files//:files then has them all,
 after the marker file ZEN_FILES at the top of the repository; without the
 directory it has the marker only, and the installer adds nothing.

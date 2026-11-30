@@ -138,8 +138,6 @@ mozc_cc_library(
         "//rewriter:__pkg__",
     ],
     deps = [
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/base:core_headers",
         ":dictionary_interface",
         ":dictionary_token",
         ":pos_matcher",
@@ -176,7 +174,6 @@ mozc_cc_test(
         "user_dictionary_test.cc",
     ],
     deps = [
-        "//base:system_util",
         ":dictionary_interface",
         ":dictionary_mock",
         ":dictionary_test_util",

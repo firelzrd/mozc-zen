@@ -165,17 +165,6 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
   DCHECK_OK(modules);
   if (modules.ok()) {
     g_user_dictionary = &(*modules)->GetUserDictionary();
-    // Mozc Zen's words (newer words, misreadings) and the user's own list,
-    // loaded with the user dictionary.
-    std::vector<std::string> words;
-    if (std::string packaged = FindZenDataFile("words.tsv");
-        !packaged.empty()) {
-      words.push_back(std::move(packaged));
-    }
-    words.push_back(FileUtil::JoinPath(
-        SystemUtil::GetUserProfileDirectory(), "words.tsv"));
-    g_user_dictionary->SetExtraWordFiles(std::move(words));
-    g_user_dictionary->Reload();
     // zenz keeps the user's words (both belong to the modules).
     if (g_zenz) g_zenz->SetUserDictionary(g_user_dictionary);
     // Background decodes need the worker, which starts with a callback: a

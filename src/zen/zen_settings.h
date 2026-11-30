@@ -50,7 +50,7 @@ bool ZenSettingIsOn(const ZenSettings& settings, const std::string& name,
 double ZenSettingNumber(const ZenSettings& settings, const std::string& name,
                          double default_value);
 
-// The first existing Mozc Zen data file <name> (models, words.tsv), in
+// The first existing Mozc Zen data file <name> (the models), in
 // $MOZC_ZEN_DATA_DIR, then on Linux <data dir>/mozc-zen/ for $XDG_DATA_HOME
 // (default ~/.local/share), /usr/local/share and /usr/share, on Windows
 // <the server's directory>\mozc-zen\; empty if none.

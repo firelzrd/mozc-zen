@@ -51,7 +51,6 @@
 #include "base/container/tuple.h"
 #include "base/file/temp_dir.h"
 #include "base/file_util.h"
-#include "base/system_util.h"
 #include "base/random.h"
 #include "data_manager/testing/mock_data_manager.h"
 #include "dictionary/dictionary_interface.h"
@@ -572,35 +571,6 @@ TEST_F(UserDictionaryTest, TestLookupExactWithSuggestionOnlyWords) {
   const uint16_t kNounId = pos_matcher.GetGeneralNounId();
   EXPECT_THAT(LookupExact("key", *user_dic),
               ElementsAre(Entry{"key", "noun", kNounId, kNounId}));
-}
-
-TEST_F(UserDictionaryTest, ExtraWordFiles) {
-  const std::string dict_file = FileUtil::JoinPath(
-      SystemUtil::GetUserProfileDirectory(), "no_user_dictionary.db");
-  const std::string words = FileUtil::JoinPath(
-      SystemUtil::GetUserProfileDirectory(), "words.tsv");
-  ASSERT_OK(FileUtil::SetContents(
-      words,
-      "# comment\n"
-      "ちゃっとじーてぃーぴー\tChatGPT\t名詞\t読み違い\n"
-      "くろーど\tClaude\n"
-      "broken line\n"));
-  std::unique_ptr<UserDictionary> user_dic(
-      CreateDictionaryWithFilename(dict_file));
-  user_dic->WaitForReloader();
-  user_dic->SetExtraWordFiles({words});
-  // No dictionary file: the extra words alone.
-  user_dic->Reload();
-  user_dic->WaitForReloader();
-  const testing::MockDataManager mock_data_manager;
-  const dictionary::PosMatcher pos_matcher(
-      mock_data_manager.GetPosMatcherData());
-  const uint16_t kNounId = pos_matcher.GetGeneralNounId();
-  EXPECT_THAT(LookupExact("ちゃっとじーてぃーぴー", *user_dic),
-              ElementsAre(Entry{"ちゃっとじーてぃーぴー", "ChatGPT", kNounId,
-                                kNounId}));
-  EXPECT_THAT(LookupExact("くろーど", *user_dic),
-              ElementsAre(Entry{"くろーど", "Claude", kNounId, kNounId}));
 }
 
 TEST_F(UserDictionaryTest, TestLookupWithNoPos) {

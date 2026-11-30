@@ -377,8 +377,8 @@
 
     <?ifdef ZenFilesDir ?>
       <!--
-        Mozc Zen: the sherpa-onnx DLLs of the voice process, the models and
-        words.tsv (mozc-zen\) and the licenses (licenses\), laid out
+        Mozc Zen: the sherpa-onnx DLLs of the voice process, the models
+        (mozc-zen\) and the licenses (licenses\), laid out
         in ZenFilesDir as installed (bazel/zen_files_repository.bzl).
       -->
       <ComponentGroup Id="MozcZenFiles" Directory="MozcDir">

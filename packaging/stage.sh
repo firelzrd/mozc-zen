@@ -154,9 +154,6 @@ install -D -m 755 "$TOOL" "$M/usr/lib/mozc-zen/mozc_tool"
 strip --strip-unneeded "$M/usr/lib/mozc-zen/mozc_tool"
 # Voice input: sherpa-onnx, loaded by the addon at run time.
 install -D -m 644 "$SO_SHERPA" "$M/usr/lib/mozc-zen/libsherpa-onnx-mozczen.so"
-# Newer words and misreadings, loaded with the user dictionary.
-install -D -m 644 "$TOP/src/data/mozc_zen/words.tsv" \
-  "$M/usr/share/mozc-zen/words.tsv"
 
 DOC="$M/usr/share/doc/fcitx5-mozc-zen"
 LIC="$DOC/licenses"
