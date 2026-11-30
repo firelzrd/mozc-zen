@@ -32,6 +32,7 @@
 #include <optional>
 #include <string>
 
+#include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 
 namespace mozc {
@@ -73,6 +74,10 @@ std::optional<Peek> ReadPeek(const commands::Output& output) {
   return Peek{.text = output.zen_peek().text(),
               .commit = output.zen_peek().commit(),
               .candidate_id = output.zen_peek().candidate_id()};
+}
+
+bool ChoosingCandidate(const commands::CandidateWindow& window) {
+  return window.category() != commands::SUGGESTION;
 }
 
 }  // namespace zen

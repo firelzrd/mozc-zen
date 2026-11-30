@@ -202,9 +202,8 @@ HoldKeys::Context ContextOf(TipTextService* text_service, ITfContext* context,
     const commands::Output& output = private_context->last_output();
     zen.completion_reading = output.zen_completion().reading();
     zen.completion_value = output.zen_completion().value();
-    zen.choosing_candidate =
-        output.has_candidate_window() &&
-        output.candidate_window().category() != commands::SUGGESTION;
+    zen.choosing_candidate = output.has_candidate_window() &&
+                             zen::ChoosingCandidate(output.candidate_window());
     const std::optional<zen::Peek> peek = zen::ReadPeek(output);
     zen.has_peek = peek.has_value();
     if (peek.has_value()) {

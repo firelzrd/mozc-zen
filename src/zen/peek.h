@@ -37,6 +37,7 @@
 #include <optional>
 #include <string>
 
+#include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 
 namespace mozc {
@@ -59,6 +60,12 @@ std::optional<Peek> PeekOf(const commands::Output& output,
 
 // The peek the server put in `output`, for the frontends.
 std::optional<Peek> ReadPeek(const commands::Output& output);
+
+// Whether `window` was opened with Space (the conversion's, or the
+// whole-sentence predictions of live conversion), not the suggestions shown
+// while typing: holding the voice key goes through its candidates then
+// (HoldKeys::Context::choosing_candidate).
+bool ChoosingCandidate(const commands::CandidateWindow& window);
 
 }  // namespace zen
 }  // namespace mozc

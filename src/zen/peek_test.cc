@@ -107,6 +107,16 @@ TEST(PeekTest, ReadPeekReadsWhatTheServerPut) {
   EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_PEEK);
 }
 
+TEST(PeekTest, ChoosingCandidateIsAWindowOpenedWithSpace) {
+  commands::CandidateWindow window;
+  window.set_category(commands::SUGGESTION);
+  EXPECT_FALSE(ChoosingCandidate(window));
+  window.set_category(commands::PREDICTION);
+  EXPECT_TRUE(ChoosingCandidate(window));
+  window.set_category(commands::CONVERSION);
+  EXPECT_TRUE(ChoosingCandidate(window));
+}
+
 }  // namespace
 }  // namespace zen
 }  // namespace mozc
