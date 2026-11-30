@@ -494,7 +494,7 @@ void MozcResponseParser::ParseCandidates(
 
 void MozcResponseParser::ParsePeek(const mozc::commands::Output& response,
                                    InputContext* ic) const {
-  const std::optional<mozc::zen::Peek> peek = mozc::zen::PeekOf(response);
+  const std::optional<mozc::zen::Peek> peek = mozc::zen::ReadPeek(response);
   if (!peek.has_value()) {
     return;
   }

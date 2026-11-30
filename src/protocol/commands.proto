@@ -1523,6 +1523,17 @@ message Output {
     optional string value = 2;
   }
   optional ZenCompletion zen_completion = 102;
+
+  // Mozc Zen: the peek, the other form of what is being composed, shown
+  // while the peek key is held, and how Enter commits it then (zen/peek.h).
+  // With live conversion it is always the reading, committed as is; without
+  // it, the conversion of the whole reading, committed as that candidate.
+  message ZenPeek {
+    optional string text = 1;
+    optional SessionCommand.CommandType commit = 2;
+    optional int32 candidate_id = 3;  // for SUBMIT_CANDIDATE
+  }
+  optional ZenPeek zen_peek = 103;
 }
 
 message Command {

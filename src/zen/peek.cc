@@ -37,7 +37,8 @@
 namespace mozc {
 namespace zen {
 
-std::optional<Peek> PeekOf(const commands::Output& output) {
+std::optional<Peek> PeekOf(const commands::Output& output,
+                           const bool live_conversion) {
   std::string key, value;
   for (const auto& segment : output.preedit().segment()) {
     if (segment.annotation() == commands::Preedit::Segment::HIGHLIGHT) {
@@ -49,11 +50,12 @@ std::optional<Peek> PeekOf(const commands::Output& output) {
   if (value.empty()) {
     return std::nullopt;
   }
-  if (!key.empty() && key != value) {
-    // Live conversion shows a conversion: peek at the reading.
-    return Peek{.text = key, .commit = commands::SessionCommand::COMMIT_READING};
+  if (live_conversion) {
+    // The reading, always: the peek key with Enter commits kana.
+    return Peek{.text = key.empty() ? value : key,
+                .commit = commands::SessionCommand::COMMIT_READING};
   }
-  // Kana is shown: peek at the conversion of the whole reading, if any.
+  // Kana is shown: the conversion of the whole reading, if any.
   for (const auto& candidate : output.all_candidate_words().candidates()) {
     if (candidate.key() == value && candidate.value() != value) {
       return Peek{.text = candidate.value(),
@@ -62,6 +64,15 @@ std::optional<Peek> PeekOf(const commands::Output& output) {
     }
   }
   return std::nullopt;
+}
+
+std::optional<Peek> ReadPeek(const commands::Output& output) {
+  if (!output.has_zen_peek() || output.zen_peek().text().empty()) {
+    return std::nullopt;
+  }
+  return Peek{.text = output.zen_peek().text(),
+              .commit = output.zen_peek().commit(),
+              .candidate_id = output.zen_peek().candidate_id()};
 }
 
 }  // namespace zen

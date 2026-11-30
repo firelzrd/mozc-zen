@@ -50,10 +50,15 @@ struct Peek {
   int32_t candidate_id = 0;
 };
 
-// While composing (not while a segment is focused for conversion): the
-// reading when a conversion is shown (live conversion), else the conversion
-// of the whole reading among the candidates, if any.
-std::optional<Peek> PeekOf(const commands::Output& output);
+// While composing (not while a segment is focused for conversion): with live
+// conversion always the reading (even where the display shows kana), else
+// the conversion of the whole reading among the candidates, if any. The
+// server puts it in the output (Output.zen_peek).
+std::optional<Peek> PeekOf(const commands::Output& output,
+                           bool live_conversion);
+
+// The peek the server put in `output`, for the frontends.
+std::optional<Peek> ReadPeek(const commands::Output& output);
 
 }  // namespace zen
 }  // namespace mozc

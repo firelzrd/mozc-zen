@@ -67,6 +67,7 @@
 #include "session/keymap.h"
 #include "session/live_conversion.h"
 #include "transliteration/transliteration.h"
+#include "zen/peek.h"
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>  // for TARGET_OS_IPHONE
@@ -3212,6 +3213,20 @@ bool Session::SetPeek(commands::Command* command, bool show) {
 }
 
 void Session::AddZenOverlay(commands::Output* output) const {
+  // The peek of what is composed, decided here by the live conversion
+  // setting, which the frontends do not know (not while it is shown: the
+  // preedit is the peek then).
+  if (!peek_.has_value()) {
+    if (const std::optional<zen::Peek> peek =
+            zen::PeekOf(*output, IsLiveConversion())) {
+      commands::Output::ZenPeek* out = output->mutable_zen_peek();
+      out->set_text(peek->text);
+      out->set_commit(peek->commit);
+      if (peek->commit == commands::SessionCommand::SUBMIT_CANDIDATE) {
+        out->set_candidate_id(peek->candidate_id);
+      }
+    }
+  }
   if (peek_.has_value() && output->has_preedit() && !peek_->empty()) {
     commands::Preedit* preedit = output->mutable_preedit();
     preedit->clear_segment();
