@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -44,6 +45,7 @@
 #include <ios>
 #include <iosfwd>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -60,6 +62,7 @@
 #include "client/client.h"
 #include "client/user_dictionary/user_dictionary_importer.h"
 #include "client/user_dictionary/user_dictionary_storage.h"
+#include "config/config_handler.h"
 #include "dictionary/user_dictionary_util.h"
 #include "dictionary/user_pos.h"
 #include "gui/base/encoding_util.h"
@@ -67,6 +70,7 @@
 #include "gui/config_dialog/combobox_delegate.h"
 #include "gui/dictionary_tool/find_dialog.h"
 #include "gui/dictionary_tool/import_dialog.h"
+#include "protocol/config.pb.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 #ifdef _WIN32
@@ -495,6 +499,10 @@ DictionaryTool::DictionaryTool(QWidget* parent)
 
   // Initialize the list widget for a list of dictionaries.
   InitDictionaryList();
+  // Each dictionary has a check box: unchecked ones are not used by the
+  // conversion.
+  connect(dic_list_, SIGNAL(itemChanged(QListWidgetItem*)), this,
+          SLOT(OnDictionaryItemChanged(QListWidgetItem*)));
   if (dic_list_->count() != 0) {
     dic_list_->setCurrentRow(0);
   } else {
@@ -699,6 +707,8 @@ void DictionaryTool::DeleteDictionary() {
     ReportError(s);
     return;
   }
+  // Its id leaves the disabled dictionaries when saved.
+  disabled_dic_ids_.erase(dic_info.id);
 
   modified_ = false;
   QListWidgetItem* item = dic_list_->takeItem(dic_info.row);
@@ -1415,10 +1425,9 @@ void DictionaryTool::CreateDictionaryHelper(const QString& dic_name) {
 
   const uint64_t new_dic_id = s.value();
 
-  QListWidgetItem* item = new QListWidgetItem(dic_list_);
-  DCHECK(item);
-  item->setText(dic_name);
-  item->setData(Qt::UserRole, QVariant(static_cast<qulonglong>(new_dic_id)));
+  // A new dictionary is used (checked).
+  disabled_dic_ids_.erase(new_dic_id);
+  QListWidgetItem* item = AddDictionaryItem(dic_name, new_dic_id);
 
   dic_list_->setCurrentRow(dic_list_->row(item));
 
@@ -1426,19 +1435,138 @@ void DictionaryTool::CreateDictionaryHelper(const QString& dic_name) {
 }
 
 bool DictionaryTool::InitDictionaryList() {
+  LoadDisabledDictionaries();
   dic_list_->clear();
   for (size_t i = 0; i < storage_->dictionaries_size(); ++i) {
-    QListWidgetItem* item = new QListWidgetItem(dic_list_);
-    DCHECK(item);
-    item->setText(QUtf8(storage_->dictionaries(i).name()));
-    item->setData(
-        Qt::UserRole,
-        QVariant(static_cast<qulonglong>(storage_->dictionaries(i).id())));
+    AddDictionaryItem(QUtf8(storage_->dictionaries(i).name()),
+                      storage_->dictionaries(i).id());
   }
 
   UpdateUIStatus();
 
   return true;
+}
+
+QListWidgetItem* DictionaryTool::AddDictionaryItem(const QString& dic_name,
+                                                   const uint64_t dic_id) {
+  QListWidgetItem* item = new QListWidgetItem(dic_list_);
+  DCHECK(item);
+  item->setText(dic_name);
+  item->setData(Qt::UserRole, QVariant(static_cast<qulonglong>(dic_id)));
+  item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+  item->setCheckState(disabled_dic_ids_.contains(dic_id) ? Qt::Unchecked
+                                                         : Qt::Checked);
+  return item;
+}
+
+void DictionaryTool::OnDictionaryItemChanged(QListWidgetItem* item) {
+  if (item == nullptr) {
+    return;
+  }
+  const uint64_t dic_id = item->data(Qt::UserRole).toULongLong();
+  const bool enabled = item->checkState() == Qt::Checked;
+  // Renaming or adding an item changes it too, without toggling.
+  if (enabled != disabled_dic_ids_.contains(dic_id)) {
+    return;
+  }
+  if (enabled) {
+    disabled_dic_ids_.erase(dic_id);
+  } else {
+    disabled_dic_ids_.insert(dic_id);
+  }
+  if (!SaveDisabledDictionaries(dic_id, enabled)) {
+    // Shows the state that is still in effect.
+    if (enabled) {
+      disabled_dic_ids_.insert(dic_id);
+    } else {
+      disabled_dic_ids_.erase(dic_id);
+    }
+    item->setCheckState(enabled ? Qt::Unchecked : Qt::Checked);
+    ReportError();
+    return;
+  }
+  // Saves the edits so far too and lets the input method reload.
+  SyncToStorage();
+  SaveAndReloadServer().IgnoreError();
+}
+
+bool DictionaryTool::GetConfig(config::Config* config) {
+  if (!client_->PingServer()) {
+    config::ConfigHandler::Reload();  // as another tool may have saved it
+    *config = config::ConfigHandler::GetCopiedConfig();
+    return true;
+  }
+  if (!client_->CheckVersionOrRestartServer()) {
+    LOG(ERROR) << "CheckVersionOrRestartServer failed";
+    return false;
+  }
+  if (!client_->GetConfig(config)) {
+    LOG(ERROR) << "GetConfig failed";
+    return false;
+  }
+  return true;
+}
+
+bool DictionaryTool::SetConfig(const config::Config& config) {
+  if (!client_->PingServer()) {
+    config::ConfigHandler::SetConfig(config);
+    return true;
+  }
+  if (!client_->CheckVersionOrRestartServer()) {
+    LOG(ERROR) << "CheckVersionOrRestartServer failed";
+    return false;
+  }
+  if (!client_->SetConfig(config)) {
+    LOG(ERROR) << "SetConfig failed";
+    return false;
+  }
+  return true;
+}
+
+void DictionaryTool::LoadDisabledDictionaries() {
+  config::Config config;
+  if (!GetConfig(&config)) {
+    LOG(ERROR) << "Cannot read the disabled dictionaries";
+    return;
+  }
+  const auto& ids = config.zen_config().disabled_user_dictionary_ids();
+  disabled_dic_ids_ = std::set<uint64_t>(ids.begin(), ids.end());
+}
+
+bool DictionaryTool::SaveDisabledDictionaries(const uint64_t dic_id,
+                                              const bool enabled) {
+  config::Config config;
+  if (!GetConfig(&config)) {
+    return false;
+  }
+  const auto& old_ids = config.zen_config().disabled_user_dictionary_ids();
+  std::set<uint64_t> ids(old_ids.begin(), old_ids.end());
+  if (dic_id != 0) {
+    if (enabled) {
+      ids.erase(dic_id);
+    } else {
+      ids.insert(dic_id);
+    }
+  }
+  // Drops the dictionaries that no longer exist.
+  for (auto it = ids.begin(); it != ids.end();) {
+    if (storage_->GetUserDictionary(*it) == nullptr) {
+      it = ids.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (ids.size() == static_cast<size_t>(old_ids.size()) &&
+      std::equal(ids.begin(), ids.end(), old_ids.begin())) {
+    return true;  // sorted and unchanged
+  }
+  auto* field =
+      config.mutable_zen_config()->mutable_disabled_user_dictionary_ids();
+  field->Clear();
+  for (const uint64_t id : ids) {
+    field->Add(id);
+  }
+  return SetConfig(config);
 }
 
 QString DictionaryTool::PromptForDictionaryName(const QString& text,
@@ -1514,6 +1642,11 @@ absl::Status DictionaryTool::SaveAndReloadServer() {
   if (!status.ok() && !absl::IsResourceExhausted(status)) {
     LOG(ERROR) << "Cannot save dictionary: " << status;
     return status;
+  }
+
+  // Drops deleted dictionaries from the disabled ones in the config.
+  if (!SaveDisabledDictionaries(0, true)) {
+    LOG(ERROR) << "Cannot save the disabled dictionaries";
   }
 
   // If server is not running, we don't need to

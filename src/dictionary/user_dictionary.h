@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -91,10 +92,13 @@ class UserDictionary : public UserDictionaryInterface {
   // mainly for unit testing
   bool Load(const user_dictionary::UserDictionaryStorage& storage) override;
 
-  // Streams dictionary entries directly from `ifs`.
+  // Streams dictionary entries directly from `ifs`. The dictionaries whose
+  // id is in the config's zen_config.disabled_user_dictionary_ids are left
+  // out (their words and their suppression words).
   bool Load(std::istream& ifs);
 
-  // Reloads dictionary asynchronously
+  // Reloads dictionary asynchronously, when the file or the disabled
+  // dictionary ids in the config changed.
   bool Reload() override;
 
   // Waits until reloader finishes
@@ -146,6 +150,8 @@ class UserDictionary : public UserDictionaryInterface {
   // thread.
   std::atomic<bool> canceled_signal_ = false;
   std::atomic<uint64_t> modified_at_ = 0;
+  // Fingerprint of the disabled dictionary ids (config) at the last Reload().
+  std::atomic<uint64_t> disabled_ids_fp_ = 0;
   std::atomic<ReloadState> reload_state_ = ReloadState::kIdle;
 
   // user dictionary filename.

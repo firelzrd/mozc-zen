@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -65,11 +66,13 @@
 #include "base/strings/unicode.h"
 #include "base/thread.h"
 #include "base/vlog.h"
+#include "config/config_handler.h"
 #include "dictionary/dictionary_interface.h"
 #include "dictionary/dictionary_token.h"
 #include "dictionary/pos_matcher.h"
 #include "dictionary/user_dictionary_util.h"
 #include "dictionary/user_pos.h"
+#include "protocol/config.pb.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 namespace mozc {
@@ -79,6 +82,27 @@ namespace {
 // 512MByte
 // We expand the limit of serialized message from 64MB(default) to 512MB.
 constexpr size_t kDefaultTotalBytesLimit = 512 << 20;
+
+// The dictionaries unchecked in the dictionary tool (a Mozc Zen setting; the
+// dictionary file has no such flag).
+absl::flat_hash_set<uint64_t> GetDisabledDictionaryIds() {
+  const std::shared_ptr<const config::Config> config =
+      config::ConfigHandler::GetSharedConfig();
+  const auto& ids = config->zen_config().disabled_user_dictionary_ids();
+  return absl::flat_hash_set<uint64_t>(ids.begin(), ids.end());
+}
+
+// Identifies a set of disabled ids, to notice when it changes (0 when empty).
+uint64_t FingerprintIds(const absl::flat_hash_set<uint64_t>& ids) {
+  if (ids.empty()) {
+    return 0;
+  }
+  std::vector<uint64_t> sorted(ids.begin(), ids.end());
+  absl::c_sort(sorted);
+  return CityFingerprint(
+      absl::string_view(reinterpret_cast<const char*>(sorted.data()),
+                        sorted.size() * sizeof(uint64_t)));
+}
 
 }  // namespace
 
@@ -205,7 +229,11 @@ class UserDictionary::TokensIndex {
     }
   }
 
-  bool Load(std::istream& ifs, std::atomic<bool>* canceled_signal) {
+  // Loads the storage in `ifs`, leaving out the dictionaries whose id is in
+  // `disabled_ids` (both their words and their suppression words).
+  bool Load(std::istream& ifs,
+            const absl::flat_hash_set<uint64_t>& disabled_ids,
+            std::atomic<bool>* canceled_signal) {
     DCHECK(canceled_signal);
     DCHECK(tokens_.empty());
     DCHECK(suppression_set_.empty());
@@ -219,13 +247,9 @@ class UserDictionary::TokensIndex {
     constexpr uint32_t kDictionariesTag = WireFormatLite::MakeTag(
         user_dictionary::UserDictionaryStorage::kDictionariesFieldNumber,
         WireFormatLite::WIRETYPE_LENGTH_DELIMITED);
-    constexpr uint32_t kEntriesTag = WireFormatLite::MakeTag(
-        user_dictionary::UserDictionary::kEntriesFieldNumber,
-        WireFormatLite::WIRETYPE_LENGTH_DELIMITED);
 
     std::vector<std::string> serialized_tokens;
     absl::flat_hash_set<uint64_t> seen;
-    user_dictionary::UserDictionary::Entry entry;
     uint32_t len = 0;
 
     while (const uint32_t tag = decoder.ReadTag()) {
@@ -234,24 +258,18 @@ class UserDictionary::TokensIndex {
         return true;
       }
       if (tag == kDictionariesTag) {
-        // Read only the byte-length prefix of the UserDictionary submessage
-        // (without skipping its payload) so subsequent ReadTag() calls in this
-        // loop read the fields inside UserDictionary directly.
-        if (!decoder.ReadVarint32(&len)) {
-          return false;
-        }
-      } else if (tag == kEntriesTag) {
+        // Reads the UserDictionary submessage field by field within its
+        // length, so that the entries are streamed without parsing the whole
+        // dictionary at once.
         if (!decoder.ReadVarint32(&len)) {
           return false;
         }
         const auto limit = decoder.PushLimit(len);
-        entry.Clear();
-        if (!entry.MergeFromCodedStream(&decoder) ||
-            !decoder.ConsumedEntireMessage()) {
+        if (!LoadDictionary(decoder, disabled_ids, &seen, &serialized_tokens,
+                            canceled_signal)) {
           return false;
         }
         decoder.PopLimit(limit);
-        AddEntry(entry, &seen, &serialized_tokens);
       } else if (!WireFormatLite::SkipField(&decoder, tag)) {
         return false;
       }
@@ -331,6 +349,82 @@ class UserDictionary::TokensIndex {
   }
 
  private:
+  // Reads the fields of one UserDictionary message (the decoder's limit is
+  // set to its end) and adds its entries unless its id is disabled. The id
+  // (field 1) is written before the entries, so they are normally added as
+  // they are read; when it comes later, the entries are kept until the end
+  // of the dictionary.
+  bool LoadDictionary(mozc::protobuf::io::CodedInputStream& decoder,
+                      const absl::flat_hash_set<uint64_t>& disabled_ids,
+                      absl::flat_hash_set<uint64_t>* seen,
+                      std::vector<std::string>* serialized_tokens,
+                      std::atomic<bool>* canceled_signal) {
+    using WireFormatLite = ::mozc::protobuf::internal::WireFormatLite;
+    constexpr uint32_t kIdTag = WireFormatLite::MakeTag(
+        user_dictionary::UserDictionary::kIdFieldNumber,
+        WireFormatLite::WIRETYPE_VARINT);
+    constexpr uint32_t kEntriesTag = WireFormatLite::MakeTag(
+        user_dictionary::UserDictionary::kEntriesFieldNumber,
+        WireFormatLite::WIRETYPE_LENGTH_DELIMITED);
+
+    // Without disabled dictionaries the id does not matter.
+    bool id_known = disabled_ids.empty();
+    bool disabled = false;
+    std::vector<user_dictionary::UserDictionary::Entry> pending;
+    user_dictionary::UserDictionary::Entry entry;
+    uint32_t len = 0;
+
+    while (const uint32_t tag = decoder.ReadTag()) {
+      if (canceled_signal->load()) {
+        return true;
+      }
+      if (tag == kIdTag) {
+        uint64_t id = 0;
+        if (!decoder.ReadVarint64(&id)) {
+          return false;
+        }
+        id_known = true;
+        disabled = disabled_ids.contains(id);
+      } else if (tag == kEntriesTag && id_known && disabled) {
+        if (!WireFormatLite::SkipField(&decoder, tag)) {
+          return false;
+        }
+      } else if (tag == kEntriesTag) {
+        if (!decoder.ReadVarint32(&len)) {
+          return false;
+        }
+        const auto limit = decoder.PushLimit(len);
+        entry.Clear();
+        if (!entry.MergeFromCodedStream(&decoder) ||
+            !decoder.ConsumedEntireMessage()) {
+          return false;
+        }
+        decoder.PopLimit(limit);
+        if (id_known) {
+          AddEntry(entry, seen, serialized_tokens);
+        } else {
+          pending.push_back(entry);
+        }
+      } else if (!WireFormatLite::SkipField(&decoder, tag)) {
+        return false;
+      }
+    }
+    // A truncated dictionary ends before its length.
+    if (!decoder.ConsumedEntireMessage() || decoder.BytesUntilLimit() != 0) {
+      return false;
+    }
+    // No id (0), or the id after the entries.
+    if (!id_known) {
+      disabled = disabled_ids.contains(0);
+    }
+    if (!disabled) {
+      for (const user_dictionary::UserDictionary::Entry& e : pending) {
+        AddEntry(e, seen, serialized_tokens);
+      }
+    }
+    return true;
+  }
+
   void AddEntry(const user_dictionary::UserDictionary::Entry& entry,
                 absl::flat_hash_set<uint64_t>* seen,
                 std::vector<std::string>* serialized_tokens) {
@@ -630,7 +724,13 @@ bool UserDictionary::Reload() {
     return true;
   }
 
-  if (modified_at_.exchange(*modification_time) == *modification_time) {
+  // Reloads when the file or the set of disabled dictionaries changed.
+  const uint64_t disabled_ids_fp = FingerprintIds(GetDisabledDictionaryIds());
+  const bool file_changed =
+      modified_at_.exchange(*modification_time) != *modification_time;
+  const bool disabled_ids_changed =
+      disabled_ids_fp_.exchange(disabled_ids_fp) != disabled_ids_fp;
+  if (!file_changed && !disabled_ids_changed) {
     LOG(INFO) << "MaybeStartReload() didn't start reloading";
     return true;
   }
@@ -682,7 +782,7 @@ bool UserDictionary::Load(std::istream& ifs) {
   }
 
   auto tokens = std::make_shared<TokensIndex>(*user_pos_);
-  if (!tokens->Load(ifs, &canceled_signal_)) {
+  if (!tokens->Load(ifs, GetDisabledDictionaryIds(), &canceled_signal_)) {
     return false;
   }
 

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -36,6 +37,7 @@
 #include <QSplitterHandle>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -49,6 +51,7 @@
 #include "gui/dictionary_tool/find_dialog.h"
 #include "gui/dictionary_tool/import_dialog.h"
 #include "gui/dictionary_tool/ui_dictionary_tool.h"
+#include "protocol/config.pb.h"
 
 namespace mozc {
 namespace gui {
@@ -94,6 +97,10 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   void OnContextMenuRequestedForContent(const QPoint& pos);
   void OnContextMenuRequestedForList(const QPoint& pos);
 
+  // The check box of a dictionary in the list was toggled (other changes of
+  // the item, e.g. its name, are ignored).
+  void OnDictionaryItemChanged(QListWidgetItem* item);
+
  private:
   // Data type to provide information on a dictionary.
   struct DictionaryInfo {
@@ -116,6 +123,25 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   void CreateDictionaryHelper(const QString& dic_name);
 
   bool InitDictionaryList();
+
+  // Adds a dictionary to the list, checked unless it is disabled.
+  QListWidgetItem* AddDictionaryItem(const QString& dic_name, uint64_t dic_id);
+
+  // The config of the input method: through the server when it runs, else
+  // the config file of the profile (the input method reads it again when it
+  // changes, as Mozc Zen's converter runs inside fcitx5 without a server).
+  bool GetConfig(config::Config* config);
+  bool SetConfig(const config::Config& config);
+
+  // Reads the dictionaries unchecked in the list (a Mozc Zen setting:
+  // zen_config.disabled_user_dictionary_ids) into `disabled_dic_ids_`.
+  void LoadDisabledDictionaries();
+
+  // Writes the disabled dictionaries to the config: `dic_id` (unless 0)
+  // becomes enabled or disabled, and the ids of dictionaries that no longer
+  // exist are dropped. Other changes in the config are kept, as it is read
+  // again first. Does nothing when the list stays the same.
+  bool SaveDisabledDictionaries(uint64_t dic_id, bool enabled);
 
   // Show a dialog and get text for dictionary name from the user. The
   // first parameter is default text printed in a form. The second is
@@ -234,6 +260,9 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   bool monitoring_user_edit_;
 
   bool is_available_;
+
+  // The dictionaries shown unchecked in the list.
+  std::set<uint64_t> disabled_dic_ids_;
 };
 
 }  // namespace gui

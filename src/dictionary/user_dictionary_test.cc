@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -52,6 +53,7 @@
 #include "base/file/temp_dir.h"
 #include "base/file_util.h"
 #include "base/random.h"
+#include "config/config_handler.h"
 #include "data_manager/testing/mock_data_manager.h"
 #include "dictionary/dictionary_interface.h"
 #include "dictionary/dictionary_mock.h"
@@ -59,6 +61,7 @@
 #include "dictionary/dictionary_token.h"
 #include "dictionary/pos_matcher.h"
 #include "dictionary/user_pos.h"
+#include "protocol/config.pb.h"
 #include "protocol/user_dictionary_storage.pb.h"
 #include "testing/gmock.h"
 #include "testing/gunit.h"
@@ -175,6 +178,42 @@ class UserPosMock : public UserPos {
 
 class UserDictionaryTest : public testing::TestWithTempUserProfile {
  protected:
+  void TearDown() override {
+    // The config is global: leaves no disabled dictionaries to other tests.
+    SetDisabledDictionaryIds({});
+  }
+
+  static void SetDisabledDictionaryIds(const std::vector<uint64_t>& ids) {
+    config::Config config = config::ConfigHandler::GetCopiedConfig();
+    auto* field =
+        config.mutable_zen_config()->mutable_disabled_user_dictionary_ids();
+    field->Clear();
+    for (const uint64_t id : ids) {
+      field->Add(id);
+    }
+    config::ConfigHandler::SetConfig(config);
+  }
+
+  // Adds a dictionary with the word `key`/`value` and the suppression word
+  // `suppressed_key`/`suppressed_value`.
+  static user_dictionary::UserDictionary* AddDictionary(
+      user_dictionary::UserDictionaryStorage& storage, uint64_t id,
+      absl::string_view key, absl::string_view value,
+      absl::string_view suppressed_key, absl::string_view suppressed_value) {
+    user_dictionary::UserDictionary* dic = storage.add_dictionaries();
+    dic->set_id(id);
+    dic->set_name(absl::StrCat("dic_", id));
+    user_dictionary::UserDictionary::Entry* entry = dic->add_entries();
+    entry->set_key(key);
+    entry->set_value(value);
+    entry->set_pos(user_dictionary::UserDictionary::NOUN);
+    entry = dic->add_entries();
+    entry->set_key(suppressed_key);
+    entry->set_value(suppressed_value);
+    entry->set_pos(user_dictionary::UserDictionary::SUPPRESSION_WORD);
+    return dic;
+  }
+
   // Workaround for the constructor of UserDictionary being protected.
   // Creates a user dictionary with mock pos data.
   std::unique_ptr<UserDictionary> CreateDictionaryWithMockPos() {
@@ -1121,6 +1160,137 @@ TEST_F(UserDictionaryTest, LoadFromStreamTest) {
   }
   EXPECT_THAT(LookupExact("start", *dic),
               ElementsAre(Entry{"start", "start_val", 100, 100}));
+}
+
+TEST_F(UserDictionaryTest, DisabledDictionary) {
+  std::unique_ptr<UserDictionary> dic(CreateDictionaryWithMockPos());
+  dic->WaitForReloader();
+
+  user_dictionary::UserDictionaryStorage storage;
+  AddDictionary(storage, 1, "aaa", "aaa_val", "sup1", "sup1_val");
+  AddDictionary(storage, 2, "bbb", "bbb_val", "sup2", "sup2_val");
+  AddDictionary(storage, 3, "ccc", "ccc_val", "sup3", "sup3_val");
+
+  // Enabled by default: every dictionary is used.
+  ASSERT_TRUE(dic->Load(storage));
+  EXPECT_FALSE(LookupExact("aaa", *dic).empty());
+  EXPECT_FALSE(LookupExact("bbb", *dic).empty());
+  EXPECT_FALSE(LookupExact("ccc", *dic).empty());
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup1", "sup1_val"));
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup2", "sup2_val"));
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup3", "sup3_val"));
+
+  // Disabled: neither the words nor the suppression words of 2.
+  SetDisabledDictionaryIds({2, 12345});
+  ASSERT_TRUE(dic->Load(storage));
+  EXPECT_THAT(LookupExact("aaa", *dic),
+              ElementsAre(Entry{"aaa", "aaa_val", 100, 100}));
+  EXPECT_TRUE(LookupExact("bbb", *dic).empty());
+  EXPECT_TRUE(LookupPrefix("bbb", *dic).empty());
+  EXPECT_TRUE(LookupPredictive("bb", *dic).empty());
+  EXPECT_FALSE(LookupExact("ccc", *dic).empty());
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup1", "sup1_val"));
+  EXPECT_FALSE(dic->IsSuppressedEntry("sup2", "sup2_val"));
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup3", "sup3_val"));
+
+  // All disabled: no suppression words at all.
+  SetDisabledDictionaryIds({1, 2, 3});
+  ASSERT_TRUE(dic->Load(storage));
+  EXPECT_TRUE(LookupExact("aaa", *dic).empty());
+  EXPECT_TRUE(LookupExact("ccc", *dic).empty());
+  EXPECT_FALSE(dic->HasSuppressedEntries());
+
+  // Enabled again.
+  SetDisabledDictionaryIds({});
+  ASSERT_TRUE(dic->Load(storage));
+  EXPECT_FALSE(LookupExact("bbb", *dic).empty());
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup2", "sup2_val"));
+}
+
+TEST_F(UserDictionaryTest, DisabledDictionaryWithSameWordInOtherDictionary) {
+  std::unique_ptr<UserDictionary> dic(CreateDictionaryWithMockPos());
+  dic->WaitForReloader();
+
+  // The same word in a disabled and an enabled dictionary stays.
+  user_dictionary::UserDictionaryStorage storage;
+  AddDictionary(storage, 1, "aaa", "aaa_val", "sup", "sup_val");
+  AddDictionary(storage, 2, "aaa", "aaa_val", "sup", "sup_val");
+  SetDisabledDictionaryIds({1});
+  ASSERT_TRUE(dic->Load(storage));
+  EXPECT_THAT(LookupExact("aaa", *dic),
+              ElementsAre(Entry{"aaa", "aaa_val", 100, 100}));
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup", "sup_val"));
+}
+
+TEST_F(UserDictionaryTest, DisabledDictionaryWithIdAfterEntries) {
+  std::unique_ptr<UserDictionary> dic(CreateDictionaryWithMockPos());
+  dic->WaitForReloader();
+
+  // Serializes dictionaries whose id (field 1) follows their entries, as
+  // protobuf allows fields in any order.
+  auto serialize = [](uint64_t id, absl::string_view key,
+                      absl::string_view suppressed_key) {
+    user_dictionary::UserDictionaryStorage storage;
+    user_dictionary::UserDictionary* user_dic =
+        AddDictionary(storage, id, key, absl::StrCat(key, "_val"),
+                      suppressed_key, absl::StrCat(suppressed_key, "_val"));
+    user_dic->clear_id();
+    std::string payload = user_dic->SerializeAsString();
+    CHECK_LT(id, 128);
+    payload.push_back('\x08');  // field 1, varint
+    payload.push_back(static_cast<char>(id));
+    CHECK_LT(payload.size(), 128);
+    std::string result = "\x12";  // UserDictionaryStorage.dictionaries
+    result.push_back(static_cast<char>(payload.size()));
+    return result + payload;
+  };
+  const std::string serialized =
+      serialize(1, "aaa", "sup1") + serialize(2, "bbb", "sup2");
+
+  SetDisabledDictionaryIds({2});
+  {
+    std::istringstream iss(serialized);
+    ASSERT_TRUE(dic->Load(iss));
+  }
+  EXPECT_FALSE(LookupExact("aaa", *dic).empty());
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup1", "sup1_val"));
+  EXPECT_TRUE(LookupExact("bbb", *dic).empty());
+  EXPECT_FALSE(dic->IsSuppressedEntry("sup2", "sup2_val"));
+
+  // A dictionary cut short is an error.
+  {
+    std::istringstream iss(serialized.substr(0, serialized.size() - 1));
+    EXPECT_FALSE(dic->Load(iss));
+  }
+}
+
+TEST_F(UserDictionaryTest, ReloadWhenDisabledDictionariesChange) {
+  TempDirectory temp_dir = testing::MakeTempDirectoryOrDie();
+  const std::string filename =
+      FileUtil::JoinPath(temp_dir.path(), "disabled_reload_test.db");
+  user_dictionary::UserDictionaryStorage storage;
+  AddDictionary(storage, 1, "aaa", "aaa_val", "sup1", "sup1_val");
+  AddDictionary(storage, 2, "bbb", "bbb_val", "sup2", "sup2_val");
+  EXPECT_OK(FileUtil::SetContents(filename, storage.SerializeAsString()));
+
+  std::unique_ptr<UserDictionary> dic(CreateDictionaryWithFilename(filename));
+  dic->WaitForReloader();
+  EXPECT_FALSE(LookupExact("bbb", *dic).empty());
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup2", "sup2_val"));
+
+  // The file is unchanged: only the config tells to reload.
+  SetDisabledDictionaryIds({2});
+  EXPECT_TRUE(dic->Reload());
+  dic->WaitForReloader();
+  EXPECT_FALSE(LookupExact("aaa", *dic).empty());
+  EXPECT_TRUE(LookupExact("bbb", *dic).empty());
+  EXPECT_FALSE(dic->IsSuppressedEntry("sup2", "sup2_val"));
+
+  SetDisabledDictionaryIds({});
+  EXPECT_TRUE(dic->Reload());
+  dic->WaitForReloader();
+  EXPECT_FALSE(LookupExact("bbb", *dic).empty());
+  EXPECT_TRUE(dic->IsSuppressedEntry("sup2", "sup2_val"));
 }
 
 }  // namespace

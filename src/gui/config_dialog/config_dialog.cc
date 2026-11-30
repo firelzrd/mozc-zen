@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -419,6 +420,17 @@ bool ConfigDialog::Update() {
                                   " new applications."));
       initial_use_mode_indicator_ = config.use_mode_indicator();
     }
+  }
+
+  // The dictionaries unchecked in the dictionary tool are not set here: keeps
+  // them as they are now (the tool may have changed them while this dialog
+  // was open, and resetting to the defaults leaves them).
+  if (UseLocalConfig()) {
+    config::ConfigHandler::Reload();
+  }
+  if (config::Config current; GetConfig(&current)) {
+    *config.mutable_zen_config()->mutable_disabled_user_dictionary_ids() =
+        current.zen_config().disabled_user_dictionary_ids();
   }
 
   if (!SetConfig(config)) {

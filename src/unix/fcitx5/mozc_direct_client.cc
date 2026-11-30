@@ -285,10 +285,10 @@ void SetBackgroundUpdateCallback(std::function<void()> callback) {
   if (auto* zenz = mozc::zen::Zenz()) zenz->SetUpdateCallback(std::move(callback));
 }
 
-void ReloadUserDictionary() {
-  mozc::SessionHandler* handler = GetSessionHandler();
-  if (auto* dictionary = mozc::zen::UserDictionary()) dictionary->Reload();
-  // The config, when the settings dialog saved it.
+namespace {
+
+// Applies the config when the settings dialog or the dictionary tool saved it.
+void ReloadConfig(mozc::SessionHandler* handler) {
   static std::optional<mozc::FileTimeStamp> config_time;
   const absl::StatusOr<mozc::FileTimeStamp> time =
       mozc::FileUtil::GetModificationTime(mozc::FileUtil::JoinPath(
@@ -307,6 +307,16 @@ void ReloadUserDictionary() {
       mozc::config::ConfigHandler::GetCopiedConfig();
   handler->EvalCommand(&command);
   LOG(INFO) << "config reloaded";
+}
+
+}  // namespace
+
+void ReloadUserDictionary() {
+  mozc::SessionHandler* handler = GetSessionHandler();
+  ReloadConfig(handler);
+  // After the config: the dictionaries unchecked in the dictionary tool are
+  // in it, and the dictionary reloads when they change.
+  if (auto* dictionary = mozc::zen::UserDictionary()) dictionary->Reload();
 }
 
 void RequestCompletion(

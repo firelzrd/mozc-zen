@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -402,6 +403,10 @@ message Config {
     // Henkan turns the IME on and Muhenkan off, over any keymap (its style
     // or a custom one): the overlay keymap, always applied.
     optional bool henkan_muhenkan_on_off = 17 [default = true];
+    // User dictionaries (UserDictionary.id) unchecked in the dictionary
+    // tool: conversion uses neither their words nor their suppression words.
+    // The dictionary file itself is unchanged.
+    repeated uint64 disabled_user_dictionary_ids = 18;
   }
   optional ZenConfig zen_config = 500;
 
