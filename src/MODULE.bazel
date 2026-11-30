@@ -1,4 +1,5 @@
 # Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -247,6 +248,22 @@ pkg_config_repository(
         "Fcitx5Module",
     ],
 )
+
+# llama.cpp for the zenz neural converter (optional; see bazel/llama_repository.bzl)
+llama_repository = use_repo_rule("//bazel:llama_repository.bzl", "llama_repository")
+
+llama_repository(name = "llama")
+
+# sherpa-onnx for voice input (optional; see bazel/sherpa_repository.bzl)
+sherpa_repository = use_repo_rule("//bazel:sherpa_repository.bzl", "sherpa_repository")
+
+sherpa_repository(name = "sherpa_onnx")
+
+# The models, DLLs and licenses of the Windows installer (optional; see
+# bazel/zen_files_repository.bzl)
+zen_files_repository = use_repo_rule("//bazel:zen_files_repository.bzl", "zen_files_repository")
+
+zen_files_repository(name = "mozc_zen_files")
 
 # Qt for Linux
 pkg_config_repository(

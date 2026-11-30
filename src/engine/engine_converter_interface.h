@@ -36,9 +36,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "absl/strings/string_view.h"
 #include "composer/composer.h"
+#include "live/live_driver.h"
+#include "live/live_editor.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "transliteration/transliteration.h"
@@ -60,6 +63,7 @@ struct ConversionPreferences {
   // TODO(hidehiko,komatsu): Remove this flag, when the full EngineConverter
   //   refactoring is done and gets safer for future development/extensions.
   bool request_suggestion;
+
 };
 
 // Class handling ConverterInterface with a session state.  This class
@@ -159,6 +163,13 @@ class EngineConverterInterface {
                    conversion_preferences());
   }
 
+  // Live conversion (Space): starts prediction like Predict() but keeps only
+  // candidates for exactly the typed reading (completions are Tab's
+  // prediction), and when the first candidate is what the live preedit
+  // showed, focuses the next one, so that one Space always changes the text.
+  virtual bool PredictForLiveConversion(const composer::Composer& composer,
+                                        const commands::Context& context) = 0;
+
   // Clear conversion segments, but keep the context.
   virtual void Cancel() = 0;
 
@@ -206,6 +217,11 @@ class EngineConverterInterface {
   virtual void CommitPreedit(const composer::Composer& composer,
                              const commands::Context& context) = 0;
 
+  // Commit the reading represented by Composer as is, ignoring live
+  // conversion.
+  virtual void CommitReading(const composer::Composer& composer,
+                             const commands::Context& context) = 0;
+
   // Commit prefix of the preedit string represented by Composer.
   // The caller should delete characters from composer based on returned
   // |committed_size|.
@@ -229,6 +245,28 @@ class EngineConverterInterface {
   // Resize the focused segment.
   virtual void SegmentWidthExpand(const composer::Composer& composer) = 0;
   virtual void SegmentWidthShrink(const composer::Composer& composer) = 0;
+
+  // Live conversion: the shown conversion of the first `chars` characters
+  // of the reading, if a segment of it ends there (e.g. the finished
+  // sentences to commit by themselves); with `at_least`, of the shortest
+  // such prefix of at least `chars` characters. False if there is none.
+  virtual bool GetLivePrefix(const composer::Composer& composer, size_t chars,
+                             bool at_least, std::string* key,
+                             std::string* value) const = 0;
+
+  // The live editor (live/live_editor.h): its conversions, with the
+  // client's context (its following text) as of the last call of
+  // SetLiveContext().
+  virtual live::ConversionProvider* GetLiveProvider() = 0;
+  virtual void SetLiveContext(const commands::Context& context) = 0;
+  // The supplemental model is converting in the background: what is shown
+  // may still change (see Output.refresh_after_ms).
+  virtual bool IsBackgroundBusy() const = 0;
+  // What is shown, as spans over the preedit: the live suggestion while
+  // composing (romaji still being typed as the last span), the chosen
+  // candidates while converting.
+  virtual std::vector<live::Span> GetLiveSpans(
+      const composer::Composer& composer) const = 0;
 
   // Move the focus of candidates.
   virtual void CandidateNext(const composer::Composer& composer) = 0;

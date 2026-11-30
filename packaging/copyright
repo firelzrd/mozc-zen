@@ -1,0 +1,40 @@
+fcitx5-mozc-zen
+
+Mozc (https://github.com/google/mozc) with the fcitx5 frontend of
+fcitx/mozc (https://github.com/fcitx/mozc), live conversion and the zenz
+neural kana-kanji conversion model on llama.cpp.
+
+Mozc: BSD-3-Clause, Copyright Google Inc.; Mozc Zen changes Copyright
+Masahito Suzuki. Full text below.
+
+fcitx5 frontend (src/unix/fcitx5): LGPL-2.1-or-later, Copyright CSSlayer
+<wengxt@gmail.com>. See https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html.
+
+llama.cpp / ggml (statically linked): MIT, Copyright The ggml authors.
+
+The models (zenz, ReazonSpeech, Silero VAD) are in fcitx5-mozc-zen-data;
+see its copyright file.
+
+Voice input:
+sherpa-onnx (usr/lib/mozc-zen/libsherpa-onnx-mozczen.so): Apache-2.0,
+Copyright Xiaomi Corporation and the k2-fsa authors; it contains, statically
+linked, ONNX Runtime (MIT, Copyright Microsoft Corporation) with its
+dependencies (abseil, protobuf, and others; Apache-2.0 / BSD-3-Clause),
+kaldi-native-fbank, kaldi-decoder and kaldifst (Apache-2.0), OpenFst
+(Apache-2.0), sentencepiece (Apache-2.0), kissfft (BSD-3-Clause) and
+utf8proc (MIT).
+Apache-2.0: /usr/share/common-licenses/Apache-2.0 (Debian, Ubuntu) or
+/usr/share/licenses/ of the system.
+
+Full license texts: /usr/share/doc/fcitx5-mozc-zen/licenses/ (Mozc, its
+dictionary data with the IPAdic / ICOT and Okinawa dictionary notices,
+llama.cpp, sherpa-onnx, ONNX Runtime with its ThirdPartyNotices).
+
+Mozc's dictionary data carries the licenses listed in
+src/data/dictionary_oss/README.txt of the Mozc source.
+
+----------------------------------------------------------------------
+Mozc license (BSD-3-Clause):
+
+----------------------------------------------------------------------
+Mozc license (BSD-3-Clause): /usr/share/doc/fcitx5-mozc-zen/licenses/mozc-LICENSE

@@ -1,0 +1,71 @@
+#!/bin/bash
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of the copyright holder nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Builds Mozc Zen's packages for a distribution here, in a container of it
+# (as .github/workflows/release.yml does on GitHub):
+#   scripts/build_packages_local [DISTRO [OUT_DIR]]
+# DISTRO: ubuntu22.04 (default), ubuntu24.04, debian12. The container image
+# with the build dependencies (mozc-zen-builder:DISTRO) is made once and
+# kept, so later builds need no package server; the downloads and Bazel's
+# outputs are kept in $MOZC_ZEN_CACHE (default ~/.cache/mozc-zen-build/cache).
+# MOZC_ZEN_MIRROR: the Debian/Ubuntu mirror for making the image (default the
+# distribution's own).
+set -euo pipefail
+TOP=$(cd "$(dirname "$0")/.." && pwd)
+DISTRO=${1:-ubuntu22.04}
+OUT=$(realpath -m "${2:-$HOME/.cache/mozc-zen-build/out/$DISTRO}")
+CACHE=${MOZC_ZEN_CACHE:-$HOME/.cache/mozc-zen-build/cache}
+case "$DISTRO" in
+  ubuntu22.04) BASE=ubuntu:22.04 ;;
+  ubuntu24.04) BASE=ubuntu:24.04 ;;
+  debian12) BASE=debian:12 ;;
+  *) echo "unknown distribution: $DISTRO" >&2; exit 1 ;;
+esac
+IMAGE=mozc-zen-builder:$DISTRO
+if ! docker image inspect "$IMAGE" > /dev/null 2>&1 ||
+   [ "$TOP/packaging/install_deps.sh" -nt "$CACHE/.builder-$DISTRO" ]; then
+  echo "== making $IMAGE"
+  docker build -q -t "$IMAGE" -f - "$TOP/packaging" <<DOCKERFILE
+FROM $BASE
+ENV DEBIAN_FRONTEND=noninteractive
+RUN if [ -n "${MOZC_ZEN_MIRROR:-}" ]; then \\
+      sed -i -E "s#https?://[^ ]*(archive|security).ubuntu.com/ubuntu/?#${MOZC_ZEN_MIRROR:-}#; s#http://deb.debian.org/debian#${MOZC_ZEN_MIRROR:-}#" \\
+        /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true; \\
+    fi
+COPY install_deps.sh /install_deps.sh
+RUN /install_deps.sh $DISTRO | tail -1 > /build.env
+DOCKERFILE
+  mkdir -p "$CACHE" && touch "$CACHE/.builder-$DISTRO"
+fi
+mkdir -p "$OUT"
+docker run --rm -v "$TOP:/src" -v "$CACHE:/cache" -v "$OUT:/out" \
+  -e MOZC_ZEN_CACHE=/cache -w /src "$IMAGE" bash -c \
+  'export $(cat /build.env); rm -f /out/*; packaging/build.sh deb /out; chown -R '"$(id -u):$(id -g)"' /out'
+ls -l "$OUT"

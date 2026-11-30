@@ -1,0 +1,132 @@
+# Short-input expectation set.
+# Columns: left_context <TAB> reading <TAB> label <TAB> acceptable converted forms (|-separated)
+#   label kana   : Enter right after typing should commit the hiragana as is
+#   label kanji  : Enter should commit one of the forms
+#   label either : hiragana or one of the forms are both fine on Enter;
+#                  a single Space should reach one of the forms
+# left_context is what was committed just before in the same field ("" = none).
+#
+# --- A. usually written in kana
+	は	kana
+	が	kana
+	を	kana
+	に	kana
+	ね	kana
+	よ	kana
+	うん	kana
+	はい	kana
+	いいえ	kana
+	ええ	kana
+	そう	kana
+	まあ	kana
+	あの	kana
+	えっと	kana
+	これ	kana
+	それ	kana
+	あれ	kana
+	どれ	kana
+	ここ	kana
+	そこ	kana
+	どこ	kana
+	ちょっと	kana
+	もう	kana
+	まだ	kana
+	すごく	kana
+	とても	kana
+	やっぱり	kana
+	たぶん	kana
+	なるほど	kana
+	よろしく	kana
+	ありがとう	kana
+	すみません	kana
+	おはよう	kana
+	こんにちは	kana
+	ください	kana
+	します	kana
+	でした	kana
+	ですね	kana
+	かも	kana
+	いい	kana
+	ない	kana
+	こと	kana
+	ため	kana
+	ところ	kana
+	ほど	kana
+# --- B. usually written in kanji
+	かいぎ	kanji	会議
+	でんわ	kanji	電話
+	がっこう	kanji	学校
+	にほん	kanji	日本
+	しりょう	kanji	資料
+	きょう	kanji	今日
+	あした	kanji	明日
+	きのう	kanji	昨日|機能
+	かくにん	kanji	確認
+	れんらく	kanji	連絡
+	よてい	kanji	予定
+	じかん	kanji	時間
+	とうきょう	kanji	東京
+	おおさか	kanji	大阪
+	かいしゃ	kanji	会社
+	しごと	kanji	仕事
+	もんだい	kanji	問題
+	せつめい	kanji	説明
+	けっか	kanji	結果
+	いみ	kanji	意味
+	じぶん	kanji	自分
+	せんせい	kanji	先生
+	ともだち	kanji	友達
+	じゅんび	kanji	準備
+	たいおう	kanji	対応
+	へんしん	kanji	返信|変身
+	けんとう	kanji	検討|見当
+	しゅうせい	kanji	修正|習性
+	さぎょう	kanji	作業
+	かんきょう	kanji	環境
+# --- C. ambiguous without context (kana is safe, Space once -> a kanji form)
+	き	either	木|気|機|来
+	かい	either	会|回|貝|階
+	はし	either	橋|箸|端
+	からだ	either	体|身体
+	いし	either	医師|石|意思|意志
+	かみ	either	紙|髪|神|上
+	あめ	either	雨|飴
+	はな	either	花|鼻
+	しょう	either	章|賞|省|性
+	こう	either	校|港|項
+	きく	either	聞く|聴く|効く|菊
+	かえる	either	帰る|変える|蛙|返る
+	あつい	either	暑い|熱い|厚い
+	みる	either	見る|観る|診る
+	とる	either	取る|撮る|採る
+	かく	either	書く|描く|各|核
+	ひ	either	日|火|非
+	め	either	目|芽
+	きかい	either	機械|機会
+	こうえん	either	公園|講演|公演
+# --- D. resolved by left context
+それは君が悪い	からだ	kana
+遅刻したのは寝坊した	からだ	kana
+最近、	からだ	either	体|身体
+ご飯を食べるときは	はし	kanji	箸
+川に架かる	はし	kanji	橋
+道の	はし	either	端|橋
+明日の	かいぎ	kanji	会議
+ご確認	よろしく	kana
+髪を	きる	kanji	切る
+服を	きる	kanji	着る
+手紙を	かく	kanji	書く
+絵を	かく	kanji	描く
+雨が	ふる	kanji	降る
+お茶を	いれる	kanji	淹れる|入れる
+写真を	とる	kanji	撮る
+音楽を	きく	kanji	聴く|聞く
+今日は	あつい	kanji	暑い
+このスープは	あつい	kanji	熱い
+この本は	あつい	kanji	厚い
+新しい	きかい	either	機械|機会
+駅前の	こうえん	kanji	公園
+大学で	こうえん	kanji	講演
+そうなんだ	ね	kana
+わかりました	よろしく	kana
+明日は	はれ	kanji	晴れ

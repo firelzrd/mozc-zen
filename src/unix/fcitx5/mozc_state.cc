@@ -49,6 +49,8 @@
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "base/process.h"
 #include "base/vlog.h"
 #include "protocol/commands.pb.h"
@@ -80,7 +82,11 @@ MozcState::MozcState(InputContext* ic, MozcEngine* engine)
   }
 }
 
-MozcState::~MozcState() { MOZC_VLOG(1) << "MozcState destroyed."; }
+MozcState::~MozcState() {
+  *alive_ = false;
+  CancelVoice();
+  MOZC_VLOG(1) << "MozcState destroyed.";
+}
 
 void MozcState::UpdatePreeditMethod() {
   mozc::config::Config config;
@@ -204,6 +210,23 @@ bool MozcState::TrySendRawCommand(const mozc::commands::SessionCommand& command,
 // This function is called when users press or release a key.
 bool MozcState::ProcessKeyEvent(KeySym sym, uint32_t keycode, KeyStates state,
                                 bool layout_is_jp, bool is_key_up) {
+  // A press of a key that is already down is an automatic repeat.
+  bool auto_repeat = false;
+  if (is_key_up) {
+    pressed_keys_.erase(keycode);
+  } else {
+    auto_repeat = !pressed_keys_.insert(keycode).second;
+  }
+  if (ProcessHoldKeys(sym, keycode, state, layout_is_jp, is_key_up)) {
+    return true;
+  }
+  return ProcessKeyEventBody(sym, keycode, state, layout_is_jp, is_key_up,
+                             auto_repeat);
+}
+
+bool MozcState::ProcessKeyEventBody(KeySym sym, uint32_t keycode,
+                                    KeyStates state, bool layout_is_jp,
+                                    bool is_key_up, bool auto_repeat) {
   auto normalized_key = Key(sym, state).normalize();
   if (displayUsage_) {
     if (is_key_up) {
@@ -258,6 +281,9 @@ bool MozcState::ProcessKeyEvent(KeySym sym, uint32_t keycode, KeyStates state,
     }
   } while (false);
 
+  if (auto_repeat) {
+    event.set_is_auto_repeat(true);
+  }
   std::string error;
   mozc::commands::Output raw_response;
   if (!TrySendKeyEvent(ic_, event, &raw_response, &error)) {
@@ -271,6 +297,271 @@ bool MozcState::ProcessKeyEvent(KeySym sym, uint32_t keycode, KeyStates state,
   }
 
   return ParseResponse(raw_response);
+}
+
+using ::mozc::zen::HoldKeys;
+
+KeySym MozcState::HoldKeySym(HoldKeys::Key key) const {
+  switch (key) {
+    case HoldKeys::Key::kVoice:
+      return MozcEngine::ZenKey(engine_->zenConfig().voice_key());
+    case HoldKeys::Key::kCompletion:
+      return MozcEngine::ZenKey(engine_->zenConfig().completion_key());
+    case HoldKeys::Key::kPeek:
+      return MozcEngine::ZenKey(engine_->zenConfig().peek_key());
+    case HoldKeys::Key::kEnter:
+      return FcitxKey_Return;
+    default:
+      return FcitxKey_None;
+  }
+}
+
+HoldKeys::Context MozcState::HoldContext() const {
+  return {.ime_on = composition_mode_ != mozc::commands::DIRECT,
+          .voice_available = engine_->voice() != nullptr,
+          .completion_available = !completion_value_.empty(),
+          .peek_available = has_peek_};
+}
+
+std::unique_ptr<EventSourceTime>& MozcState::HoldTimer(HoldKeys::Timer t) {
+  return t == HoldKeys::Timer::kVoice ? voice_timer_ : tab_timer_;
+}
+
+bool MozcState::ProcessHoldKeys(KeySym sym, uint32_t keycode, KeyStates state,
+                                bool layout_is_jp, bool is_key_up) {
+  const bool plain = !state.testAny(
+      KeyStates{KeyState::Ctrl, KeyState::Alt, KeyState::Super,
+                KeyState::Shift});
+  HoldKeys::Key key = HoldKeys::Key::kOther;
+  if (plain && sym == HoldKeySym(HoldKeys::Key::kVoice)) {
+    key = HoldKeys::Key::kVoice;
+  } else if (plain && sym == HoldKeySym(HoldKeys::Key::kCompletion)) {
+    key = HoldKeys::Key::kCompletion;
+  } else if (sym != FcitxKey_None &&
+             sym == HoldKeySym(HoldKeys::Key::kPeek)) {
+    key = HoldKeys::Key::kPeek;
+  } else if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter) {
+    key = HoldKeys::Key::kEnter;
+  }
+  const HoldKeys::Effects effects =
+      hold_keys_.OnKey(key, is_key_up, HoldContext());
+  if (!ApplyHoldEffects(effects, layout_is_jp, keycode)) {
+    return false;  // the voice could not start: the key as usual
+  }
+  return effects.consumed;
+}
+
+bool MozcState::ApplyHoldEffects(const HoldKeys::Effects& effects,
+                                 bool layout_is_jp, uint32_t keycode) {
+  for (const HoldKeys::Timer t : effects.stop_timers) {
+    HoldTimer(t).reset();
+  }
+  if (effects.cancel_voice) {
+    if (mozc::voice::VoiceInput* voice = engine_->voice()) {
+      voice->Cancel();
+    }
+    ++voice_epoch_;
+    voice_partial_.clear();
+  }
+  for (const HoldKeys::Key key : effects.taps) {
+    // The event's own key keeps its keycode (on its release).
+    TapHeldKey(key, effects.taps_release, layout_is_jp,
+               effects.taps_release ? keycode : 0);
+  }
+  if (effects.start_voice) {
+    mozc::voice::VoiceInput* voice = engine_->voice();
+    if (voice == nullptr || !voice->Start()) {
+      ApplyHoldEffects(hold_keys_.CancelVoice(), layout_is_jp, 0);
+      return false;
+    }
+    StartVoice();
+  }
+  if (effects.finish_voice) {
+    FinishVoice();
+  }
+  for (const HoldKeys::Timer t : effects.start_timers) {
+    HoldTimer(t) = engine_->instance()->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC,
+        now(CLOCK_MONOTONIC) + uint64_t{1000} * engine_->voiceHoldMs(), 0,
+        [this, t, layout_is_jp](EventSourceTime*, uint64_t) {
+          ApplyHoldEffects(hold_keys_.OnTimer(t, HoldContext()),
+                           layout_is_jp, 0);
+          return true;
+        });
+  }
+  if (effects.accept_completion && !completion_value_.empty()) {
+    const std::string value = completion_value_;
+    const std::string reading = completion_reading_;
+    InsertSpokenText(value, reading);
+  }
+  if (effects.commit_peek) {
+    CommitPeek();
+  } else if (effects.redraw) {
+    DrawAll();
+  }
+  return true;
+}
+
+void MozcState::TapHeldKey(HoldKeys::Key key, bool release, bool layout_is_jp,
+                           uint32_t keycode) {
+  const KeySym sym = HoldKeySym(key);
+  if (!ProcessKeyEventBody(sym, keycode, KeyStates(), layout_is_jp,
+                           /*is_key_up=*/false, /*auto_repeat=*/false)) {
+    ic_->forwardKey(Key(sym), /*isRelease=*/false);
+    if (release) {
+      ic_->forwardKey(Key(sym), /*isRelease=*/true);
+    }
+  }
+}
+
+void MozcState::StartVoice() {
+  const uint64_t epoch = ++voice_epoch_;
+  voice_partial_.clear();
+  engine_->voice()->SetPartialCallback(
+      [this, epoch, alive = alive_](std::string text) {
+        engine_->RunOnEventLoop([this, epoch, alive, text]() {
+          if (!*alive || epoch != voice_epoch_ || !hold_keys_.listening()) {
+            return;
+          }
+          voice_partial_ = text;
+          DrawAll();
+        });
+      },
+      /*interval_ms=*/400);
+}
+
+void MozcState::FinishVoice() {
+  const uint64_t epoch = voice_epoch_;
+  engine_->voice()->Finish([this, epoch, alive = alive_](std::string text) {
+    engine_->RunOnEventLoop([this, epoch, alive, text]() {
+      if (!*alive || epoch != voice_epoch_) {
+        return;
+      }
+      hold_keys_.OnRecognized();
+      voice_partial_.clear();
+      if (!text.empty()) {
+        InsertSpokenText(text);
+      } else {
+        DrawAll();
+      }
+    });
+  });
+}
+
+void MozcState::CancelVoice() {
+  // Called on reset, focus out and destruction, which draw (or not)
+  // themselves.
+  HoldKeys::Effects effects = hold_keys_.CancelVoice();
+  effects.redraw = false;
+  ApplyHoldEffects(effects, /*layout_is_jp=*/false, 0);
+}
+
+void MozcState::InsertSpokenText(const std::string& text,
+                                 const std::string& reading) {
+  mozc::commands::Context context;
+  SurroundingTextInfo surrounding_text_info;
+  if (GetSurroundingText(ic_, &surrounding_text_info,
+                         engine_->clipboardAddon())) {
+    context.set_preceding_text(surrounding_text_info.preceding_text);
+    context.set_following_text(surrounding_text_info.following_text);
+  }
+  mozc::commands::SessionCommand command;
+  command.set_type(mozc::commands::SessionCommand::INSERT_SPOKEN_TEXT);
+  command.set_text(text);
+  if (!reading.empty()) command.set_reading(reading);
+  mozc::commands::Output raw_response;
+  if (GetClient()->SendCommandWithContext(command, context, &raw_response)) {
+    ParseResponse(raw_response);
+  } else {
+    DrawAll();
+  }
+}
+
+void MozcState::ClearCompletion() {
+  ++completion_seq_;  // drops answers on the way
+  completion_reading_.clear();
+  completion_value_.clear();
+  ApplyHoldEffects(hold_keys_.CancelCompletion(), /*layout_is_jp=*/false, 0);
+}
+
+void MozcState::UpdateCompletion(const mozc::commands::Output& output) {
+  const uint64_t seq = ++completion_seq_;
+  completion_reading_.clear();
+  completion_value_.clear();
+  if (!engine_->completionEnabled() ||
+      composition_mode_ == mozc::commands::DIRECT) {
+    return;
+  }
+  std::string reading, display;
+  if (output.has_preedit()) {
+    for (const auto& segment : output.preedit().segment()) {
+      if (segment.annotation() == mozc::commands::Preedit::Segment::HIGHLIGHT) {
+        return;  // converting: the candidates are the choice
+      }
+      reading += segment.key();
+      display += segment.value();
+    }
+    for (const char c : reading) {
+      if (absl::ascii_isalpha(static_cast<unsigned char>(c))) {
+        return;  // romaji still being typed
+      }
+    }
+  } else if (!output.has_result()) {
+    return;  // completions follow a composition or a commit
+  }
+  std::string left;
+  SurroundingTextInfo surrounding_text_info;
+  if (GetSurroundingText(ic_, &surrounding_text_info,
+                         engine_->clipboardAddon())) {
+    left = surrounding_text_info.preceding_text;
+  }
+  if (output.has_result() && !absl::EndsWith(left, output.result().value())) {
+    left += output.result().value();  // the application has not caught up
+  }
+  if (left.empty() && reading.empty()) {
+    return;
+  }
+  RequestCompletion(
+      std::move(left), std::move(reading), std::move(display),
+      [this, seq, alive = alive_](std::string reading, std::string value) {
+        engine_->RunOnEventLoop([this, seq, alive, reading, value]() {
+          if (!*alive || seq != completion_seq_ || value.empty()) {
+            return;
+          }
+          completion_reading_ = reading;
+          completion_value_ = value;
+          DrawAll();
+        });
+      });
+}
+
+void MozcState::CommitPeek() {
+  std::string error;
+  mozc::commands::Output raw_response;
+  mozc::commands::SessionCommand command;
+  command.set_type(peek_commit_);
+  if (peek_commit_ == mozc::commands::SessionCommand::SUBMIT_CANDIDATE) {
+    command.set_id(peek_candidate_id_);
+  }
+  if (TrySendRawCommand(command, &raw_response, &error)) {
+    ParseResponse(raw_response);
+  } else {
+    DrawAll();
+  }
+}
+
+void MozcState::SetPeek(Text preedit,
+                        mozc::commands::SessionCommand::CommandType commit,
+                        int32_t candidate_id) {
+  peek_preedit_ = std::move(preedit);
+  peek_commit_ = commit;
+  peek_candidate_id_ = candidate_id;
+  has_peek_ = true;
+}
+
+void MozcState::ClearPeek() {
+  peek_preedit_ = Text();
+  has_peek_ = false;
 }
 
 // This function is called from SCIM framework when users click the candidate
@@ -293,9 +584,30 @@ void MozcState::SelectCandidate(int32_t id) {
   }
 }
 
+void MozcState::RefreshSuggestion() {
+  if (preedit_.empty()) {
+    return;  // not composing
+  }
+  mozc::commands::Context context;
+  SurroundingTextInfo surrounding_text_info;
+  if (GetSurroundingText(ic_, &surrounding_text_info,
+                         engine_->clipboardAddon())) {
+    context.set_preceding_text(surrounding_text_info.preceding_text);
+    context.set_following_text(surrounding_text_info.following_text);
+  }
+  mozc::commands::SessionCommand command;
+  command.set_type(mozc::commands::SessionCommand::REFRESH_SUGGESTION);
+  mozc::commands::Output raw_response;
+  if (GetClient()->SendCommandWithContext(command, context, &raw_response)) {
+    ParseResponse(raw_response);
+  }
+}
+
 // This function is called from SCIM framework.
 void MozcState::Reset() {
   MOZC_VLOG(1) << "resetim";
+  CancelVoice();
+  ClearCompletion();
   std::string error;
   mozc::commands::Output raw_response;
   if (TrySendCommand(mozc::commands::SessionCommand::REVERT, &raw_response,
@@ -324,12 +636,17 @@ bool MozcState::Paging(bool prev) {
 void MozcState::FocusIn() {
   MOZC_VLOG(1) << "MozcState::FocusIn()";
 
+  // Picks up user dictionary edits (only when the file changed).
+  ReloadUserDictionary();
   UpdatePreeditMethod();
   DrawAll();
 }
 
 // This function is called when the ic loses focus.
 void MozcState::FocusOut(const InputContextEvent& event) {
+  pressed_keys_.clear();  // releases may never arrive
+  CancelVoice();
+  ClearCompletion();
   MOZC_VLOG(1) << "MozcState::FocusOut()";
   std::string error;
   mozc::commands::Output raw_response;
@@ -355,6 +672,7 @@ bool MozcState::ParseResponse(const mozc::commands::Output& raw_response) {
     MOZC_VLOG(1) << "The input was not consumed by Mozc.";
   }
   OpenUrl();
+  UpdateCompletion(raw_response);
   DrawAll();
   if (oldMode != composition_mode_ && aux_.empty() && preedit_.empty() &&
       !ic_->inputPanel().candidateList()) {
@@ -407,22 +725,38 @@ void MozcState::DrawAll() {
     aux += aux_;
     aux += "]";
   }
+  if (!live_guide_.empty() && engine_->zenConfig().cut_guide()) {
+    if (!aux.empty()) aux += " ";
+    aux += live_guide_;
+  }
+  if (!completion_value_.empty()) {
+    // Hold Tab to accept.
+    if (!aux.empty()) aux += " ";
+    aux += "⇥ " + completion_value_;
+  }
+  Text shown = (hold_keys_.peeking() && has_peek_) ? peek_preedit_ : preedit_;
+  if (hold_keys_.listening()) {
+    // Listening: a microphone and what has been recognized so far, after
+    // the composition.
+    shown.append("🎤" + voice_partial_, TextFormatFlag::Underline);
+    shown.setCursor(shown.textLength());
+  }
   if (ic_->capabilityFlags().test(CapabilityFlag::Preedit)) {
-    Text preedit = preedit_;
+    Text preedit = shown;
     if (*engine_->config().preeditCursorPositionAtBeginning) {
       preedit.setCursor(0);
     }
     ic_->inputPanel().setClientPreedit(preedit);
-    if (!aux_.empty()) {
+    if (!aux.empty()) {
       ic_->inputPanel().setAuxUp(Text(aux));
     }
   } else {
-    Text preedit = preedit_;
+    Text preedit = shown;
     if (!preedit.empty()) {
       preedit.append(" ");
       preedit.append(aux);
       ic_->inputPanel().setPreedit(preedit);
-    } else if (!aux_.empty()) {
+    } else if (!aux.empty()) {
       ic_->inputPanel().setAuxUp(Text(aux));
     }
   }

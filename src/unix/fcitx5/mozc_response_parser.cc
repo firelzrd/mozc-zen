@@ -43,6 +43,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -53,10 +54,12 @@
 #include "base/vlog.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
+#include "unix/fcitx5/addon_identity.h"
 #include "unix/fcitx5/i18nwrapper.h"
 #include "unix/fcitx5/mozc_engine.h"
 #include "unix/fcitx5/mozc_state.h"
 #include "unix/fcitx5/surrounding_text_util.h"
+#include "zen/peek.h"
 
 namespace fcitx {
 
@@ -87,8 +90,8 @@ class MozcCandidateWord final : public CandidateWord {
  public:
   MozcCandidateWord(int id, std::string text, std::string comment,
                     MozcEngine* engine)
-      : CandidateWord(Text(std::move(text))), id_(id), engine_(engine) {
-    setComment(Text(std::move(comment)));
+      : id_(id), engine_(engine) {
+    SetTextAndComment(*this, std::move(text), std::move(comment));
   }
 
   void select(InputContext* inputContext) const override {
@@ -97,6 +100,22 @@ class MozcCandidateWord final : public CandidateWord {
   }
 
  private:
+  // CandidateWord::setComment exists since fcitx5 5.1. With older fcitx5 the
+  // comment is shown appended to the candidate text instead.
+  template <typename W>
+  static void SetTextAndComment(W& word, std::string text,
+                                std::string comment) {
+    if constexpr (requires { word.setComment(Text()); }) {
+      word.setText(Text(std::move(text)));
+      word.setComment(Text(std::move(comment)));
+    } else {
+      if (!comment.empty()) {
+        text.append(" ").append(comment);
+      }
+      word.setText(Text(std::move(text)));
+    }
+  }
+
   int id_;
   MozcEngine* engine_;
 };
@@ -379,8 +398,9 @@ bool MozcResponseParser::ParseResponse(const mozc::commands::Output& response,
   // SWITCH_COMPOSITION_MODE request only contains mode and id fields.
   if (response.has_mode()) {
     mozc_state->SetCompositionMode(
-        response.mode(), !engine_->deactivating() &&
-                             engine_->instance()->inputMethod(ic) == "mozc");
+        response.mode(),
+        !engine_->deactivating() &&
+            engine_->instance()->inputMethod(ic) == MOZC_FCITX5_NAME);
   }
 
   if (!response.consumed()) {
@@ -393,10 +413,14 @@ bool MozcResponseParser::ParseResponse(const mozc::commands::Output& response,
     ParseResult(result, ic);
   }
 
+  mozc_state->SetLiveGuide(response.live_guide());
+
   // First, determine the cursor position.
+  mozc_state->ClearPeek();
   if (response.has_preedit()) {
     const mozc::commands::Preedit& preedit = response.preedit();
     ParsePreedit(preedit, GetCursorPosition(response), ic);
+    ParsePeek(response, ic);
   }
 
   // Then show the candidate window.
@@ -461,6 +485,19 @@ void MozcResponseParser::ParseCandidates(
 
   ic->inputPanel().setCandidateList(std::make_unique<MozcCandidateList>(
       candidates, ic, engine_, *engine_->config().verticalList));
+}
+
+void MozcResponseParser::ParsePeek(const mozc::commands::Output& response,
+                                   InputContext* ic) const {
+  const std::optional<mozc::zen::Peek> peek = mozc::zen::PeekOf(response);
+  if (!peek.has_value()) {
+    return;
+  }
+  Text text;
+  text.append(peek->text, TextFormatFlag::Underline);
+  text.setCursor(peek->text.size());
+  engine_->mozcState(ic)->SetPeek(std::move(text), peek->commit,
+                                  peek->candidate_id);
 }
 
 void MozcResponseParser::ParsePreedit(const mozc::commands::Preedit& preedit,

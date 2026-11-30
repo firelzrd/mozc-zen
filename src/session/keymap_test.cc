@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -49,9 +50,12 @@
 namespace mozc {
 namespace keymap {
 namespace {
+// The keymap style itself (without Mozc Zen's Henkan / Muhenkan IME on /
+// off over it).
 config::Config GetDefaultConfig(config::Config::SessionKeymap keymap) {
   config::Config config;
   config.set_session_keymap(keymap);
+  config.mutable_zen_config()->set_henkan_muhenkan_on_off(false);
   return config;
 }
 }  // namespace
@@ -288,6 +292,41 @@ TEST_F(KeyMapTest, GetCommand_overlay) {
     // MSIME defines HENKAN as Reconvert, but the overlay defines it as IME_ON.
     EXPECT_EQ(command, DirectInputState::Commands::IME_ON);
   }
+}
+
+TEST_F(KeyMapTest, HenkanAndMuhenkanTurnTheImeOnAndOffOverAnyKeymap) {
+  // Mozc Zen: whatever the keymap, also a custom one without the keys.
+  for (const config::Config::SessionKeymap keymap :
+       {config::Config::MSIME, config::Config::ATOK, config::Config::KOTOERI,
+        config::Config::CUSTOM}) {
+    config::Config config;
+    config.set_session_keymap(keymap);
+    if (keymap == config::Config::CUSTOM) {
+      config.set_custom_keymap_table(
+          "status\tkey\tcommand\nPrecomposition\tSpace\tInsertSpace\n");
+    }
+    KeyMapManager manager(config);
+    commands::KeyEvent henkan;
+    henkan.set_special_key(commands::KeyEvent::HENKAN);
+    DirectInputState::Commands direct;
+    EXPECT_TRUE(manager.GetCommandDirect(henkan, &direct));
+    EXPECT_EQ(direct, DirectInputState::Commands::IME_ON);
+    commands::KeyEvent muhenkan;
+    muhenkan.set_special_key(commands::KeyEvent::MUHENKAN);
+    PrecompositionState::Commands precomposition;
+    EXPECT_TRUE(manager.GetCommandPrecomposition(muhenkan, &precomposition));
+    EXPECT_EQ(precomposition, PrecompositionState::Commands::IME_OFF);
+  }
+  // Turned off: the keymap's own (MS-IME: Henkan reconverts).
+  config::Config config;
+  config.set_session_keymap(config::Config::MSIME);
+  config.mutable_zen_config()->set_henkan_muhenkan_on_off(false);
+  KeyMapManager manager(config);
+  commands::KeyEvent henkan;
+  henkan.set_special_key(commands::KeyEvent::HENKAN);
+  DirectInputState::Commands direct;
+  manager.GetCommandDirect(henkan, &direct);
+  EXPECT_NE(direct, DirectInputState::Commands::IME_ON);
 }
 
 TEST_F(KeyMapTest, GetKeyMapFileName) {

@@ -457,6 +457,12 @@ void FillPreedit(const composer::Composer& composer,
   preedit->set_is_toggleable(composer.IsToggleable());
 }
 
+void FillLivePreedit(absl::string_view key, absl::string_view value,
+                     commands::Preedit* preedit) {
+  AddSegment(key, value, PREEDIT, preedit);
+  preedit->set_cursor(static_cast<uint32_t>(Util::CharsLen(value)));
+}
+
 namespace {
 size_t GetSegmentSpan(size_t current_index, size_t focused_index,
                       const converter::Candidate& candidate) {

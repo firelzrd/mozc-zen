@@ -47,6 +47,9 @@ mozc_cc_library(
     visibility = [
         "//converter:__pkg__",
         "//engine:__pkg__",
+        "//experiments/live:__pkg__",
+        "//unix/fcitx5:__pkg__",
+        "//zen:__pkg__",
     ],
     deps = [
         "//converter:segments",

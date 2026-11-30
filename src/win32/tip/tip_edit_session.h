@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -84,6 +85,17 @@ class TipEditSession {
   static bool OnRendererCallbackAsync(TipTextService* text_service,
                                       ITfContext* context, WPARAM wparam,
                                       LPARAM lparam);
+
+  // Mozc Zen: begins an async edit session to ask the server again for what
+  // is shown (REFRESH_SUGGESTION), when it converted in the background.
+  static bool RefreshAsync(TipTextService* text_service, ITfContext* context);
+
+  // Mozc Zen: begins an async edit session for one of Mozc Zen's session
+  // commands (the voice overlay, the peek, inserting recognized speech or a
+  // completion, committing the peek); the server's output is shown.
+  static bool ZenCommandAsync(TipTextService* text_service,
+                              ITfContext* context,
+                              const commands::SessionCommand& command);
 
   // Begins an async edit session to submit the current candidate.
   static bool SubmitAsync(TipTextService* text_service, ITfContext* context);

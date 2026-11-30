@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -64,6 +65,24 @@ constexpr TF_DISPLAYATTRIBUTE kConvertedAttribute = {
     TF_ATTR_TARGET_CONVERTED  // attribute info
 };
 
+constexpr std::wstring_view kCompletionDescription =
+    L"Mozc Zen Display Attribute Completion";
+constexpr TF_DISPLAYATTRIBUTE kCompletionAttribute = {
+    {TF_CT_COLORREF, {RGB(0x99, 0x99, 0x99)}},  // text color
+    {TF_CT_NONE, {}},                           // background color
+    TF_LS_NONE,                                 // underline style
+    FALSE,                                      // underline boldness
+    {TF_CT_NONE, {}},                           // underline color
+    TF_ATTR_OTHER                               // attribute info
+};
+
+// {B42727B1-8912-404C-904C-AA69877875BC}
+constexpr GUID kDisplayAttributeCompletion = {
+    0xb42727b1,
+    0x8912,
+    0x404c,
+    {0x90, 0x4c, 0xaa, 0x69, 0x87, 0x78, 0x75, 0xbc}};
+
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 
 // {DDF5CDBA-C3FF-4BAF-B817-CC9210FAD27E}
@@ -82,19 +101,19 @@ constexpr GUID kDisplayAttributeConverted = {
 
 #else  // GOOGLE_JAPANESE_INPUT_BUILD
 
-// {84CA1E7E-3020-4D1C-8968-DDA372D1E067}
+// {43EDFA17-797E-419F-9077-AA38799932AD}
 constexpr GUID kDisplayAttributeInput = {
-    0x84ca1e7e,
-    0x3020,
-    0x4d1c,
-    {0x89, 0x68, 0xdd, 0xa3, 0x72, 0xd1, 0xe0, 0x67}};
+    0x43edfa17,
+    0x797e,
+    0x419f,
+    {0x90, 0x77, 0xaa, 0x38, 0x79, 0x99, 0x32, 0xad}};
 
-// {8A4028E5-2DCD-4365-A5DC-71F67E797437}
+// {79DC2520-B177-4FA1-9224-848EAD723063}
 constexpr GUID kDisplayAttributeConverted = {
-    0x8a4028e5,
-    0x2dcd,
-    0x4365,
-    {0xa5, 0xdc, 0x71, 0xf6, 0x7e, 0x79, 0x74, 0x37}};
+    0x79dc2520,
+    0xb177,
+    0x4fa1,
+    {0x92, 0x24, 0x84, 0x8e, 0xad, 0x72, 0x30, 0x63}};
 
 #endif  // !GOOGLE_JAPANESE_INPUT_BUILD
 
@@ -150,6 +169,14 @@ TipDisplayAttributeConverted::TipDisplayAttributeConverted()
 
 const GUID& TipDisplayAttributeConverted::guid() {
   return kDisplayAttributeConverted;
+}
+
+TipDisplayAttributeCompletion::TipDisplayAttributeCompletion()
+    : TipDisplayAttribute(kDisplayAttributeCompletion, kCompletionAttribute,
+                          kCompletionDescription) {}
+
+const GUID& TipDisplayAttributeCompletion::guid() {
+  return kDisplayAttributeCompletion;
 }
 
 }  // namespace tsf

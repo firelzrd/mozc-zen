@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -104,6 +105,13 @@ def run_wix4(args) -> None:
   redist_64bit = redist_root.joinpath(arch).joinpath(crt_subdir)
   version_file = pathlib.Path(args.version_file).resolve()
   version = mozc_version.MozcVersion(version_file)
+  # Mozc Zen: the installer has Mozc Zen's version (packaging/VERSION), not
+  # Mozc's.
+  product_version = version.GetVersionString()
+  if args.zen_version_file:
+    product_version = (
+        pathlib.Path(args.zen_version_file).read_text(encoding='utf-8').strip()
+    )
   credit_file = pathlib.Path(args.credit_file).resolve()
   document_dir = credit_file.parent
   qt_dir = pathlib.Path(args.qt_core_dll).parent.parent.resolve()
@@ -131,7 +139,7 @@ def run_wix4(args) -> None:
         f'Software\\Google\\Update\\ClientState\\{{{omaha_guid}}}'
     )
   elif branding == 'Mozc':
-    upgrade_code = 'DD94B570-B5E2-4100-9D42-61930C611D8A'
+    upgrade_code = '5534AB5F-698C-4B3F-A03E-714E19836DEB'
 
   omaha_channel_type = 'dev' if version.IsDevChannel() else 'stable'
   vs_configuration_name = 'Debug' if args.debug_build else 'Release'
@@ -141,7 +149,7 @@ def run_wix4(args) -> None:
       'build',
       '-nologo',
       '-arch', arch,
-      '-define', f'MozcVersion={version.GetVersionString()}',
+      '-define', f'MozcVersion={product_version}',
       '-define', f'UpgradeCode={upgrade_code}',
       '-define', f'OmahaGuid={omaha_guid}',
       '-define', f'OmahaClientKey={omaha_client_key}',
@@ -164,6 +172,17 @@ def run_wix4(args) -> None:
       '-out', args.output,
       '-src', args.wxs_path,
   ]
+  # Mozc Zen: the voice process and the files of @mozc_zen_files (after its
+  # marker ZEN_FILES), when there are any.
+  zen_markers = [f for f in args.zen_files if os.path.basename(f) == 'ZEN_FILES']
+  if zen_markers and len(args.zen_files) > 1:
+    zen_files_dir = (
+        pathlib.Path(zen_markers[0]).parent.joinpath('files').resolve()
+    )
+    commands += [
+        '-define', f'ZenFilesDir={zen_files_dir}',
+        '-define', f'ZenVoicePath={pathlib.Path(args.zen_voice).resolve()}',
+    ]
   if args.mozc_tip64arm and args.mozc_tip64x:
     mozc_tip64arm = pathlib.Path(args.mozc_tip64arm).resolve()
     mozc_tip64x = pathlib.Path(args.mozc_tip64x).resolve()
@@ -196,6 +215,9 @@ def main():
   parser.add_argument('--wxs_path', type=str)
   parser.add_argument('--wix_path', type=str)
   parser.add_argument('--branding', type=str)
+  parser.add_argument('--zen_voice', type=str, default='')
+  parser.add_argument('--zen_files', type=str, nargs='*', default=[])
+  parser.add_argument('--zen_version_file', type=str, default='')
   parser.add_argument(
       '--debug_build', dest='debug_build', default=False, action='store_true'
   )

@@ -2,40 +2,46 @@
 
 #include <Fcitx5/Utils/fcitx-utils/macros.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "base/file_util.h"
+#include "base/system_util.h"
 #include "config/config_handler.h"
 #include "data_manager/oss/oss_data_manager.h"
+#include "dictionary/dictionary_interface.h"
 #include "engine/engine.h"
+#include "engine/modules.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
+#include "rewriter/rewriter_interface.h"
 #include "session/key_info_util.h"
 #include "session/session_handler.h"
 #include "unix/fcitx5/mozc_client_interface.h"
+#include "zen/zen_engine.h"
+#include "zenz/zenz_supplemental_model.h"
 
 namespace fcitx {
 
 namespace {
 
-std::unique_ptr<mozc::SessionHandler> CreateSessionHandler() {
-  auto engine =
-      mozc::Engine::CreateEngine(std::make_unique<mozc::oss::OssDataManager>());
-  DCHECK_OK(engine);
-  auto result =
-      std::make_unique<mozc::SessionHandler>(std::move(engine.value()));
-  return result;
-}
-
 mozc::SessionHandler* GetSessionHandler() {
   static std::unique_ptr<mozc::SessionHandler> g_session_handler =
-      CreateSessionHandler();
+      mozc::zen::CreateZenSessionHandler();
   return g_session_handler.get();
 }
 
@@ -62,6 +68,7 @@ void MozcDirectClient::InitRequestForSvsJapanese(bool use_svs) {
   }
   request_->mutable_decoder_experiment_params()->set_variation_character_types(
       variation_types);
+  mozc::zen::ApplyZenRequest(*request_);
 }
 
 bool MozcDirectClient::EnsureSession() {
@@ -271,6 +278,48 @@ bool MozcDirectClient::LaunchTool(const std::string& mode,
   // We don't spawn a server thread as for now, so the tool is not helpful
   // anyway.
   return false;
+}
+
+void SetBackgroundUpdateCallback(std::function<void()> callback) {
+  GetSessionHandler();  // creates the model
+  if (auto* zenz = mozc::zen::Zenz()) zenz->SetUpdateCallback(std::move(callback));
+}
+
+void ReloadUserDictionary() {
+  mozc::SessionHandler* handler = GetSessionHandler();
+  if (auto* dictionary = mozc::zen::UserDictionary()) dictionary->Reload();
+  // The config, when the settings dialog saved it.
+  static std::optional<mozc::FileTimeStamp> config_time;
+  const absl::StatusOr<mozc::FileTimeStamp> time =
+      mozc::FileUtil::GetModificationTime(mozc::FileUtil::JoinPath(
+          mozc::SystemUtil::GetUserProfileDirectory(), "config1.db"));
+  if (!time.ok()) return;
+  if (!config_time.has_value()) {  // as loaded at the start
+    config_time = *time;
+    return;
+  }
+  if (*config_time == *time) return;
+  config_time = *time;
+  mozc::config::ConfigHandler::Reload();
+  mozc::commands::Command command;
+  command.mutable_input()->set_type(mozc::commands::Input::SET_CONFIG);
+  *command.mutable_input()->mutable_config() =
+      mozc::config::ConfigHandler::GetCopiedConfig();
+  handler->EvalCommand(&command);
+  LOG(INFO) << "config reloaded";
+}
+
+void RequestCompletion(
+    std::string left_context, std::string reading, std::string display,
+    std::function<void(std::string reading, std::string value)> done) {
+  mozc::zenz::ZenzSupplementalModel* zenz = mozc::zen::Zenz();
+  if (!zenz) return;
+  zenz->RequestCompletion(
+      std::move(left_context), std::move(reading), std::move(display),
+      [done = std::move(done)](
+          mozc::zenz::ZenzSupplementalModel::Completion completion) {
+        done(std::move(completion.reading), std::move(completion.value));
+      });
 }
 
 std::unique_ptr<MozcClientInterface> createClient() {

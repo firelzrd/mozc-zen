@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -316,6 +317,8 @@ HRESULT UpdateComposition(TipTextService* text_service, ITfContext* context,
       attribute = text_service->input_attribute();
     } else if (annotation == Preedit::Segment::HIGHLIGHT) {
       attribute = text_service->converted_attribute();
+    } else if (annotation == Preedit::Segment::COMPLETION) {
+      attribute = text_service->completion_attribute();
     } else {  // mozc::commands::Preedit::Segment::NONE or unknown value
       continue;
     }
@@ -643,6 +646,10 @@ HRESULT TipEditSessionImpl::UpdateContext(TipTextService* text_service,
   const HRESULT result =
       DoEditSessionInComposition(text_service, context, write_cookie, output);
   UpdateUI(text_service, context, write_cookie);
+  if (output.has_refresh_after_ms()) {
+    // Mozc Zen: the server converts in the background; ask again.
+    text_service->ScheduleRefresh(output.refresh_after_ms());
+  }
   return result;
 }
 

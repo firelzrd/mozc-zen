@@ -1,0 +1,104 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "zenz/reading_alignment.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "testing/gunit.h"
+
+namespace mozc::zenz {
+namespace {
+
+std::vector<std::string> Values(
+    const std::optional<std::vector<AlignedSpan>>& spans) {
+  std::vector<std::string> out;
+  for (const AlignedSpan& s : *spans) out.push_back(s.key + "=" + s.value);
+  return out;
+}
+
+TEST(ReadingAlignmentTest, SplitsAtSpans) {
+  auto spans = AlignToSpans("いれたてのおちゃ", "淹れたてのお茶",
+                            {"いれたての", "おちゃ"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ(Values(spans), (std::vector<std::string>{"いれたての=淹れたての",
+                                                     "おちゃ=お茶"}));
+}
+
+TEST(ReadingAlignmentTest, DifferentSegmentationOfTheSameReading) {
+  auto spans = AlignToSpans("おちゃにいれたてがあつい", "お茶に入れた手が熱い",
+                            {"おちゃに", "いれたてが", "あつい"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ(Values(spans),
+            (std::vector<std::string>{"おちゃに=お茶に", "いれたてが=入れた手が",
+                                      "あつい=熱い"}));
+}
+
+TEST(ReadingAlignmentTest, MergesSpansSplitInsideKanji) {
+  // Where a kanji run starts or ends inside it is unknown, so a Mozc
+  // boundary inside 今日晴 cannot be kept.
+  auto spans = AlignToSpans("きょうはれ", "今日晴", {"きょ", "うはれ"});
+  ASSERT_TRUE(spans.has_value());
+  ASSERT_EQ(spans->size(), 1);
+  EXPECT_EQ((*spans)[0].value, "今日晴");
+}
+
+TEST(ReadingAlignmentTest, KatakanaAndPunctuation) {
+  auto spans = AlignToSpans("からだが、まだがんばれる", "からだが、まだ頑張れる",
+                            {"からだが", "、", "まだ", "がんばれる"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ(Values(spans),
+            (std::vector<std::string>{"からだが=からだが", "、=、", "まだ=まだ",
+                                      "がんばれる=頑張れる"}));
+  auto kata = AlignToSpans("かえる", "カエル", {"かえる"});
+  ASSERT_TRUE(kata.has_value());
+  EXPECT_EQ((*kata)[0].value, "カエル");
+}
+
+TEST(ReadingAlignmentTest, KeepsTheTypedWidthOfSymbols) {
+  auto spans = AlignToSpans("（ごじゅつ）", "(後述)", {"（ごじゅつ）"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ((*spans)[0].value, "（後述）");
+}
+
+TEST(ReadingAlignmentTest, MatchSymbolForms) {
+  EXPECT_EQ(MatchSymbolForms("晴れますか?", "はれますか？"), "晴れますか？");
+  EXPECT_EQ(MatchSymbolForms("何時?会議", "なんじ?かいぎ"), "何時?会議");
+  EXPECT_EQ(MatchSymbolForms("(後述)", "（ごじゅつ）"), "（後述）");
+  EXPECT_EQ(MatchSymbolForms("A-B", "えー"), "A-B");
+}
+
+TEST(ReadingAlignmentTest, FailsOnMismatchedKana) {
+  EXPECT_FALSE(AlignToSpans("いれた", "入れる", {"いれた"}).has_value());
+}
+
+}  // namespace
+}  // namespace mozc::zenz

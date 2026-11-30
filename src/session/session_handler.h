@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -33,6 +34,7 @@
 #define MOZC_SESSION_SESSION_HANDLER_H_
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -87,6 +89,21 @@ class SessionHandler {
   // reload requests. Passing kAllowAllEngineReloadPaths ("*") allows all paths;
   // passing an empty span disables reload requests.
   void SetAllowedEngineReloadPaths(absl::Span<const absl::string_view> paths);
+
+  // Mozc Zen: applied to every request a client sets (SET_REQUEST), so that
+  // its own settings hold whatever the client sends (the Windows client sends
+  // a request of its own).
+  void SetRequestFilter(std::function<void(commands::Request&)> filter) {
+    request_filter_ = std::move(filter);
+  }
+
+  // Mozc Zen: called with every key's and command's output (`overlay`: the
+  // session shows the voice overlay or the peek), e.g. to add completions
+  // for the server's clients.
+  void SetOutputFilter(
+      std::function<void(commands::Command* command, bool overlay)> filter) {
+    output_filter_ = std::move(filter);
+  }
 
  private:
   friend class EngineReloadAccessorTestPeer;
@@ -173,6 +190,8 @@ class SessionHandler {
   std::shared_ptr<keymap::KeyMapManager> key_map_manager_;
 
   absl::BitGen bitgen_;
+  std::function<void(commands::Request&)> request_filter_;
+  std::function<void(commands::Command*, bool)> output_filter_;
 };
 
 }  // namespace mozc

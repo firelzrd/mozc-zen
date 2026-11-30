@@ -1,0 +1,198 @@
+# Mozc Zen for Windows: the installer (mozc-zen-VERSION-x64.msi) with zenz (llama.cpp),
+# voice input (sherpa-onnx) and their models,
+# built as in docs/build_mozc_in_windows.md. Runs on pushes to the windows
+# branch and by hand (Actions tab); the installer and zen_client_main.exe
+# (the engine without a frontend, for checks) are an artifact.
+name: Windows build
+
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+  # The release (release.yml) takes the installer from here.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Restore the update_deps cache
+        uses: actions/cache@v4
+        with:
+          path: src/third_party_cache
+          key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
+
+      # update_deps.py needs Python 3.14+ for the smaller Zstandard archives.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies
+        shell: pwsh
+        working-directory: .\src
+        run: python build_tools/update_deps.py
+
+      # Qt takes most of the time: built once per version of build_qt.py.
+      - name: Restore Qt
+        id: qt
+        uses: actions/cache/restore@v4
+        with:
+          path: src/third_party/qt
+          key: qt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/build_qt.py', 'src/build_tools/update_deps.py') }}
+
+      - name: Build Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        shell: pwsh
+        working-directory: .\src
+        run: |
+          python build_tools/build_qt.py --release --confirm_license
+          Remove-Item third_party\qt_src -Recurse -Force
+
+      # Saved at once, so that a later failure does not lose it.
+      - name: Save Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: src/third_party/qt
+          key: ${{ steps.qt.outputs.cache-primary-key }}
+
+      # Bazel's outputs of earlier runs: only what changed is built again.
+      - name: Restore the Bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\bazel-disk-cache
+          key: bazel-${{ runner.os }}-${{ github.sha }}
+          restore-keys: bazel-${{ runner.os }}-
+
+      - name: Restore llama.cpp
+        id: llama
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}\llama-prefix
+          key: llama-${{ runner.os }}-${{ hashFiles('packaging/fetch.sh', 'src/experiments/zenz/llama_zenz.patch', '.github/workflows/windows.yml') }}
+
+      # llama.cpp at the commit packaging/fetch.sh pins, patched for zenz's
+      # pre-tokenizer; static, with the dynamic CRT as mozc_server.
+      - name: Build llama.cpp
+        if: steps.llama.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $commit = (Select-String -Path packaging\fetch.sh -Pattern '^LLAMA_COMMIT=(.*)$').Matches[0].Groups[1].Value
+          $src = "$env:RUNNER_TEMP\llama.cpp"
+          git clone -q --filter=blob:none https://github.com/ggml-org/llama.cpp.git $src
+          git -C $src checkout -q $commit
+          git -C $src apply "$env:GITHUB_WORKSPACE\src\experiments\zenz\llama_zenz.patch"
+          cmake -S $src -B "$src\build" -A x64 `
+            -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON `
+            -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_AVX512=OFF `
+            -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF `
+            -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF `
+            -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_COMMON=OFF
+          cmake --build "$src\build" --config Release --target llama -j 4
+          $prefix = "$env:RUNNER_TEMP\llama-prefix"
+          New-Item -ItemType Directory -Force "$prefix\include", "$prefix\lib" | Out-Null
+          Copy-Item "$src\include\llama.h", "$src\ggml\include\*.h" "$prefix\include"
+          Get-ChildItem "$src\build" -Recurse -Filter *.lib | Copy-Item -Destination "$prefix\lib"
+          Get-ChildItem "$prefix\lib"
+
+      - name: Save llama.cpp
+        if: steps.llama.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\llama-prefix
+          key: ${{ steps.llama.outputs.cache-primary-key }}
+
+      - name: Use llama.cpp
+        shell: pwsh
+        run: |
+          "MOZC_LLAMA_PREFIX=$("$env:RUNNER_TEMP\llama-prefix" -replace '\\', '/')" >> $env:GITHUB_ENV
+
+      # sherpa-onnx's own Windows DLLs (voice input) and its C API header,
+      # at the version packaging/fetch.sh pins.
+      - name: Get sherpa-onnx
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path packaging\fetch.sh -Pattern '^SHERPA_V=(.*)$').Matches[0].Groups[1].Value
+          $name = "sherpa-onnx-v$v-win-x64-shared-MD-Release-no-tts-lib"
+          $root = "$env:RUNNER_TEMP\sherpa"
+          New-Item -ItemType Directory -Force "$root\include\sherpa-onnx\c-api" | Out-Null
+          curl.exe -sSL -o "$env:RUNNER_TEMP\sherpa.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$v/$name.tar.bz2"
+          tar -xf "$env:RUNNER_TEMP\sherpa.tar.bz2" -C "$env:RUNNER_TEMP"
+          Move-Item "$env:RUNNER_TEMP\$name\lib" "$root\lib"
+          curl.exe -sSL -o "$root\include\sherpa-onnx\c-api\c-api.h" "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$v/sherpa-onnx/c-api/c-api.h"
+          Get-ChildItem "$root\lib"
+          "MOZC_SHERPA_PREFIX=$($root -replace '\\', '/')" >> $env:GITHUB_ENV
+
+      # The models, pinned and checked by packaging/fetch.sh.
+      - name: Restore the models
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\zen-cache\models
+          key: models-${{ hashFiles('packaging/fetch.sh') }}
+
+      - name: Get the models
+        shell: bash
+        run: bash packaging/fetch.sh "$(cygpath -u "$RUNNER_TEMP")/zen-cache" models
+
+      # What the installer adds for Mozc Zen, laid out as installed
+      # (bazel/zen_files_repository.bzl): the sherpa-onnx DLLs, mozc-zen\
+      # (the models and words.tsv) and licenses\.
+      - name: Lay out the installer's files
+        shell: pwsh
+        run: |
+          $f = "$env:RUNNER_TEMP\zen-files"
+          New-Item -ItemType Directory -Force "$f\mozc-zen", "$f\licenses" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\zen-cache\models\*" "$f\mozc-zen" -Recurse -Force
+          Copy-Item src\data\mozc_zen\words.tsv "$f\mozc-zen"
+          Copy-Item "$env:MOZC_SHERPA_PREFIX\lib\*.dll" $f
+          Copy-Item LICENSE "$f\licenses\mozc-LICENSE.txt"
+          Copy-Item src\data\dictionary_oss\README.txt "$f\licenses\mozc-dictionary_oss-README.txt"
+          Get-ChildItem packaging\licenses | ForEach-Object { Copy-Item $_.FullName "$f\licenses\$($_.BaseName).txt" }
+          Copy-Item packaging\copyright-lm "$f\licenses\models-zenz.txt"
+          Copy-Item packaging\copyright-voice "$f\licenses\models-voice.txt"
+          $commit = (Select-String -Path packaging\fetch.sh -Pattern '^LLAMA_COMMIT=(.*)$').Matches[0].Groups[1].Value
+          curl.exe -fsSL -o "$f\licenses\llama.cpp-LICENSE.txt" "https://raw.githubusercontent.com/ggml-org/llama.cpp/$commit/LICENSE"
+          Get-ChildItem $f -Recurse | ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName.Replace($f, '') }
+          "MOZC_ZEN_FILES_DIR=$($f -replace '\\', '/')" >> $env:GITHUB_ENV
+
+      - name: Build Mozc Zen
+        shell: pwsh
+        working-directory: .\src
+        env:
+          ANDROID_NDK_HOME: ""
+        run: |
+          bazelisk build package //zen:zen_client_main //zen:hold_keys //zen:peek //voice:mozc_voice //voice:voice_client_main --config release_build --disk_cache=C:/bazel-disk-cache --repo_env=MOZC_LLAMA_PREFIX=$env:MOZC_LLAMA_PREFIX --repo_env=MOZC_SHERPA_PREFIX=$env:MOZC_SHERPA_PREFIX --repo_env=MOZC_ZEN_FILES_DIR=$env:MOZC_ZEN_FILES_DIR
+          New-Item -ItemType Directory -Force out | Out-Null
+          $version = (Get-Content ..\packaging\VERSION -Raw).Trim()
+          Copy-Item bazel-bin\win32\installer\Mozc64.msi "out\mozc-zen-$version-x64.msi"
+          Copy-Item bazel-bin\zen\zen_client_main.exe, bazel-bin\voice\voice_client_main.exe out
+          $out = (Resolve-Path out).Path
+          cmd /c "dir /s /b bazel-out\*mozc_server*.pdb bazel-out\*mozc_server*.exe bazel-out\*zen_client_main*.pdb" | ForEach-Object { $_; $c = (Split-Path (Split-Path (Split-Path $_)) -Leaf); Copy-Item $_ (Join-Path $out ($c + '-' + (Split-Path $_ -Leaf))) }
+          exit 0
+
+      # Also after a failure: what was built is not built again.
+      - name: Save the Bazel cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: C:\bazel-disk-cache
+          key: bazel-${{ runner.os }}-${{ github.sha }}
+
+      # The installer and the engine driver (zen/zen_client_main.cc).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mozc-zen-windows
+          path: src/out/*
+          if-no-files-found: error

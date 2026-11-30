@@ -255,5 +255,25 @@
         <source>DeleteSelectedCandidate</source>
         <translation>選択候補を履歴から削除</translation>
     </message>
+    <message>
+        <source>MoveCutLeft</source>
+        <translation>区切りを左に移動</translation>
+    </message>
+    <message>
+        <source>MoveCutRight</source>
+        <translation>区切りを右に移動</translation>
+    </message>
+    <message>
+        <source>MoveBlockLeft</source>
+        <translation>前のブロックへ移動</translation>
+    </message>
+    <message>
+        <source>MoveBlockRight</source>
+        <translation>次のブロックへ移動（今のブロックを確定）</translation>
+    </message>
+    <message>
+        <source>CommitReading</source>
+        <translation>読みのまま確定</translation>
+    </message>
 </context>
 </TS>

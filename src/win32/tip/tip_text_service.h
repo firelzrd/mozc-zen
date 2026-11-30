@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -61,9 +62,20 @@ class TipTextService : public IUnknown {
   // Sends UI update message to the renderer.
   virtual void PostUIUpdateMessage() = 0;
 
+  // Mozc Zen: asks the server again (REFRESH_SUGGESTION) for the focused
+  // context after `delay_ms`, as Output.refresh_after_ms says (the server
+  // converts in the background and cannot call back).
+  virtual void ScheduleRefresh(int delay_ms) = 0;
+  // Mozc Zen: the timers of the keys that act when held (tip_zen_keys.h);
+  // a timer repeats until it is stopped.
+  virtual void SetZenTimer(UINT_PTR timer, int delay_ms) = 0;
+  virtual void KillZenTimer(UINT_PTR timer) = 0;
+
   // Returns the GUID atom for the display attributes.
   virtual TfGuidAtom input_attribute() const = 0;
   virtual TfGuidAtom converted_attribute() const = 0;
+  // Mozc Zen: the completion shown after the composition (dimmed).
+  virtual TfGuidAtom completion_attribute() const = 0;
 
   // Returns the window handle of render callback window.
   // Returns nullptr if it is not available.

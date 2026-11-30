@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -71,11 +72,11 @@ TEST(TipEnumDisplayAttributesTest, NextTest) {
   const HRESULT result =
       enum_display_attribute.Next(std::size(infolist), infolist, &fetched);
   EXPECT_EQ(result, S_FALSE);
-  EXPECT_EQ(fetched, 2);
+  EXPECT_EQ(fetched, 3);  // input, converted and Mozc Zen's completion
 
   EXPECT_NE(infolist[0], nullptr);
   EXPECT_NE(infolist[1], nullptr);
-  EXPECT_EQ(infolist[2], nullptr);
+  EXPECT_NE(infolist[2], nullptr);
   EXPECT_EQ(infolist[3], nullptr);
 
   // Clean up.

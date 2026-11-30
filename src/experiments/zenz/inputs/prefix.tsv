@@ -1,0 +1,14 @@
+# whole sentence (no cut) for reference
+		きしゃのきしゃはきしゃできしゃしました
+# cut after きしゃの: prefix candidates, right context = rest reading
+	きしゃはきしゃできしゃしました	きしゃの
+# after fixing 貴社の: remainder with left context
+貴社の		きしゃはきしゃできしゃしました
+# after fixing 貴社の記者は
+貴社の記者は		きしゃできしゃしました
+# cut after おちゃにいれた (prefix candidates)
+	てがあつい	おちゃにいれた
+お茶に入れた		てがあつい
+# cut: いれた | てのおちゃ
+	てのおちゃ	いれた
+入れた		てのおちゃ

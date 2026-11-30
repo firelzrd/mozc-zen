@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -741,6 +742,29 @@ bool TipEditSession::OnRendererCallbackAsync(TipTextService* text_service,
     default:
       return false;
   }
+}
+
+bool TipEditSession::ZenCommandAsync(TipTextService* text_service,
+                                     ITfContext* context,
+                                     const SessionCommand& command) {
+  if (text_service->GetPrivateContext(context) == nullptr) {
+    return false;
+  }
+  return OnSessionCommandAsync(text_service, context, command);
+}
+
+bool TipEditSession::RefreshAsync(TipTextService* text_service,
+                                  ITfContext* context) {
+  TipPrivateContext* private_context = text_service->GetPrivateContext(context);
+  if (private_context == nullptr) {
+    return false;  // an unmanaged context
+  }
+  if (!private_context->last_output().has_preedit()) {
+    return false;  // committed or cancelled meanwhile
+  }
+  SessionCommand command;
+  command.set_type(SessionCommand::REFRESH_SUGGESTION);
+  return OnSessionCommandAsync(text_service, context, command);
 }
 
 bool TipEditSession::SubmitAsync(TipTextService* text_service,

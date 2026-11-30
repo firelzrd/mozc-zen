@@ -93,6 +93,10 @@ bool FillFooter(commands::Category category,
 void FillPreedit(const composer::Composer& composer,
                  commands::Preedit* preedit);
 
+// Fills the preedit with the converted text of live conversion.
+void FillLivePreedit(absl::string_view key, absl::string_view value,
+                     commands::Preedit* preedit);
+
 // Fill the Preedit protobuf with the contents of segments as a conversion.
 void FillConversion(const Segments& segments, size_t segment_index,
                     int candidate_id, commands::Preedit* preedit);

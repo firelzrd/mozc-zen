@@ -81,6 +81,9 @@ class SessionHandlerTool {
   bool Reload();
   bool ResetContext();
   bool UndoOrRewind(commands::Output* output);
+  bool CommitReading(commands::Output* output);
+  bool RefreshSuggestion(commands::Output* output);
+  bool InsertSpokenText(absl::string_view text, commands::Output* output);
   // Try to delete the candidate from the history.
   // The target candidate is specified with the |id|. If |id| is not specified,
   // the current focused candidate will be specified.

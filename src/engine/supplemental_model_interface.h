@@ -92,6 +92,25 @@ class SupplementalModelInterface {
   virtual void PostCorrect(const ConversionRequest& request,
                            std::vector<prediction::Result>& results) const {}
 
+  // Mozc Zen, live conversion. The display of `base`'s key (its segments as
+  // the spans) after the request's preceding text: the model's conversion
+  // (its greedy decode), if decoded; else nullopt, and
+  // with `start` it is decoded in the background (the update callback
+  // follows). Nothing is started without `start`.
+  virtual std::optional<prediction::Result> LiveDisplay(
+      const ConversionRequest& request, const prediction::Result& base,
+      bool start) const {
+    return std::nullopt;
+  }
+  // Mozc Zen: a decode runs or waits in the background (its update callback
+  // follows), for frontends that ask again instead of being called back.
+  virtual bool IsBackgroundBusy() const { return false; }
+  // Its full conversion of `base`'s key (waiting for it).
+  virtual std::optional<prediction::Result> LiveConvert(
+      const ConversionRequest& request, const prediction::Result& base) const {
+    return std::nullopt;
+  }
+
   // Performs rescoring for `results` given the context `results`.
   virtual void RescoreResults(const ConversionRequest& request,
                               absl::Span<prediction::Result> results) const {}

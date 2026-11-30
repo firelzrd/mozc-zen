@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -125,7 +126,7 @@ QString GuiUtil::ProductName() {
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
   const QString name = QObject::tr("Google Japanese Input");
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
-  const QString name = QObject::tr("Mozc");
+  const QString name = QObject::tr("Mozc Zen");
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
   return name;
 }

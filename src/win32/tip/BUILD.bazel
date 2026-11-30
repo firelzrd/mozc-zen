@@ -1,4 +1,5 @@
 # Copyright 2010-2021, Google Inc.
+# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -215,6 +216,7 @@ mozc_cc_library(
         ":tip_lang_bar_callback",
         ":tip_preferred_touch_keyboard",
         ":tip_private_context_h",
+        ":tip_zen_keys",
         ":tip_reconvert_function",
         ":tip_resource",
         ":tip_status",
@@ -357,6 +359,7 @@ mozc_cc_library(
         ":tip_surrounding_text",
         ":tip_text_service",
         ":tip_thread_context",
+        ":tip_zen_keys",
         "//base/win32:wide_char",
         "//client:client_interface",
         "//protocol:commands_cc_proto",
@@ -504,6 +507,9 @@ mozc_cc_library(
     deps = [
         ":tip_input_mode_manager",
         "//base:system_util",
+        "//base/win32:win_util",
+        "//protocol:commands_cc_proto",
+        "//zen:hold_keys",
     ],
 )
 
@@ -880,5 +886,26 @@ mozc_cc_library(
         "//base/win32:wide_char",
         "//testing:gunit",
         "@com_microsoft_wil//:wil",
+    ],
+)
+
+# Mozc Zen: the keys that act when held (voice input through mozc_voice).
+mozc_cc_library(
+    name = "tip_zen_keys",
+    srcs = ["tip_zen_keys.cc"],
+    hdrs = ["tip_zen_keys.h"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":tip_edit_session",
+        ":tip_private_context_h",
+        ":tip_text_service",
+        ":tip_thread_context",
+        "//client:client_interface",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//voice:voice_client",
+        "//zen:hold_keys",
+        "//zen:peek",
     ],
 )

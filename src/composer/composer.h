@@ -57,6 +57,13 @@ namespace composer {
 std::shared_ptr<const commands::Request> GetSharedDefaultRequest();
 
 // ComposerData is a data structure that represents the current state of the
+// Text recognized from speech, kept as the conversion of its reading.
+struct SpokenSpan {
+  size_t start = 0;  // in characters of GetQueryForPrediction()
+  std::string reading;
+  std::string value;
+};
+
 // composer. It is used by Converter, Predictor and Rewriters as a const
 // object.
 class ComposerData {
@@ -117,6 +124,13 @@ class ComposerData {
 
   absl::string_view source_text() const { return source_text_; }
 
+  // Spoken text inserted into this composition, in order. Edits may have
+  // changed the query since; users check it at `start`.
+  const std::vector<SpokenSpan>& spoken_spans() const { return spoken_spans_; }
+  void set_spoken_spans(std::vector<SpokenSpan> spans) {
+    spoken_spans_ = std::move(spans);
+  }
+
  private:
   // Composition copied from the Composer as a snapshot.
   Composition composition_;
@@ -140,6 +154,8 @@ class ComposerData {
   // Please refer to commands.proto
   std::vector<commands::SessionCommand::CompositionEvent>
       compositions_for_handwriting_;
+
+  std::vector<SpokenSpan> spoken_spans_;
 };
 
 // Composer is a class that manages the composing text. It provides methods to
@@ -263,6 +279,11 @@ class Composer final {
   // With the current implementation, prediction queries can be transliterated
   // and you will not be able to get right candidates.
   void InsertCharacterPreedit(absl::string_view input);
+
+  // Text recognized from speech: `reading` (hiragana) is inserted as
+  // preedit at the end, and `value` (what was recognized) is kept as its
+  // conversion while the query still has `reading` at that position.
+  void InsertSpokenText(absl::string_view reading, absl::string_view value);
 
   // TEST ONLY: Set preedit text to composer.
   //
@@ -395,6 +416,8 @@ class Composer final {
   // The original text for the composition.  The value is usually
   // empty, and used for reverse conversion.
   std::string source_text_;
+
+  std::vector<SpokenSpan> spoken_spans_;
 
   size_t max_length_;
 

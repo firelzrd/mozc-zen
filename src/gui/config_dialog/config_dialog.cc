@@ -30,7 +30,12 @@
 // Qt component of configure dialog for Mozc
 #include "gui/config_dialog/config_dialog.h"
 
+#include <QCoreApplication>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QMessageBox>
+#include <QStyle>
 #include <algorithm>
 #include <cstdint>
 #include <istream>
@@ -43,6 +48,7 @@
 #include "absl/log/log.h"
 #include "absl/strings/string_view.h"
 #include "base/config_file_stream.h"
+#include "base/environ.h"
 #include "base/port.h"
 #include "base/run_level.h"
 #include "client/client.h"
@@ -104,6 +110,7 @@ ConfigDialog::ConfigDialog()
       initial_use_mode_indicator_(true) {
   setupUi(this);
   setStyleSheet(QString::fromUtf8(kQss.data(), kQss.size()));
+  SetUpZenTab();
 
   // Remove the context help button (question mark button) from the window.
   Qt::WindowFlags flags = windowFlags();
@@ -318,6 +325,11 @@ ConfigDialog::ConfigDialog()
 }
 
 bool ConfigDialog::SetConfig(const config::Config& config) {
+  if (UseLocalConfig()) {
+    // The input method reads the file again when it changes.
+    config::ConfigHandler::SetConfig(config);
+    return true;
+  }
   if (!client_->CheckVersionOrRestartServer()) {
     LOG(ERROR) << "CheckVersionOrRestartServer failed";
     return false;
@@ -331,7 +343,19 @@ bool ConfigDialog::SetConfig(const config::Config& config) {
   return true;
 }
 
+// Mozc Zen runs its converter inside fcitx5, without a server: the dialog
+// reads and writes the config file of the profile instead (a server would
+// load the same profile and could overwrite its learning).
+bool ConfigDialog::UseLocalConfig() const {
+  return !Environ::GetEnv("MOZC_USER_PROFILE_DIRECTORY").empty() &&
+         !client_->PingServer();
+}
+
 bool ConfigDialog::GetConfig(config::Config* config) {
+  if (UseLocalConfig()) {
+    *config = config::ConfigHandler::GetCopiedConfig();
+    return true;
+  }
   if (!client_->CheckVersionOrRestartServer()) {
     LOG(ERROR) << "CheckVersionOrRestartServer failed";
     return false;
@@ -496,10 +520,180 @@ void GetComboboxForPreeditMethod(const QComboBox* combobox,
 }  // namespace
 
 // TODO(taku)
+namespace {
+
+// Keys that can be held for Mozc Zen's actions (X11 keysym names as stored in
+// the config; empty: none).
+struct ZenKey {
+  const char* name;
+  const char* label;
+};
+constexpr ZenKey kZenHoldKeys[] = {
+    {"space", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Space")},
+    {"Tab", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Tab")},
+    {"Henkan", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Henkan")},
+    {"Muhenkan", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Muhenkan")},
+    {"Shift_R", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Right Shift")},
+    {"Shift_L", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Left Shift")},
+    {"Control_R", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Right Ctrl")},
+    {"Alt_R", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "Right Alt")},
+    {"", QT_TRANSLATE_NOOP("mozc::gui::ConfigDialog", "None")},
+};
+
+void FillZenKeys(QComboBox* box) {
+  for (const ZenKey& key : kZenHoldKeys) {
+    box->addItem(QCoreApplication::translate("mozc::gui::ConfigDialog", key.label),
+                 QString::fromLatin1(key.name));
+  }
+}
+
+void SelectZenKey(QComboBox* box, const std::string& name) {
+  const int i = box->findData(QString::fromStdString(name));
+  box->setCurrentIndex(i >= 0 ? i : box->count() - 1);
+}
+
+QSpinBox* ZenSpinBox(int min, int max, const QString& suffix) {
+  auto* box = new QSpinBox;
+  box->setRange(min, max);
+  box->setSuffix(suffix);
+  return box;
+}
+
+}  // namespace
+
+void ConfigDialog::SetUpZenTab() {
+  auto* tab = new QWidget;
+  auto* form = new QFormLayout(tab);
+  zen_live_conversion_ =
+      new QCheckBox(tr("Live conversion (show the conversion while typing)"));
+  zen_zenz_ = new QCheckBox(tr("Neural conversion (zenz)"));
+  zen_zenz_model_ = new QComboBox;
+  zen_zenz_model_->addItem(tr("Small (standard)"));
+  zen_zenz_model_->addItem(tr("XSmall (for slow CPUs)"));
+  zen_zenz_threads_ = ZenSpinBox(0, 32, QString());
+  zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
+  zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
+  zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
+  zen_completion_key_ = new QComboBox;
+  FillZenKeys(zen_completion_key_);
+  zen_voice_ = new QCheckBox(tr("Voice input"));
+  zen_voice_key_ = new QComboBox;
+  FillZenKeys(zen_voice_key_);
+  zen_hold_ms_ = ZenSpinBox(100, 2000, tr(" ms"));
+  zen_hold_ms_->setSingleStep(50);
+  zen_voice_threads_ = ZenSpinBox(1, 16, QString());
+  zen_voice_min_level_ = ZenSpinBox(1, 500, QStringLiteral(" \u2030"));
+  zen_peek_key_ = new QComboBox;
+  FillZenKeys(zen_peek_key_);
+  zen_auto_commit_ =
+      new QCheckBox(tr("Commit finished sentences of long input by themselves"));
+  zen_auto_commit_chars_ = ZenSpinBox(20, 230, tr(" characters"));
+  zen_auto_commit_chars_->setSingleStep(10);
+  zen_henkan_muhenkan_ = new QCheckBox(
+      tr("Henkan turns the IME on and Muhenkan off (whatever the keymap)"));
+  zen_cut_guide_ = new QCheckBox(
+      tr("Show how to cancel the cut point while it is placed"));
+
+  // A setting that changes only when the input method restarts: an
+  // information icon after it says so (in a tooltip, as the setting's own).
+  const QString restart_note =
+      tr("Changes when the input method restarts (e.g. after logging in "
+         "again).");
+  auto restarts = [&](QWidget* widget) {
+    auto* row = new QWidget;
+    auto* box = new QHBoxLayout(row);
+    box->setContentsMargins(0, 0, 0, 0);
+    box->addWidget(widget, 1);
+    auto* info = new QLabel;
+    const int size = info->style()->pixelMetric(QStyle::PM_SmallIconSize);
+    info->setPixmap(info->style()
+                        ->standardIcon(QStyle::SP_MessageBoxInformation)
+                        .pixmap(size, size));
+    info->setToolTip(restart_note);
+    widget->setToolTip(restart_note);
+    box->addWidget(info);
+    return row;
+  };
+
+  // Conversion.
+  form->addRow(zen_live_conversion_);
+  form->addRow(zen_zenz_);
+  form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
+  form->addRow(tr("Conversion threads:"), restarts(zen_zenz_threads_));
+  // Committing and editing.
+  form->addRow(zen_auto_commit_);
+  form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
+  form->addRow(zen_cut_guide_);
+  // Keys: turning the IME on / off, and the keys held (the hold time is
+  // theirs: the reading, completion, voice).
+  form->addRow(zen_henkan_muhenkan_);
+  form->addRow(tr("Hold time:"), zen_hold_ms_);
+  form->addRow(tr("Hold to show the reading:"), zen_peek_key_);
+  // Completion.
+  form->addRow(zen_completion_);
+  form->addRow(tr("Offer completions from:"), zen_completion_threshold_);
+  form->addRow(tr("Hold to accept a completion:"), zen_completion_key_);
+  // Voice input.
+  form->addRow(restarts(zen_voice_));
+  form->addRow(tr("Hold to talk:"), zen_voice_key_);
+  form->addRow(tr("Speech recognition threads:"),
+               restarts(zen_voice_threads_));
+  form->addRow(tr("Silence level (quieter recordings are dropped):"),
+               zen_voice_min_level_);
+
+  configDialogTabWidget->insertTab(0, tab, tr("Mozc Zen"));
+  configDialogTabWidget->setCurrentIndex(0);
+}
+
+void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
+  zen_live_conversion_->setChecked(zen.live_conversion());
+  zen_zenz_->setChecked(zen.zenz());
+  zen_zenz_model_->setCurrentIndex(
+      zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
+  zen_zenz_threads_->setValue(zen.zenz_threads());
+  zen_completion_->setChecked(zen.completion());
+  zen_completion_threshold_->setValue(zen.completion_threshold_percent());
+  SelectZenKey(zen_completion_key_, zen.completion_key());
+  zen_voice_->setChecked(zen.voice());
+  SelectZenKey(zen_voice_key_, zen.voice_key());
+  zen_hold_ms_->setValue(zen.hold_ms());
+  zen_voice_threads_->setValue(zen.voice_threads());
+  zen_voice_min_level_->setValue(zen.voice_min_level_permille());
+  SelectZenKey(zen_peek_key_, zen.peek_key());
+  zen_auto_commit_->setChecked(zen.auto_commit());
+  zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
+  zen_cut_guide_->setChecked(zen.cut_guide());
+  zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
+}
+
+void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
+  zen->set_live_conversion(zen_live_conversion_->isChecked());
+  zen->set_zenz(zen_zenz_->isChecked());
+  zen->set_zenz_model(zen_zenz_model_->currentIndex() == 1
+                          ? config::Config::ZenConfig::XSMALL
+                          : config::Config::ZenConfig::SMALL);
+  zen->set_zenz_threads(zen_zenz_threads_->value());
+  zen->set_completion(zen_completion_->isChecked());
+  zen->set_completion_threshold_percent(zen_completion_threshold_->value());
+  zen->set_completion_key(
+      zen_completion_key_->currentData().toString().toStdString());
+  zen->set_voice(zen_voice_->isChecked());
+  zen->set_voice_key(zen_voice_key_->currentData().toString().toStdString());
+  zen->set_hold_ms(zen_hold_ms_->value());
+  zen->set_voice_threads(zen_voice_threads_->value());
+  zen->set_voice_min_level_permille(zen_voice_min_level_->value());
+  zen->set_peek_key(zen_peek_key_->currentData().toString().toStdString());
+  zen->set_auto_commit(zen_auto_commit_->isChecked());
+  zen->set_auto_commit_chars(zen_auto_commit_chars_->value());
+  zen->set_cut_guide(zen_cut_guide_->isChecked());
+  zen->set_henkan_muhenkan_on_off(zen_henkan_muhenkan_->isChecked());
+}
+
 // Actually ConvertFromProto and ConvertToProto are almost the same.
 // The difference only SET_ and GET_. We would like to unify the twos.
 void ConfigDialog::ConvertFromProto(const config::Config& config) {
   base_config_ = config;
+  ZenFromProto(config.zen_config());
   // tab1
   SetComboboxForPreeditMethod(config, inputModeComboBox);
   SET_COMBOBOX(punctuationsSettingComboBox, PunctuationMethod,
@@ -583,6 +777,7 @@ void ConfigDialog::ConvertFromProto(const config::Config& config) {
 
 void ConfigDialog::ConvertToProto(config::Config* config) const {
   *config = base_config_;
+  ZenToProto(config->mutable_zen_config());
 
   // tab1
   GetComboboxForPreeditMethod(inputModeComboBox, config);
@@ -701,6 +896,14 @@ void ConfigDialog::ClearUserHistory() {
     return;
   }
 
+  if (UseLocalConfig()) {
+    QMessageBox::information(
+        this, windowTitle(),
+        tr("The input method keeps the history itself: to clear it, quit "
+           "fcitx5 and remove the history files (segment.db, boundary.db, "
+           "user_history.db) from ~/.config/mozc-zen."));
+    return;
+  }
   client_->CheckVersionOrRestartServer();
 
   if (!client_->ClearUserHistory() || !client_->ClearUserPrediction()) {

@@ -36,6 +36,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "converter/segments.h"
+#include "engine/supplemental_model_interface.h"
 #include "request/conversion_request.h"
 
 namespace mozc {
@@ -161,6 +162,12 @@ class ConverterInterface {
 
   // Syncs user-modified context.
   virtual void CommitContext(const ConversionRequest& request) const = 0;
+
+  // The supplemental model (e.g. zenz) if one is loaded, else nullptr.
+  virtual const engine::SupplementalModelInterface* GetLoadedSupplementalModel()
+      const {
+    return nullptr;
+  }
 
  protected:
   ConverterInterface() = default;

@@ -255,5 +255,25 @@
         <source>DeleteSelectedCandidate</source>
         <translation>Remove selected candidate from history</translation>
     </message>
+    <message>
+        <source>MoveCutLeft</source>
+        <translation>Move the cut left</translation>
+    </message>
+    <message>
+        <source>MoveCutRight</source>
+        <translation>Move the cut right</translation>
+    </message>
+    <message>
+        <source>MoveBlockLeft</source>
+        <translation>Move to the previous block</translation>
+    </message>
+    <message>
+        <source>MoveBlockRight</source>
+        <translation>Move to the next block (fix this one)</translation>
+    </message>
+    <message>
+        <source>CommitReading</source>
+        <translation>Commit the reading</translation>
+    </message>
 </context>
 </TS>

@@ -1,0 +1,233 @@
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of the copyright holder nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Live conversion's cut and blocks through the live editor
+# (live/live_editor.h). The test engine has no supplemental model: the
+# conversions are Mozc's.
+
+SET_CONFIG	preedit_method	ROMAN
+SET_CONFIG	session_keymap	MSIME
+SEND_KEY	ON
+RESET_CONTEXT
+SWITCH_COMPOSITION_MODE	HIRAGANA
+SET_REQUEST	enable_live_conversion	true
+# The keys are the conversion keymap's (MS-IME here): Shift+Left / Right
+# resize, so they move the cut; Left / Right move between the blocks.
+
+# Shift+Left from the end: the block before the cut as its reading, the rest as
+# it was shown.
+SEND_KEYS	watashinonamae
+EXPECT_PREEDIT	私の名前
+SEND_KEY	Shift Left
+EXPECT_PREEDIT_IN_DETAIL	わたしのなま	得
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
+# Space converts the block; Enter commits up to it, the rest stays as shown
+# and another Enter commits it.
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
+SEND_KEY	Enter
+EXPECT_RESULT	私
+EXPECT_PREEDIT_IN_DETAIL	の	名前
+SEND_KEY	Enter
+EXPECT_RESULT	の名前
+EXPECT_PREEDIT	
+
+# Shift+Right from the end starts before the first character; Delete and typing
+# edit there.
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Right
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_KEY	Delete
+EXPECT_PREEDIT_IN_DETAIL	たしの	名前
+SEND_KEY	a
+EXPECT_PREEDIT_IN_DETAIL	あ	たしの	名前
+SEND_KEY	Enter
+EXPECT_RESULT	あ
+SEND_KEY	ESC
+SEND_KEY	ESC
+EXPECT_PREEDIT	
+
+# Backspace before the cut; typing at it, romaji pending in the block.
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Backspace
+EXPECT_PREEDIT_IN_DETAIL	わた	の	名前
+SEND_KEY	k
+EXPECT_PREEDIT_IN_DETAIL	わたｋ	の	名前
+SEND_KEY	u
+EXPECT_PREEDIT_IN_DETAIL	わたく	の	名前
+# Esc: composing again.
+SEND_KEY	ESC
+EXPECT_PREEDIT	わ拓の名前
+SEND_KEY	ESC
+
+# Right fixes the block and moves on; the rest in phrases.
+SEND_KEYS	watashinonamaehanakanodesu
+SEND_KEY	Shift Right
+SEND_KEY	Shift Right
+SEND_KEY	Shift Right
+SEND_KEY	Shift Right
+SEND_KEY	Right
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前は	中ノです
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
+SEND_KEY	Left
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
+SEND_KEY	Enter
+EXPECT_RESULT	私
+SEND_KEY	Enter
+EXPECT_RESULT	の名前は中ノです
+
+# Typing after Enter on a block: composing again with the rest.
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+SEND_KEY	Enter
+EXPECT_RESULT	私のな
+SEND_KEY	a
+EXPECT_PREEDIT	前あ
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Left / Right right after typing: moving between the phrases shown;
+# Space converts the focused one.
+SEND_KEYS	watashinonamaehanakanodesu
+EXPECT_PREEDIT	私の名前は中ノです
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	私の	名前は	中ノです
+SEND_KEY	Left
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
+SEND_KEY	Enter
+EXPECT_RESULT	私の名前は
+SEND_KEY	Enter
+EXPECT_RESULT	中ノです
+
+# Left / Right move between the blocks, Shift+Left / Right the cut.
+SEND_KEYS	watashinonamae
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	私の	名前
+SEND_KEY	Shift Left
+EXPECT_PREEDIT_IN_DETAIL	私の	なま	得
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Backspace held from the cut: it stops at the start, nothing goes from
+# the other end.
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Backspace
+SEND_KEY	Backspace
+SEND_KEY	Backspace
+SEND_KEY	Backspace
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_AUTO_REPEAT_KEY	Backspace
+SEND_KEY	Backspace
+EXPECT_PREEDIT_IN_DETAIL	の	名前
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Enter on the last block commits everything and leaves nothing behind.
+SEND_KEYS	tenkaitibutoukai
+SEND_KEY	Shift Left
+SEND_KEY	Right
+SEND_KEY	Enter
+EXPECT_RESULT	天下一部透過い
+EXPECT_PREEDIT	
+
+# Space goes on through all the candidates of the block, also past one in
+# hiragana.
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	ワタシ	の	名前
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# The cut stops at an end while the key auto-repeats and wraps around on a
+# fresh press.
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Right
+EXPECT_PREEDIT_IN_DETAIL	わたしのなまえ
+SEND_AUTO_REPEAT_KEY	Shift Right
+EXPECT_PREEDIT_IN_DETAIL	わたしのなまえ
+SEND_KEY	Shift Right
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Home: the cut before the first character, from composing.
+SEND_KEYS	watashinonamae
+SEND_KEY	Home
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_KEY	Delete
+SEND_KEY	a
+EXPECT_PREEDIT_IN_DETAIL	あ	たしの	名前
+SEND_KEY	Enter
+EXPECT_RESULT	あ
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Every keymap style by its own keys: ATOK binds the arrows to resizing
+# (the cut) and Shift+arrows to moving between the segments (the blocks).
+SET_CONFIG	session_keymap	ATOK
+SEND_KEYS	watashinonamaehanakanodesu
+SEND_KEY	Left
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	わたしのなまえはなかの	です
+SEND_KEY	Shift Right
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
+SEND_KEY	ESC
+SEND_KEY	ESC
+SET_CONFIG	session_keymap	MSIME
+
+# From the whole-sentence candidates (Space), Shift+Left starts the cut.
+SEND_KEYS	watashinonamae
+SEND_KEY	Space
+SEND_KEY	Shift Left
+EXPECT_PREEDIT_IN_DETAIL	わたしのなま	得
+SEND_KEY	ESC
+SEND_KEY	ESC

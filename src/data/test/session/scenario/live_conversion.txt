@@ -1,0 +1,101 @@
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of the copyright holder nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Live conversion (Request.enable_live_conversion): while composing, the top
+# suggestion for the whole reading is the preedit, and Enter commits it. The
+# cut and blocks: live_editor.txt.
+
+SET_CONFIG	preedit_method	ROMAN
+SET_CONFIG	session_keymap	MSIME
+SEND_KEY	ON
+RESET_CONTEXT
+SWITCH_COMPOSITION_MODE	HIRAGANA
+SET_REQUEST	enable_live_conversion	true
+
+SEND_KEYS	suiminjikann
+EXPECT_PREEDIT	睡眠時間
+SEND_KEY	Enter
+EXPECT_RESULT	睡眠時間
+
+# Space goes through whole-sentence candidates: one segment, unlike the
+# segmented conversion without live conversion (several segments below).
+SEND_KEYS	watashinonamaehanakanodesu
+SEND_KEY	Space
+EXPECT_SEGMENTS_SIZE	1
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Space lists conversions of the typed reading only; Tab predicts, including
+# completions of longer readings.
+SEND_KEYS	aisyou
+SEND_KEY	Tab
+EXPECT_IN_ALL_CANDIDATE_WORDS	相性診断
+SEND_KEY	ESC
+SEND_KEY	ESC
+SEND_KEYS	aisyou
+SEND_KEY	Space
+EXPECT_NOT_IN_ALL_CANDIDATE_WORDS	相性診断
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Punctuation keeps live conversion (the query has "?" where the preedit
+# shows "？").
+SEND_KEYS	suiminjikann?
+EXPECT_PREEDIT	睡眠時間？
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Pending romaji is shown after the converted text, and Enter commits what
+# is shown.
+SEND_KEYS	suiminjikank
+EXPECT_PREEDIT	睡眠時間ｋ
+SEND_KEY	Enter
+EXPECT_RESULT	睡眠時間ｋ
+
+# REFRESH_SUGGESTION recomputes the same display.
+SEND_KEYS	suiminjikann
+REFRESH_SUGGESTION
+EXPECT_PREEDIT	睡眠時間
+SEND_KEY	ESC
+
+# COMMIT_READING commits the kana even though the conversion is shown.
+SEND_KEYS	suiminjikann
+EXPECT_PREEDIT	睡眠時間
+COMMIT_READING
+EXPECT_RESULT	すいみんじかん
+
+# Without live conversion the kana is shown and committed.
+SET_REQUEST	enable_live_conversion	false
+SEND_KEYS	suiminjikann
+EXPECT_PREEDIT	すいみんじかん
+SEND_KEY	Enter
+EXPECT_RESULT	すいみんじかん
+SEND_KEYS	watashinonamaehanakanodesu
+SEND_KEY	Space
+EXPECT_SEGMENTS_SIZE	3

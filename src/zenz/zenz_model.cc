@@ -1,0 +1,637 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "zenz/zenz_model.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
+#include "absl/synchronization/mutex.h"
+#include "base/strings/japanese.h"
+#include "base/util.h"
+
+#ifdef MOZC_HAVE_LLAMA
+#include "llama.h"
+#endif  // MOZC_HAVE_LLAMA
+
+namespace mozc::zenz {
+namespace {
+
+// Special tags of the zenz prompt (U+EE00..U+EE07).
+constexpr absl::string_view kInputTag = "\xEE\xB8\x80";         // U+EE00
+constexpr absl::string_view kOutputTag = "\xEE\xB8\x81";        // U+EE01
+constexpr absl::string_view kContextTag = "\xEE\xB8\x82";       // U+EE02
+constexpr absl::string_view kRightContextTag = "\xEE\xB8\x87";  // U+EE07
+
+// Last `n` characters of `s`.
+std::string Suffix(absl::string_view s, int n) {
+  const size_t len = Util::CharsLen(s);
+  if (len <= static_cast<size_t>(n)) return std::string(s);
+  return std::string(Util::Utf8SubString(s, len - n));
+}
+
+std::string Prefix(absl::string_view s, int n) {
+  return std::string(Util::Utf8SubString(s, 0, n));
+}
+
+}  // namespace
+
+// zenz's control tags (U+EE00 input, U+EE01 output, ..., U+EE08 the
+// alignment separator) are not text; the model sometimes writes one at the
+// end of the output ("武闘会" + U+EE08, drawn as a stray glyph).
+bool IsTag(char32_t c) { return c >= 0xEE00 && c <= 0xEEFF; }
+
+std::string StripTags(absl::string_view s) {
+  std::string out;
+  for (absl::string_view rest = s; !rest.empty();) {
+    size_t n = 0;
+    const char32_t c = Util::Utf8ToCodepoint(rest, &n);
+    n = std::max<size_t>(n, 1);
+    if (!IsTag(c)) out.append(rest.substr(0, n));
+    rest.remove_prefix(n);
+  }
+  return out;
+}
+
+std::string HiraganaToKatakana(absl::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  for (absl::string_view rest = s; !rest.empty();) {
+    size_t n = 0;
+    Util::Utf8ToCodepoint(rest, &n);
+    absl::string_view ch = rest.substr(0, std::max<size_t>(n, 1));
+    rest.remove_prefix(ch.size());
+    if (ch.size() == 3) {
+      uint32_t cp = ((ch[0] & 0x0F) << 12) | ((ch[1] & 0x3F) << 6) |
+                    (ch[2] & 0x3F);
+      if (cp >= 0x3041 && cp <= 0x3096) {
+        cp += 0x60;
+        out += static_cast<char>(0xE0 | (cp >> 12));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+        continue;
+      }
+    }
+    out.append(ch);
+  }
+  return out;
+}
+
+#ifdef MOZC_HAVE_LLAMA
+
+struct ZenzModel::Impl {
+  Options options;
+  llama_model* model = nullptr;
+  llama_context* ctx = nullptr;
+  const llama_vocab* vocab = nullptr;
+  int n_vocab = 0;
+  int n_seq_max = 0;
+  llama_token end_token = -1;  // "</s>"
+
+  // ConvertGreedy's state: tokens whose key/value entries are in sequence 0
+  // (prompt followed by output), the prompt length, and the last output.
+  // Invalidated by beam search, which uses the whole memory.
+  std::vector<llama_token> cached;
+  size_t cached_prompt_len = 0;
+  std::vector<llama_token> last_output;
+  ZenzModel::GreedyResult last_result;
+
+  ~Impl() {
+    if (ctx) llama_free(ctx);
+    if (model) llama_model_free(model);
+  }
+
+  std::vector<llama_token> Tokenize(const std::string& text) const {
+    std::vector<llama_token> tokens(text.size() + 8);
+    int n = llama_tokenize(vocab, text.data(), text.size(), tokens.data(),
+                           tokens.size(), /*add_special=*/true,
+                           /*parse_special=*/false);
+    if (n < 0) {
+      tokens.resize(-n);
+      n = llama_tokenize(vocab, text.data(), text.size(), tokens.data(),
+                         tokens.size(), true, false);
+    }
+    tokens.resize(std::max(n, 0));
+    return tokens;
+  }
+
+  std::string Piece(llama_token t) const {
+    char buf[64];
+    const int n = llama_token_to_piece(vocab, t, buf, sizeof(buf), 0, false);
+    return n > 0 ? std::string(buf, n) : std::string();
+  }
+
+  bool IsEnd(llama_token t) const {
+    return t == end_token || llama_vocab_is_eog(vocab, t);
+  }
+
+  std::string BuildPrompt(absl::string_view left_context,
+                          absl::string_view right_context,
+                          absl::string_view reading) const;
+};
+
+namespace {
+
+// log-sum-exp over the logits.
+double LogSumExp(const float* logits, int n) {
+  const float mx = *std::max_element(logits, logits + n);
+  double sum = 0;
+  for (int i = 0; i < n; ++i) sum += std::exp(logits[i] - mx);
+  return mx + std::log(sum);
+}
+
+}  // namespace
+
+absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
+    const std::string& gguf_path, const Options& options) {
+  static const bool backend_initialized = [] {
+    llama_log_set([](ggml_log_level level, const char* text, void*) {
+      // GGML_LOG_LEVEL_CONT (progress dots) is numerically above ERROR.
+      if (level == GGML_LOG_LEVEL_ERROR) LOG(ERROR) << "llama: " << text;
+    }, nullptr);
+    llama_backend_init();
+    return true;
+  }();
+  (void)backend_initialized;
+
+  auto impl = std::make_unique<Impl>();
+  impl->options = options;
+  llama_model_params mp = llama_model_default_params();
+  impl->model = llama_model_load_from_file(gguf_path.c_str(), mp);
+  if (!impl->model) {
+    return absl::NotFoundError(absl::StrCat("cannot load zenz model: ", gguf_path));
+  }
+  // Enough sequences for two banks of beams plus the prompt.
+  constexpr int kMaxBeam = 8;
+  impl->n_seq_max = 2 * kMaxBeam + 1;
+  llama_context_params cp = llama_context_default_params();
+  cp.n_ctx = 4096;
+  cp.n_batch = 512;
+  cp.n_ubatch = 512;
+  cp.n_seq_max = impl->n_seq_max;
+  cp.n_threads = options.n_threads;
+  cp.n_threads_batch = options.n_threads;
+  cp.kv_unified = true;
+  impl->ctx = llama_init_from_model(impl->model, cp);
+  if (!impl->ctx) {
+    return absl::InternalError("cannot create llama context");
+  }
+  impl->vocab = llama_model_get_vocab(impl->model);
+  impl->n_vocab = llama_vocab_n_tokens(impl->vocab);
+  for (int i = 0; i < impl->n_vocab; ++i) {
+    if (std::strcmp(llama_vocab_get_text(impl->vocab, i), "</s>") == 0) {
+      impl->end_token = i;
+      break;
+    }
+  }
+  LOG(INFO) << "zenz model loaded: " << gguf_path << " vocab=" << impl->n_vocab;
+  return std::unique_ptr<ZenzModel>(new ZenzModel(std::move(impl)));
+}
+
+std::vector<ZenzModel::Candidate> ZenzModel::Convert(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, int beam_width) {
+  absl::MutexLock lock(mutex_);
+
+  Impl& m = *impl_;
+  const int B = std::clamp(beam_width, 1, (m.n_seq_max - 1) / 2);
+
+  const std::vector<llama_token> pt =
+      m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
+  if (pt.empty() || pt.size() >= 400) return {};
+
+  llama_memory_t mem = llama_get_memory(m.ctx);
+  llama_memory_clear(mem, true);
+  m.cached.clear();  // the greedy cache is gone
+  m.cached_prompt_len = 0;
+  m.last_output.clear();
+  m.last_result = {};
+  llama_batch batch = llama_batch_init(512, 0, 1);
+  auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
+
+  batch.n_tokens = 0;
+  for (size_t i = 0; i < pt.size(); ++i) {
+    batch.token[i] = pt[i];
+    batch.pos[i] = i;
+    batch.n_seq_id[i] = 1;
+    batch.seq_id[i][0] = 0;
+    batch.logits[i] = (i + 1 == pt.size());
+    batch.n_tokens++;
+  }
+  if (llama_decode(m.ctx, batch) != 0) return {};
+
+  struct Beam {
+    std::vector<llama_token> out;
+    double lp = 0;
+    int seq = 0;
+  };
+  std::vector<Beam> beams = {Beam{}};
+  std::vector<std::vector<float>> logits(1);
+  const float* l0 = llama_get_logits_ith(m.ctx, -1);
+  logits[0].assign(l0, l0 + m.n_vocab);
+  std::vector<Beam> done;
+
+  // Outputs are rarely longer than the input in characters.
+  const int max_len = 2 * static_cast<int>(Util::CharsLen(reading)) + 8;
+  int bank = 0;
+  for (int step = 0; step < max_len && !beams.empty(); ++step) {
+    struct Expansion {
+      double lp;
+      int parent;
+      llama_token token;
+    };
+    std::vector<Expansion> exps;
+    std::vector<int> idx(m.n_vocab);
+    for (size_t bi = 0; bi < beams.size(); ++bi) {
+      const float* lg = logits[bi].data();
+      const double lse = LogSumExp(lg, m.n_vocab);
+      for (int i = 0; i < m.n_vocab; ++i) idx[i] = i;
+      std::partial_sort(idx.begin(), idx.begin() + B, idx.end(),
+                        [lg](int a, int b) { return lg[a] > lg[b]; });
+      for (int k = 0; k < B; ++k) {
+        exps.push_back({beams[bi].lp + lg[idx[k]] - lse, static_cast<int>(bi),
+                        idx[k]});
+      }
+    }
+    std::sort(exps.begin(), exps.end(),
+              [](const Expansion& a, const Expansion& b) { return a.lp > b.lp; });
+
+    std::vector<Beam> next;
+    bank ^= 1;
+    for (const Expansion& e : exps) {
+      if (static_cast<int>(next.size()) >= B) break;
+      if (static_cast<int>(done.size()) >= B && e.lp < done[B - 1].lp) break;
+      Beam nb = beams[e.parent];
+      nb.lp = e.lp;
+      if (m.IsEnd(e.token)) {
+        done.push_back(std::move(nb));
+        std::sort(done.begin(), done.end(),
+                  [](const Beam& a, const Beam& b) { return a.lp > b.lp; });
+        continue;
+      }
+      nb.out.push_back(e.token);
+      const int seq = 1 + bank * B + static_cast<int>(next.size());
+      llama_memory_seq_rm(mem, seq, -1, -1);
+      llama_memory_seq_cp(mem, beams[e.parent].seq, seq, -1, -1);
+      nb.seq = seq;
+      next.push_back(std::move(nb));
+    }
+    if (static_cast<int>(done.size()) >= B) {
+      bool improvable = false;
+      for (const Beam& nb : next) improvable |= nb.lp > done[B - 1].lp;
+      if (!improvable) break;
+    }
+    beams = std::move(next);
+    if (beams.empty()) break;
+
+    batch.n_tokens = 0;
+    for (size_t bi = 0; bi < beams.size(); ++bi) {
+      batch.token[bi] = beams[bi].out.back();
+      batch.pos[bi] = pt.size() + beams[bi].out.size() - 1;
+      batch.n_seq_id[bi] = 1;
+      batch.seq_id[bi][0] = beams[bi].seq;
+      batch.logits[bi] = 1;
+      batch.n_tokens++;
+    }
+    if (llama_decode(m.ctx, batch) != 0) break;
+    logits.assign(beams.size(), {});
+    for (size_t bi = 0; bi < beams.size(); ++bi) {
+      const float* lg = llama_get_logits_ith(m.ctx, bi);
+      logits[bi].assign(lg, lg + m.n_vocab);
+    }
+    // The previous bank is no longer referenced.
+    const int prev = bank ^ 1;
+    for (int s = 1 + prev * B; s < 1 + prev * B + B; ++s) {
+      llama_memory_seq_rm(mem, s, -1, -1);
+    }
+  }
+
+  std::vector<Candidate> results;
+  for (const Beam& b : done) {
+    if (static_cast<int>(results.size()) >= B) break;
+    std::string value;
+    for (llama_token t : b.out) value += m.Piece(t);
+    // A byte-level model can stop in the middle of a character.
+    if (value.empty() || !Util::IsValidUtf8(value)) continue;
+    value = StripTags(value);
+    if (value.empty()) continue;
+    results.push_back({std::move(value), b.lp});
+  }
+  return results;
+}
+
+std::string ZenzModel::Impl::BuildPrompt(absl::string_view left_context,
+                                         absl::string_view right_context,
+                                         absl::string_view reading) const {
+  std::string prompt;
+  if (!left_context.empty()) {
+    absl::StrAppend(&prompt, kContextTag,
+                    Suffix(left_context, options.max_left_context_chars));
+  }
+  if (!right_context.empty()) {
+    absl::StrAppend(&prompt, kRightContextTag,
+                    Prefix(right_context, options.max_right_context_chars));
+  }
+  absl::StrAppend(&prompt, kInputTag, HiraganaToKatakana(reading), kOutputTag);
+  return prompt;
+}
+
+ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, const std::atomic<bool>* cancel) {
+  absl::MutexLock lock(mutex_);
+  auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+  if (cancelled()) return {};
+
+  Impl& m = *impl_;
+  const std::vector<llama_token> pt =
+      m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
+  if (pt.empty() || pt.size() >= 400) return {};
+  // The same input again (one keystroke may ask more than once).
+  if (m.cached_prompt_len == pt.size() &&
+      std::equal(pt.begin(), pt.end(), m.cached.begin()) &&
+      !m.last_result.value.empty()) {
+    return m.last_result;
+  }
+  llama_memory_t mem = llama_get_memory(m.ctx);
+
+  // Reuse the cache for the common prefix with the new prompt (at least one
+  // prompt token is decoded again, for its logits).
+  size_t common = 0;
+  const size_t limit = std::min(pt.size() - 1, m.cached_prompt_len);
+  while (common < limit && m.cached[common] == pt[common]) ++common;
+  if (!llama_memory_seq_rm(mem, 0, common, -1)) {
+    llama_memory_clear(mem, true);
+    common = 0;
+  }
+  m.cached.resize(common);
+
+  // The previous output as a draft.
+  std::vector<llama_token> draft = m.last_output;
+  const int max_len = 2 * static_cast<int>(Util::CharsLen(reading)) + 8;
+  if (static_cast<int>(draft.size()) > max_len) draft.resize(max_len);
+
+  // Decode the rest of the prompt followed by the draft in one batch, with
+  // logits at the last prompt token and at every draft token (no draft if
+  // that does not fit in one batch).
+  constexpr size_t kMaxBatch = 512;  // n_batch / n_ubatch of the context
+  if (pt.size() - common + draft.size() > kMaxBatch) draft.clear();
+  const size_t n_new = pt.size() - common + draft.size();
+  llama_batch batch = llama_batch_init(std::max<size_t>(n_new, 1), 0, 1);
+  auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
+  batch.n_tokens = 0;
+  auto add = [&](llama_token t, size_t pos, bool logits) {
+    const int k = batch.n_tokens++;
+    batch.token[k] = t;
+    batch.pos[k] = pos;
+    batch.n_seq_id[k] = 1;
+    batch.seq_id[k][0] = 0;
+    batch.logits[k] = logits;
+  };
+  for (size_t i = common; i < pt.size(); ++i) add(pt[i], i, i + 1 == pt.size());
+  for (size_t i = 0; i < draft.size(); ++i) add(draft[i], pt.size() + i, true);
+  if (llama_decode(m.ctx, batch) != 0) {
+    llama_memory_clear(mem, true);
+    m.cached.clear();
+    m.cached_prompt_len = 0;
+    m.last_output.clear();
+    m.last_result = {};
+    return {};
+  }
+  m.cached.insert(m.cached.end(), pt.begin() + common, pt.end());
+  m.cached_prompt_len = pt.size();
+
+  // Logits predicting output token i: batch index (pt.size() - common - 1) + i
+  // for i <= draft.size().
+  const int first_logit = static_cast<int>(pt.size() - common) - 1;
+  std::vector<llama_token> out;
+  std::vector<double> token_probs;
+  bool ended = false;
+  auto pick = [&](const float* lg) {
+    const llama_token t =
+        static_cast<llama_token>(std::max_element(lg, lg + m.n_vocab) - lg);
+    const double p = std::exp(lg[t] - LogSumExp(lg, m.n_vocab));
+    return std::make_pair(t, p);
+  };
+  size_t accepted = 0;
+  for (; accepted <= draft.size(); ++accepted) {
+    const auto [t, p] =
+        pick(llama_get_logits_ith(m.ctx, first_logit + accepted));
+    if (m.IsEnd(t)) {
+      ended = true;
+      break;
+    }
+    out.push_back(t);
+    token_probs.push_back(p);
+    if (accepted == draft.size() || t != draft[accepted]) {
+      ++accepted;  // `t` is new; the cache holds the draft up to here
+      break;
+    }
+  }
+  // Drop the cache entries of draft tokens that were not accepted; `out`
+  // ends with a token not yet in the cache unless decoding ended.
+  const size_t in_cache = std::min(accepted, draft.size());
+  const size_t keep_out = ended ? out.size() : out.size() - 1;
+  llama_memory_seq_rm(mem, 0, pt.size() + std::min(in_cache, keep_out), -1);
+  m.cached.insert(m.cached.end(), out.begin(),
+                  out.begin() + std::min(in_cache, keep_out));
+
+  // Continue greedily.
+  while (!ended && static_cast<int>(out.size()) < max_len) {
+    if (cancelled()) {
+      // Keep what is cached as the draft; forget the memoized result, whose
+      // prompt is no longer the cached one.
+      m.last_output = out;
+      m.last_result = {};
+      return {};
+    }
+    llama_token last = out.back();
+    llama_batch one = llama_batch_get_one(&last, 1);
+    if (llama_decode(m.ctx, one) != 0) break;
+    m.cached.push_back(last);
+    const auto [t, p] = pick(llama_get_logits_ith(m.ctx, -1));
+    if (m.IsEnd(t)) break;
+    out.push_back(t);
+    token_probs.push_back(p);
+  }
+  m.last_output = out;
+
+  // Tokens -> characters with probabilities.
+  GreedyResult result;
+  std::string pending;
+  double pending_prob = 1.0;
+  for (size_t i = 0; i < out.size(); ++i) {
+    pending += m.Piece(out[i]);
+    pending_prob *= token_probs[i];
+    if (!Util::IsValidUtf8(pending)) continue;
+    bool first = true;
+    for (absl::string_view rest = pending; !rest.empty();) {
+      size_t n = 0;
+      const char32_t c = Util::Utf8ToCodepoint(rest, &n);
+      n = std::max<size_t>(n, 1);
+      if (!IsTag(c)) {
+        result.value.append(rest.substr(0, n));
+        result.char_probs.push_back(first ? pending_prob : 1.0);
+        first = false;
+      }
+      rest.remove_prefix(n);
+    }
+    pending.clear();
+    pending_prob = 1.0;
+  }
+  m.last_result = result;
+  return result;
+}
+
+ZenzModel::Prediction ZenzModel::PredictReading(
+    absl::string_view left_context, absl::string_view reading, int max_chars,
+    const std::atomic<bool>* cancel) {
+  absl::MutexLock lock(mutex_);
+  auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+  Impl& m = *impl_;
+  std::string prompt;
+  if (!left_context.empty()) {
+    absl::StrAppend(&prompt, kContextTag,
+                    Suffix(left_context, m.options.max_left_context_chars));
+  }
+  absl::StrAppend(&prompt, kInputTag, HiraganaToKatakana(reading));
+  std::vector<llama_token> tokens = m.Tokenize(prompt);
+  if (tokens.empty() || tokens.size() >= 400) return {};
+
+  llama_memory_t mem = llama_get_memory(m.ctx);
+  llama_memory_clear(mem, true);
+  m.cached.clear();  // the greedy cache is gone
+  m.cached_prompt_len = 0;
+  m.last_output.clear();
+  m.last_result = {};
+  llama_batch batch = llama_batch_init(512, 0, 1);
+  auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
+  batch.n_tokens = 0;
+  for (size_t i = 0; i < tokens.size(); ++i) {
+    batch.token[i] = tokens[i];
+    batch.pos[i] = i;
+    batch.n_seq_id[i] = 1;
+    batch.seq_id[i][0] = 0;
+    batch.logits[i] = (i + 1 == tokens.size());
+    batch.n_tokens++;
+  }
+  if (llama_decode(m.ctx, batch) != 0) return {};
+
+  Prediction prediction{.prob = 1.0};
+  std::string pending;
+  double pending_prob = 1.0;
+  int chars = 0;
+  std::vector<float> logits(m.n_vocab);
+  while (chars < max_chars) {
+    if (cancelled()) return {};
+    const float* lg = llama_get_logits_ith(m.ctx, -1);
+    logits.assign(lg, lg + m.n_vocab);
+    const double lse = LogSumExp(logits.data(), m.n_vocab);
+    // Repetition penalty as in azooKey: tokens seen recently, the closer the
+    // stronger.
+    for (size_t i = 0; i < tokens.size(); ++i) {
+      logits[tokens[i]] -= 2.0f / static_cast<float>(tokens.size() - i);
+    }
+    const llama_token t = static_cast<llama_token>(
+        std::max_element(logits.begin(), logits.end()) - logits.begin());
+    if (m.IsEnd(t)) break;
+    pending += m.Piece(t);
+    pending_prob *= std::exp(lg[t] - lse);
+    tokens.push_back(t);
+    if (Util::IsValidUtf8(pending)) {
+      // Only the reading (katakana, ー, punctuation) continues the input; the
+      // output tag or anything else ends it.
+      const bool punctuation = pending == "、" || pending == "。" ||
+                               pending == "！" || pending == "？";
+      if (!punctuation &&
+          (Util::GetScriptType(pending) != Util::KATAKANA ||
+           Util::CharsLen(pending) != 1)) {
+        break;
+      }
+      prediction.reading += pending;
+      prediction.prob *= pending_prob;
+      pending.clear();
+      pending_prob = 1.0;
+      ++chars;
+      if (punctuation && chars > 1) break;  // a leading one goes on
+    }
+    llama_token last = t;
+    llama_batch one = llama_batch_get_one(&last, 1);
+    if (llama_decode(m.ctx, one) != 0) break;
+  }
+  llama_memory_clear(mem, true);
+  prediction.reading = japanese::KatakanaToHiragana(prediction.reading);
+  return prediction;
+}
+
+#else  // MOZC_HAVE_LLAMA
+
+struct ZenzModel::Impl {};
+
+absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
+    const std::string& gguf_path, const Options& options) {
+  return absl::UnimplementedError("built without llama.cpp (MOZC_HAVE_LLAMA)");
+}
+
+std::vector<ZenzModel::Candidate> ZenzModel::Convert(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, int beam_width) {
+  return {};
+}
+
+ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, const std::atomic<bool>* cancel) {
+  return {};
+}
+
+ZenzModel::Prediction ZenzModel::PredictReading(
+    absl::string_view left_context, absl::string_view reading, int max_chars,
+    const std::atomic<bool>* cancel) {
+  return {};
+}
+
+#endif  // MOZC_HAVE_LLAMA
+
+ZenzModel::ZenzModel(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+ZenzModel::~ZenzModel() = default;
+
+}  // namespace mozc::zenz

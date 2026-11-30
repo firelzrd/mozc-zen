@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -314,7 +315,10 @@ bool SessionHandler::SetRequest(commands::Command* command) {
     return false;
   }
   auto request =
-      std::make_unique<const commands::Request>(command->input().request());
+      std::make_unique<commands::Request>(command->input().request());
+  if (request_filter_) {
+    request_filter_(*request);
+  }
   UpdateSessions(std::move(request));
   return true;
 }
@@ -428,6 +432,24 @@ void SessionHandler::MaybeUpdateConfig(commands::Command* command) {
   Reload(command);
 }
 
+namespace {
+
+// Mozc Zen: while the supplemental model converts in the background, what
+// is shown may still change; clients that are not called back (the
+// server's) ask again after this long.
+constexpr int kRefreshAfterMs = 40;
+
+void MaybeAskForRefresh(const session::Session& session,
+                        commands::Command* command) {
+  commands::Output* output = command->mutable_output();
+  if (output->has_preedit() &&
+      session.context().converter().IsBackgroundBusy()) {
+    output->set_refresh_after_ms(kRefreshAfterMs);
+  }
+}
+
+}  // namespace
+
 bool SessionHandler::SendKey(commands::Command* command) {
   const SessionID id = command->input().id();
   std::unique_ptr<session::Session>* session = session_map_->MutableLookup(id);
@@ -436,6 +458,10 @@ bool SessionHandler::SendKey(commands::Command* command) {
     return false;
   }
   (*session)->SendKey(command);
+  if (output_filter_) {
+    output_filter_(command, (*session)->HasZenOverlay());
+  }
+  MaybeAskForRefresh(**session, command);
   MaybeUpdateConfig(command);
   return true;
 }
@@ -459,6 +485,11 @@ bool SessionHandler::SendCommand(commands::Command* command) {
     return false;
   }
   (*session)->SendCommand(command);
+  (*session)->AddZenOverlay(command->mutable_output());
+  if (output_filter_) {
+    output_filter_(command, (*session)->HasZenOverlay());
+  }
+  MaybeAskForRefresh(**session, command);
   MaybeUpdateConfig(command);
   return true;
 }

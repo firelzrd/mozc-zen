@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -57,7 +58,7 @@ constexpr std::wstring_view kReconvertFunctionDisplayName =
     L"Google Japanese Input: Reconversion Function";
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
 constexpr std::wstring_view kReconvertFunctionDisplayName =
-    L"Mozc: Reconversion Function";
+    L"Mozc Zen: Reconversion Function";
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
 }  // namespace

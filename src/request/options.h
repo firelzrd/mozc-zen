@@ -94,6 +94,21 @@ struct ConversionOptions {
   // TODO(noriyukit): Fix such a hacky handling for realtime conversion.
   bool skip_slow_rewriters = false;
 
+  // True for the request issued on every keystroke while composing
+  // (EngineConverter::Suggest), whatever its request_type: with
+  // mixed_conversion it is PREDICTION. Lets expensive components (e.g. the
+  // zenz supplemental model) pick a cheaper path.
+  bool is_keystroke_suggestion = false;
+
+  // Mozc's conversion alone, without the supplemental model's post
+  // correction (live conversion asks the model itself).
+  bool skip_supplemental_model = false;
+
+  // Only candidates for exactly the key, no completions of longer readings
+  // (Space under live conversion): the dictionary predictor aggregates
+  // realtime conversion results only.
+  bool exact_key_only = false;
+
   // If true, partial candidates are created on prediction/suggestion.
   // For example, "私の" is created from composition "わたしのなまえ".
   bool create_partial_candidates = false;

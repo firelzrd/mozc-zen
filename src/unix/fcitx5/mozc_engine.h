@@ -23,6 +23,7 @@
 #include <fcitx-config/enum.h>
 #include <fcitx-config/option.h>
 #include <fcitx-config/rawconfig.h>
+#include <fcitx-utils/eventdispatcher.h>
 #include <fcitx-utils/handlertable.h>
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/stringutils.h>
@@ -37,6 +38,7 @@
 #include <fcitx/instance.h>
 #include <fcitx/menu.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,7 +46,9 @@
 #include "base/file_util.h"
 #include "base/system_util.h"
 #include "protocol/commands.pb.h"
+#include "protocol/config.pb.h"
 #include "unix/fcitx5/i18nwrapper.h"
+#include "voice/voice_input.h"
 #include "unix/fcitx5/mozc_client_interface.h"
 #include "unix/fcitx5/mozc_client_pool.h"
 #include "unix/fcitx5/mozc_state.h"
@@ -103,7 +107,7 @@ FCITX_CONFIGURATION(
                             toolCommand("--mode=dictionary_tool")};
     ExternalOption addTool{this, "Add Word", _("Add Word"),
                            toolCommand("--mode=word_register_dialog")};
-    ExternalOption aboutTool{this, "About Mozc", _("About Mozc"),
+    ExternalOption aboutTool{this, "About Mozc", _("About Mozc Zen"),
                              toolCommand("--mode=about_dialog")};);
 
 class MozcModeSubAction : public SimpleAction {
@@ -148,6 +152,20 @@ class MozcEngine final : public InputMethodEngineV2 {
 
   void SyncData(bool force);
 
+  // Voice input (Space held down); nullptr when unavailable.
+  mozc::voice::VoiceInput* voice() const { return voice_.get(); }
+  // How long Space must be held to start voice input.
+  // Mozc Zen's settings (the Mozc Zen tab of the settings tool), as now.
+  mozc::config::Config::ZenConfig zenConfig() const;
+  int voiceHoldMs() const { return zenConfig().hold_ms(); }
+  // A key held for one of Mozc Zen's actions (FcitxKey_None: none).
+  static KeySym ZenKey(const std::string& name);
+  // Next-phrase completions (Tab held down accepts).
+  bool completionEnabled() const { return completion_enabled_; }
+  // Runs `task` on the event loop, from any thread, unless the engine is
+  // gone by then.
+  void RunOnEventLoop(std::function<void()> task);
+
   bool deactivating() const { return deactivating_; }
   auto* parser() const { return parser_.get(); }
   auto* pool() const { return pool_.get(); }
@@ -164,6 +182,13 @@ class MozcEngine final : public InputMethodEngineV2 {
   SimpleAction toolAction_;
   std::vector<std::unique_ptr<MozcModeSubAction>> modeActions_;
   std::unique_ptr<HandlerTableEntry<EventHandler>> globalConfigReloadHandle_;
+  // Brings background model updates onto the fcitx5 event loop. Shared with
+  // the callback, which may still run on the worker thread while the engine
+  // is destroyed; `alive_` is checked on the event loop.
+  std::shared_ptr<EventDispatcher> dispatcher_;
+  std::shared_ptr<bool> alive_;
+  std::unique_ptr<mozc::voice::VoiceInput> voice_;
+  bool completion_enabled_ = true;
 
   SimpleAction configToolAction_, dictionaryToolAction_, addWordAction_,
       aboutAction_;

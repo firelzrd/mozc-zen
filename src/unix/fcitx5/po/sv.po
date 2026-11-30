@@ -113,8 +113,8 @@ msgid "Add Word"
 msgstr "Lägg till ord"
 
 #: mozc_engine.h:106 mozc_engine.cc:207
-msgid "About Mozc"
-msgstr "Om Mozc"
+msgid "About Mozc Zen"
+msgstr "Om Mozc Zen"
 
 #. We don't have a good library option for this, just do the simple
 #. replace. absl's runtime parsed format string is too copmlex.
@@ -124,8 +124,8 @@ msgid "Press %s to show usages."
 msgstr "Tryck på %s för att visa användningsinformation."
 
 #: mozc_engine.cc:156 mozc_engine.cc:157
-msgid "Mozc Settings"
-msgstr "Mozc-inställningar"
+msgid "Mozc Zen Settings"
+msgstr "Mozc Zen-inställningar"
 
 #: mozc_state.cc:460
 msgid "Press Escape to go back"

@@ -572,8 +572,10 @@ const ComposerData& Composer::EmptyComposerData() {
 }
 
 ComposerData Composer::CreateComposerData() const {
-  return ComposerData(composition_, position_, input_mode_, input_field_type_,
-                      source_text_, compositions_for_handwriting_);
+  ComposerData data(composition_, position_, input_mode_, input_field_type_,
+                    source_text_, compositions_for_handwriting_);
+  data.set_spoken_spans(spoken_spans_);
+  return data;
 }
 
 void Composer::Reset() {
@@ -788,6 +790,16 @@ void Composer::InsertCharacterPreedit(const absl::string_view input) {
   DCHECK_EQ(begin, end);
 }
 
+void Composer::InsertSpokenText(const absl::string_view reading,
+                                const absl::string_view value) {
+  if (reading.empty()) return;
+  MoveCursorToEnd();
+  const size_t start = Util::CharsLen(GetQueryForPrediction());
+  InsertCharacterPreedit(reading);
+  spoken_spans_.push_back(
+      {start, std::string(reading), std::string(value.empty() ? reading : value)});
+}
+
 // Note: This method is only for test.
 void Composer::SetPreeditTextForTestOnly(const absl::string_view input) {
   composition_.SetInputMode(Transliterators::RAW_STRING);
@@ -940,10 +952,20 @@ void Composer::DeleteRange(size_t pos, size_t length) {
   for (int i = 0; i < length && pos < composition_.GetLength(); ++i) {
     DeleteAt(pos);
   }
+  // Spoken text after the range moves with the text; inside it is gone.
+  std::erase_if(spoken_spans_, [&](SpokenSpan& span) {
+    const size_t end = span.start + Util::CharsLen(span.reading);
+    if (span.start >= pos + length) {
+      span.start -= length;
+      return false;
+    }
+    return end > pos;
+  });
 }
 
 void Composer::EditErase() {
   composition_.Erase();
+  spoken_spans_.clear();
   position_ = 0;
   SetInputMode(comeback_input_mode_);
 }

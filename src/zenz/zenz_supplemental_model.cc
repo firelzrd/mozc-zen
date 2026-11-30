@@ -1,0 +1,1100 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "zenz/zenz_supplemental_model.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "absl/base/thread_annotations.h"
+#include "absl/log/log.h"
+#include "absl/strings/match.h"
+#include "absl/strings/string_view.h"
+#include "absl/synchronization/mutex.h"
+#include "base/strings/unicode.h"
+#include "base/util.h"
+#include "composer/composer.h"
+#include "dictionary/dictionary_interface.h"
+#include "dictionary/dictionary_token.h"
+#include "converter/attribute.h"
+#include "converter/inner_segment.h"
+#include "prediction/result.h"
+#include "request/conversion_request.h"
+#include "zenz/reading_alignment.h"
+#include "zenz/zenz_model.h"
+
+namespace mozc::zenz {
+namespace {
+
+constexpr absl::string_view kTrailingPunctuation[] = {"。", "、", "！", "？",
+                                                       "!", "?", ".", ","};
+
+// The model sometimes ends a sentence with punctuation that was not typed.
+std::string StripAddedPunctuation(absl::string_view key, std::string value) {
+  for (bool stripped = true; stripped;) {
+    stripped = false;
+    for (absl::string_view p : kTrailingPunctuation) {
+      if (absl::EndsWith(value, p) && !absl::EndsWith(key, p)) {
+        value.resize(value.size() - p.size());
+        stripped = true;
+      }
+    }
+  }
+  return value;
+}
+
+}  // namespace
+
+namespace {
+
+// `result` (a conversion of `reading`) cut to the conversion of `prefix`, a
+// prefix of `reading`: whole aligned pieces up to the cut, then the rest of
+// `prefix` in kana (a piece cut inside a kanji run, e.g. 会議 -> かい).
+std::optional<ZenzModel::GreedyResult> TruncateToReading(
+    const std::string& reading, const ZenzModel::GreedyResult& result,
+    const std::string& prefix) {
+  std::vector<std::string> chars;
+  for (absl::string_view rest = reading; !rest.empty();) {
+    size_t n = 0;
+    Util::Utf8ToCodepoint(rest, &n);
+    n = std::max<size_t>(n, 1);
+    chars.emplace_back(rest.substr(0, n));
+    rest.remove_prefix(n);
+  }
+  // One span per reading character; pieces come out merged per kanji run.
+  const std::optional<std::vector<AlignedSpan>> pieces =
+      AlignToSpans(reading, result.value, chars);
+  if (!pieces.has_value()) return std::nullopt;
+  ZenzModel::GreedyResult out;
+  size_t key_bytes = 0, value_chars = 0;
+  for (const AlignedSpan& p : *pieces) {
+    if (key_bytes + p.key.size() > prefix.size()) break;
+    key_bytes += p.key.size();
+    out.value += p.value;
+    const size_t n = Util::CharsLen(p.value);
+    for (size_t i = 0; i < n; ++i) {
+      out.char_probs.push_back(value_chars + i < result.char_probs.size()
+                                   ? result.char_probs[value_chars + i]
+                                   : 1.0);
+    }
+    value_chars += n;
+  }
+  const absl::string_view kana = absl::string_view(prefix).substr(key_bytes);
+  out.value.append(kana);
+  out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
+  return out;
+}
+
+// The conversion of `key` from `result` (a conversion of `reading`), where
+// `key` continues `reading` from byte `begin`: the aligned pieces of
+// `result` from there (up to `key`), then the rest of `key` in kana. All
+// kana if `begin` cuts a kanji run.
+ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
+                                         const ZenzModel::GreedyResult& result,
+                                         size_t begin, const std::string& key) {
+  ZenzModel::GreedyResult out;
+  std::vector<std::string> chars;
+  for (absl::string_view rest = reading; !rest.empty();) {
+    size_t n = 0;
+    Util::Utf8ToCodepoint(rest, &n);
+    n = std::max<size_t>(n, 1);
+    chars.emplace_back(rest.substr(0, n));
+    rest.remove_prefix(n);
+  }
+  size_t key_bytes = 0;  // of `key` covered by `out`
+  if (const std::optional<std::vector<AlignedSpan>> pieces =
+          AlignToSpans(reading, result.value, chars)) {
+    size_t bytes = 0, value_chars = 0;
+    bool started = false;
+    for (const AlignedSpan& p : *pieces) {
+      const size_t n = Util::CharsLen(p.value);
+      if (bytes == begin) started = true;
+      if (started) {
+        if (key_bytes + p.key.size() > key.size() ||
+            key.compare(key_bytes, p.key.size(), p.key) != 0) {
+          break;
+        }
+        out.value += p.value;
+        for (size_t i = 0; i < n; ++i) {
+          out.char_probs.push_back(value_chars + i < result.char_probs.size()
+                                       ? result.char_probs[value_chars + i]
+                                       : 1.0);
+        }
+        key_bytes += p.key.size();
+      }
+      bytes += p.key.size();
+      value_chars += n;
+    }
+    if (!started) {
+      out = {};
+      key_bytes = 0;
+    }
+  }
+  const absl::string_view kana = absl::string_view(key).substr(key_bytes);
+  out.value.append(kana);
+  out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
+  return out;
+}
+
+}  // namespace
+
+struct ZenzSupplementalModel::Async {
+  struct Job {
+    std::string left, right, key;
+    bool operator==(const Job&) const = default;
+  };
+
+  absl::Mutex mutex;
+  std::function<void()> callback ABSL_GUARDED_BY(mutex);
+  std::optional<Job> pending ABSL_GUARDED_BY(mutex);
+  // The latest finished result and its input.
+  std::optional<Job> done_job ABSL_GUARDED_BY(mutex);
+  ZenzModel::GreedyResult done ABSL_GUARDED_BY(mutex);
+  bool stop ABSL_GUARDED_BY(mutex) = false;
+  std::atomic<bool> cancel{false};
+  // The decode running (since when), and how long decodes take (a moving
+  // average), for not cancelling one that is well under way.
+  bool running ABSL_GUARDED_BY(mutex) = false;
+  Job running_job ABSL_GUARDED_BY(mutex);
+  std::chrono::steady_clock::time_point running_since ABSL_GUARDED_BY(mutex);
+  double decode_ms ABSL_GUARDED_BY(mutex) = 0;
+  std::thread worker;
+  std::optional<CompletionJob> completion ABSL_GUARDED_BY(mutex);
+  // Decodes of readings before a spoken part (not the one being typed).
+  std::deque<std::pair<Job, ZenzModel::GreedyResult>> memo
+      ABSL_GUARDED_BY(mutex);
+  // The latest finished background decodes, newest first.
+  std::deque<std::pair<Job, ZenzModel::GreedyResult>> recent
+      ABSL_GUARDED_BY(mutex);
+
+};
+
+ZenzSupplementalModel::ZenzSupplementalModel(std::unique_ptr<ZenzModel> model,
+                                             const Options& options)
+    : model_(std::move(model)),
+      options_(options),
+      async_(std::make_unique<Async>()) {}
+
+ZenzSupplementalModel::~ZenzSupplementalModel() {
+  {
+    absl::MutexLock lock(async_->mutex);
+    async_->stop = true;
+    async_->callback = nullptr;
+  }
+  async_->cancel = true;
+  if (async_->worker.joinable()) async_->worker.join();
+}
+
+void ZenzSupplementalModel::SetUpdateCallback(std::function<void()> callback) {
+  absl::MutexLock lock(async_->mutex);
+  async_->callback = std::move(callback);
+  if (async_->callback && !async_->worker.joinable() && model_) {
+    async_->worker = std::thread([this] { WorkerLoop(); });
+  }
+}
+
+bool ZenzSupplementalModel::IsBackgroundBusy() const {
+  absl::MutexLock lock(async_->mutex);
+  return async_->running || async_->pending.has_value();
+}
+
+void ZenzSupplementalModel::WorkerLoop() {
+  Async& a = *async_;
+  while (true) {
+    Async::Job job;
+    std::optional<CompletionJob> completion;
+    {
+      absl::MutexLock lock(a.mutex);
+      a.mutex.Await(absl::Condition(
+          +[](Async* a) ABSL_EXCLUSIVE_LOCKS_REQUIRED(a->mutex) {
+            return a->stop || a->pending.has_value() ||
+                   a->completion.has_value();
+          },
+          &a));
+      if (a.stop) return;
+      if (!a.pending.has_value()) {
+        // Keystrokes first; a completion when there is none.
+        completion = *std::move(a.completion);
+        a.completion.reset();
+        a.cancel = false;
+      }
+    }
+    if (completion.has_value()) {
+      RunCompletion(*std::move(completion));
+      completion.reset();
+      continue;
+    }
+    {
+      absl::MutexLock lock(a.mutex);
+      if (!a.pending.has_value()) continue;
+      job = *std::move(a.pending);
+      a.pending.reset();
+      a.cancel = false;
+      // In the same lock: never seen idle between waiting and running.
+      a.running = true;
+      a.running_job = job;
+      a.running_since = std::chrono::steady_clock::now();
+    }
+    ZenzModel::GreedyResult result =
+        model_->ConvertGreedy(job.left, job.right, job.key, &a.cancel);
+    std::function<void()> callback;
+    {
+      absl::MutexLock lock(a.mutex);
+      a.running = false;
+      if (result.value.empty()) continue;  // cancelled
+      const double ms = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - a.running_since)
+                            .count();
+      a.decode_ms = a.decode_ms == 0 ? ms : 0.7 * a.decode_ms + 0.3 * ms;
+      // Kept even if a newer job waits: a recent result (e.g. for the cut a
+      // little before) still helps until the newer one is done.
+      a.done_job = std::move(job);
+      a.done = std::move(result);
+      a.recent.emplace_front(*a.done_job, a.done);
+      if (a.recent.size() > 8) a.recent.pop_back();
+      callback = a.callback;
+    }
+    if (callback) callback();
+  }
+}
+
+void ZenzSupplementalModel::RequestCompletion(
+    std::string left_context, std::string reading, std::string display,
+    std::function<void(Completion)> done) {
+  if (!model_) return;
+  absl::MutexLock lock(async_->mutex);
+  if (!async_->worker.joinable()) {
+    async_->worker = std::thread([this] { WorkerLoop(); });
+  }
+  async_->completion = CompletionJob{
+      std::move(left_context), std::move(reading), std::move(display),
+      std::move(done)};
+}
+
+void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
+  Completion completion;
+  const ZenzModel::Prediction p = model_->PredictReading(
+      job.left, job.reading, options_.completion_max_chars, &async_->cancel);
+  // Only punctuation is no completion.
+  const bool words = std::any_of(
+      p.reading.begin(), p.reading.end(),
+      [](char c) { return static_cast<unsigned char>(c) >= 0x80; }) &&
+      p.reading != "、" && p.reading != "。";
+  if (words && p.prob >= options_.completion_threshold) {
+    const ZenzModel::GreedyResult g = model_->ConvertGreedy(
+        job.left + job.display, "", p.reading, &async_->cancel);
+    if (!g.value.empty()) {
+      completion = {p.reading, g.value, p.prob};
+    }
+  }
+  {
+    absl::MutexLock lock(async_->mutex);
+    if (async_->completion.has_value()) return;  // a newer request
+  }
+  job.done(std::move(completion));
+}
+
+void ZenzSupplementalModel::CancelBackground() const {
+  absl::MutexLock lock(async_->mutex);
+  async_->pending.reset();
+  async_->cancel = true;
+}
+
+ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
+    absl::string_view left_context, absl::string_view right_context,
+    const std::string& key, const PieceOf* piece_of, bool no_wait,
+    bool peek) const {
+  Async& a = *async_;
+  Async::Job job{std::string(left_context), std::string(right_context), key};
+  {
+    absl::MutexLock lock(a.mutex);
+    if (a.callback) {
+      if (a.done_job == job) return a.done;
+      if (peek) {
+        // Only what is decoded already; nothing started or stopped.
+        for (const auto& [recent_job, recent] : a.recent) {
+          if (recent_job == job) return recent;
+        }
+        return ZenzModel::GreedyResult();
+      }
+      // Appended to the reading: show the last result plus the new kana now
+      // and decode in the background.
+      if (a.done_job.has_value() && a.done_job->left == job.left &&
+          a.done_job->right == job.right &&
+          key.size() > a.done_job->key.size() &&
+          absl::StartsWith(key, a.done_job->key)) {
+        ZenzModel::GreedyResult interim = a.done;
+        const absl::string_view added =
+            absl::string_view(key).substr(a.done_job->key.size());
+        interim.value.append(added);
+        interim.char_probs.resize(interim.char_probs.size() +
+                                      Util::CharsLen(added),
+                                  1.0);
+        a.pending = std::move(job);
+        a.cancel = true;  // the running decode is outdated
+        return interim;
+      }
+      // Deleted from the end: show the last result cut at the new end of the
+      // reading (a span cut inside a kanji run is shown in kana) and decode in
+      // the background.
+      if (a.done_job.has_value() && a.done_job->left == job.left &&
+          a.done_job->right == job.right &&
+          key.size() < a.done_job->key.size() &&
+          !key.empty() && absl::StartsWith(a.done_job->key, key)) {
+        if (std::optional<ZenzModel::GreedyResult> interim =
+                TruncateToReading(a.done_job->key, a.done, key)) {
+          a.pending = std::move(job);
+          a.cancel = true;
+          return *std::move(interim);
+        }
+      }
+      // Just cut off (long input): the new last piece of what was decoded
+      // as a whole. Show its part of the last result (or its kana) and
+      // decode it in the background, as when typing.
+      if (piece_of != nullptr && a.done_job.has_value() &&
+          a.done_job->right == job.right) {
+        for (const auto& [left, reading] : piece_of->earlier) {
+          if (a.done_job->left != left ||
+              !absl::StartsWith(a.done_job->key, reading)) {
+            continue;
+          }
+          ZenzModel::GreedyResult interim =
+              SliceFromReading(a.done_job->key, a.done, reading.size(), key);
+          a.pending = std::move(job);
+          a.cancel = true;
+          return interim;
+        }
+      }
+      if (no_wait) {
+        // Only in the background; the caller shows what it has. A recent
+        // result for this exact job is used as is.
+        for (const auto& [recent_job, recent] : a.recent) {
+          if (recent_job == job) return recent;
+        }
+        // Already being decoded: its result comes.
+        if (a.running && a.running_job == job) {
+          a.pending.reset();
+          return ZenzModel::GreedyResult();
+        }
+        // The newest job waits for the running one, unless that has only
+        // just begun (then it is replaced at once): results keep coming
+        // while the cut moves, and none is thrown away late.
+        a.pending = std::move(job);
+        const double elapsed =
+            std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - a.running_since)
+                .count();
+        if (a.running && elapsed < a.decode_ms / 2) a.cancel = true;
+        return ZenzModel::GreedyResult();
+      }
+      // Anything else: decode now (after stopping the background).
+      a.pending.reset();
+      a.cancel = true;
+    }
+  }
+  ZenzModel::GreedyResult result =
+      model_->ConvertGreedy(left_context, right_context, key);
+  absl::MutexLock lock(a.mutex);
+  if (a.callback && !result.value.empty()) {
+    a.done_job = std::move(job);
+    a.done = result;
+  }
+  return result;
+}
+
+ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
+    absl::string_view left_context, absl::string_view right_context,
+    const std::string& key) const {
+  Async& a = *async_;
+  Async::Job job{std::string(left_context), std::string(right_context), key};
+  {
+    absl::MutexLock lock(a.mutex);
+    if (a.done_job == job) return a.done;
+    for (const auto& [memo_job, result] : a.memo) {
+      if (memo_job == job) return result;
+    }
+    // A piece just cut off the one being typed (long input): its conversion
+    // is the start of the last result, no need to decode it again.
+    if (a.done_job.has_value() && a.done_job->left == job.left &&
+        a.done_job->right == job.right &&
+        a.done_job->key.size() > key.size() &&
+        absl::StartsWith(a.done_job->key, key)) {
+      if (std::optional<ZenzModel::GreedyResult> cut =
+              TruncateToReading(a.done_job->key, a.done, key);
+          cut.has_value() && cut->value.size() >= key.size() / 2) {
+        a.memo.emplace_back(job, *cut);
+        if (a.memo.size() > 32) a.memo.pop_front();
+        return *std::move(cut);
+      }
+    }
+  }
+  ZenzModel::GreedyResult result =
+      model_->ConvertGreedy(left_context, right_context, key);
+  absl::MutexLock lock(a.mutex);
+  if (!result.value.empty()) {
+    a.memo.emplace_back(std::move(job), result);
+    if (a.memo.size() > 32) a.memo.pop_front();
+  }
+  return result;
+}
+
+std::unique_ptr<ZenzSupplementalModel> ZenzSupplementalModel::CreateFromFile(
+    const std::string& gguf_path, const ZenzModel::Options& model_options,
+    const Options& options) {
+  absl::StatusOr<std::unique_ptr<ZenzModel>> model =
+      ZenzModel::Create(gguf_path, model_options);
+  if (!model.ok()) {
+    LOG(WARNING) << "zenz disabled: " << model.status();
+    return nullptr;
+  }
+  return std::make_unique<ZenzSupplementalModel>(*std::move(model), options);
+}
+
+namespace {
+
+bool IsHiragana(absl::string_view s) {
+  return Util::GetScriptType(s) == Util::HIRAGANA;
+}
+
+using Aligned = ZenzSupplementalModel::Aligned;
+
+prediction::Result MakeResult(const prediction::Result& base,
+                              const std::string& key, const Aligned& a) {
+  converter::InnerSegmentBoundaryBuilder builder;
+  for (const AlignedSpan& s : a.spans) {
+    builder.Add(s.key.size(), s.value.size(), s.key.size(), s.value.size());
+  }
+  prediction::Result r = base;
+  r.key = key;
+  r.value = a.value;
+  r.inner_segment_boundary = builder.Build(key, a.value);
+  r.attributes |= converter::Attribute::SUPPLEMENTAL_MODEL;
+  r.post_correction_prob = a.prob;
+  r.cost = base.cost - 1;
+  return r;
+}
+
+// Top conversion with the spans that the beam does not agree on (probability
+// share below `threshold`) replaced by their reading.
+Aligned GateBySpan(const std::string& key, const std::vector<Aligned>& beam,
+                   double threshold, absl::string_view preedit) {
+  const Aligned& top = beam.front();
+  std::vector<std::string> top_keys;
+  for (const AlignedSpan& s : top.spans) top_keys.push_back(s.key);
+  std::vector<double> agree(top.spans.size(), 0.0);
+  double total = 0;
+  for (const Aligned& c : beam) {
+    total += c.prob;
+    const std::optional<std::vector<AlignedSpan>> spans =
+        AlignToSpans(key, c.value, top_keys);
+    if (!spans.has_value() || spans->size() != top.spans.size()) continue;
+    for (size_t k = 0; k < spans->size(); ++k) {
+      if ((*spans)[k].value == top.spans[k].value) agree[k] += c.prob;
+    }
+  }
+  Aligned gated{.prob = top.prob};
+  for (size_t k = 0; k < top.spans.size(); ++k) {
+    const AlignedSpan& s = top.spans[k];
+    const bool keep = IsHiragana(s.value) ||
+                      (total > 0 && agree[k] / total >= threshold);
+    // A span left in kana is written as the preedit shows it ("？", not
+    // the query's "?").
+    gated.spans.push_back(
+        {s.key, keep ? s.value : MatchSymbolForms(s.key, preedit)});
+    gated.value += gated.spans.back().value;
+  }
+  return gated;
+}
+
+}  // namespace
+
+namespace {
+
+std::vector<std::string> SplitChars(absl::string_view s) {
+  std::vector<std::string> chars;
+  for (absl::string_view c : Utf8AsChars(s)) chars.emplace_back(c);
+  return chars;
+}
+
+std::string JoinChars(const std::vector<std::string>& chars, size_t begin,
+                      size_t end) {
+  std::string s;
+  for (size_t i = begin; i < end && i < chars.size(); ++i) s += chars[i];
+  return s;
+}
+
+// The parts of the reading: typed (converted by zenz) or spoken (shown as
+// recognized).
+struct Piece {
+  size_t begin = 0, end = 0;  // in characters of the key
+  std::optional<std::string> spoken;
+};
+
+std::vector<Piece> SplitBySpoken(
+    const std::vector<std::string>& key_chars,
+    const std::vector<composer::SpokenSpan>& spans) {
+  std::vector<Piece> pieces;
+  size_t pos = 0;
+  for (const composer::SpokenSpan& span : spans) {
+    const size_t len = Util::CharsLen(span.reading);
+    if (span.start < pos || span.start >= key_chars.size()) continue;
+    const size_t end = std::min(span.start + len, key_chars.size());
+    const std::string here = JoinChars(key_chars, span.start, end);
+    std::string value = span.value;
+    if (here != span.reading) {
+      // Deleted from the end into the span: the recognized text cut at the
+      // new end (a cut inside a kanji run leaves its kana).
+      if (end != key_chars.size() || !absl::StartsWith(span.reading, here)) {
+        continue;
+      }
+      const std::optional<ZenzModel::GreedyResult> cut = TruncateToReading(
+          span.reading, ZenzModel::GreedyResult{.value = span.value}, here);
+      if (!cut.has_value()) continue;
+      value = cut->value;
+    }
+    if (span.start > pos) pieces.push_back({pos, span.start, std::nullopt});
+    pieces.push_back({span.start, end, std::move(value)});
+    pos = end;
+  }
+  if (pos < key_chars.size()) pieces.push_back({pos, key_chars.size(), {}});
+  return pieces;
+}
+
+// Long input: typed pieces are also cut after the end of a sentence, and
+// after a comma with at least kMinCommaTail characters following, so that
+// each keystroke decodes only the last piece (the earlier ones are
+// remembered). On JSUT (experiments/live:chunk_eval_main, zenz-v3.2-small)
+// cutting after 。！？ loses nothing (three sentences joined: CER 5.56% vs
+// 5.64% whole; noise is about 0.2) and halves the decode time (median 219 ->
+// 115 ms on a Ryzen 7 7840HS); cutting after every 、 loses some (5.99%), with 30
+// characters following little (5.92%).
+constexpr size_t kMinCommaTail = 30;
+
+std::vector<Piece> CutLongPieces(const std::vector<std::string>& key_chars,
+                                 std::vector<Piece> pieces) {
+  std::vector<Piece> out;
+  for (Piece& piece : pieces) {
+    if (piece.spoken.has_value()) {
+      out.push_back(std::move(piece));
+      continue;
+    }
+    size_t begin = piece.begin;
+    for (size_t i = piece.begin; i + 1 < piece.end; ++i) {
+      const std::string& c = key_chars[i];
+      const bool end = c == "。" || c == "．" || c == "！" || c == "？" ||
+                       c == "!" || c == "?";
+      const bool comma = c == "、" || c == "，" || c == ",";
+      if (end || (comma && key_chars.size() - (i + 1) >= kMinCommaTail)) {
+        out.push_back({begin, i + 1, std::nullopt});
+        begin = i + 1;
+      }
+    }
+    out.push_back({begin, piece.end, std::nullopt});
+  }
+  return out;
+}
+
+bool HasSpoken(const std::vector<Piece>& pieces) {
+  return std::any_of(pieces.begin(), pieces.end(),
+                     [](const Piece& p) { return p.spoken.has_value(); });
+}
+
+// A typed piece zenz has no result for (yet), next to spoken text: Mozc's
+// segments that lie within the piece as Mozc converted them, the rest as
+// its reading. (Mozc's result for the whole reading would convert the
+// spoken text again.)
+std::vector<AlignedSpan> BasePiece(const std::vector<std::string>& key_chars,
+                                   const prediction::Result& base,
+                                   const Piece& piece) {
+  std::vector<AlignedSpan> spans;
+  auto kana = [&](size_t begin, size_t end) {
+    if (begin < end) {
+      const std::string k = JoinChars(key_chars, begin, end);
+      spans.push_back({k, k});
+    }
+  };
+  size_t pos = 0;     // in characters of the key, where Mozc's segment begins
+  size_t done = piece.begin;  // what the spans cover
+  for (const auto& seg : base.inner_segments()) {
+    const size_t len = Util::CharsLen(seg.GetKey());
+    const size_t end = pos + len;
+    if (pos >= done && end <= piece.end && len > 0 &&
+        JoinChars(key_chars, pos, end) == seg.GetKey()) {
+      kana(done, pos);
+      spans.push_back({std::string(seg.GetKey()), std::string(seg.GetValue())});
+      done = end;
+    }
+    pos = end;
+  }
+  kana(done, piece.end);
+  return spans;
+}
+
+// The span keys within [begin, end) (spans crossing the ends are cut).
+std::vector<std::string> SpanKeysIn(const std::vector<std::string>& key_chars,
+                                    const std::vector<std::string>& span_keys,
+                                    size_t begin, size_t end) {
+  std::vector<std::string> keys;
+  size_t pos = 0;
+  for (const std::string& span : span_keys) {
+    const size_t span_end = pos + Util::CharsLen(span);
+    const size_t b = std::max(pos, begin), e = std::min(span_end, end);
+    if (b < e) keys.push_back(JoinChars(key_chars, b, e));
+    pos = span_end;
+  }
+  if (keys.empty() && begin < end) {
+    keys.push_back(JoinChars(key_chars, begin, end));
+  }
+  return keys;
+}
+
+}  // namespace
+
+bool ZenzSupplementalModel::AppendTypedPiece(
+    ZenzModel::GreedyResult g, const std::string& key,
+    const std::vector<std::string>& span_keys, absl::string_view preedit,
+    Aligned& top, Aligned& gated) const {
+  if (g.value.empty()) return false;
+  // Strip punctuation that was not typed (with its probabilities).
+  const std::string stripped = StripAddedPunctuation(key, g.value);
+  g.char_probs.resize(Util::CharsLen(stripped));
+  g.value = stripped;
+  if (g.value.empty()) return false;
+  std::optional<std::vector<AlignedSpan>> spans =
+      AlignToSpans(key, g.value, span_keys);
+  if (!spans.has_value() || spans->empty()) return false;
+  size_t pos = 0;  // character offset in g.value
+  for (AlignedSpan& s : *spans) {
+    const size_t len = Util::CharsLen(s.value);
+    double conf = 1.0;
+    for (size_t i = pos; i < pos + len && i < g.char_probs.size(); ++i) {
+      conf *= g.char_probs[i];
+    }
+    pos += len;
+    top.prob *= conf;
+    s.value = MatchSymbolForms(s.value, preedit);
+    const bool keep =
+        IsHiragana(s.value) || conf >= options_.span_confidence_threshold;
+    gated.spans.push_back(
+        {s.key, keep ? s.value : MatchSymbolForms(s.key, preedit)});
+    gated.value += gated.spans.back().value;
+    top.spans.push_back(s);
+    top.value += s.value;
+  }
+  return true;
+}
+
+namespace {
+
+// Finds a token with the value.
+class HasValue : public dictionary::DictionaryInterface::Callback {
+ public:
+  explicit HasValue(absl::string_view value) : value_(value) {}
+  ResultType OnToken(absl::string_view, absl::string_view,
+                     dictionary::Token token) override {
+    if (token.value == value_) {
+      found_ = true;
+      return TRAVERSE_DONE;
+    }
+    return TRAVERSE_CONTINUE;
+  }
+  bool found() const { return found_; }
+
+ private:
+  const absl::string_view value_;
+  bool found_ = false;
+};
+
+}  // namespace
+
+std::vector<composer::SpokenSpan> ZenzSupplementalModel::FixedSpans(
+    const ConversionRequest& request, const prediction::Result& base) const {
+  std::vector<composer::SpokenSpan> spans = request.composer().spoken_spans();
+  if (user_dictionary_ != nullptr) {
+    // A user word as the content of one of Mozc's segments: Mozc favors
+    // user words, and its segments tell where one applies (a reading
+    // inside a longer word is left alone). One-character readings are too
+    // ambiguous to force.
+    size_t pos = 0;  // in characters of the key
+    for (const auto& seg : base.inner_segments()) {
+      const absl::string_view content_key = seg.GetContentKey();
+      const absl::string_view content_value = seg.GetContentValue();
+      if (Util::CharsLen(content_key) >= 2 && content_key != content_value) {
+        HasValue callback(content_value);
+        user_dictionary_->LookupExact(content_key, &callback);
+        if (callback.found() && !user_dictionary_->IsSuppressedEntry(
+                                    content_key, content_value)) {
+          spans.push_back({pos, std::string(content_key),
+                           std::string(content_value)});
+        }
+      }
+      pos += Util::CharsLen(seg.GetKey());
+    }
+  }
+  // In order; on overlaps the earlier (spoken text first) wins.
+  std::stable_sort(spans.begin(), spans.end(),
+                   [](const composer::SpokenSpan& a,
+                      const composer::SpokenSpan& b) {
+                     return a.start < b.start;
+                   });
+  return spans;
+}
+
+bool ZenzSupplementalModel::ConvertKeystroke(
+    const ConversionRequest& request, const std::string& key,
+    const prediction::Result& base,
+    const std::vector<std::string>& span_keys, absl::string_view left_context,
+    absl::string_view preedit, bool use_async, Aligned& top, Aligned& gated,
+    bool no_wait, bool peek) const {
+  top = Aligned{.prob = 1.0};
+  gated = Aligned{.prob = 1.0};
+  const std::string& right = request.context().following_text();
+  const std::vector<std::string> key_chars = SplitChars(key);
+  no_wait = no_wait && use_async;
+  // Without waiting: one background decode of the whole reading (the pieces
+  // before the last one would be decoded in the foreground).
+  const std::vector<Piece> pieces =
+      no_wait ? std::vector<Piece>{{0, key_chars.size(), std::nullopt}}
+              : CutLongPieces(key_chars,
+                              SplitBySpoken(key_chars,
+                                            FixedSpans(request, base)));
+  if (pieces.size() <= 1 && !HasSpoken(pieces)) {
+    ZenzModel::GreedyResult g =
+        use_async ? KeystrokeGreedy(left_context, right, key, nullptr, no_wait,
+                                    peek)
+                  : CachedGreedy(left_context, right, key);
+    if (!AppendTypedPiece(std::move(g), key, span_keys, preedit, top, gated)) {
+      return false;
+    }
+    gated.prob = top.prob;
+    return true;
+  }
+  // Pieces (spoken or fixed parts, long input): fixed parts are shown as
+  // they are; each typed part is converted with everything before it as the
+  // left context. Only the last part is decoded in the background (it is the
+  // one being typed); the earlier ones are remembered.
+  std::string left(left_context);
+  PieceOf piece_of;  // for the last piece
+  for (size_t i = 0; i < pieces.size(); ++i) {
+    const Piece& piece = pieces[i];
+    const std::string piece_key = JoinChars(key_chars, piece.begin, piece.end);
+    if (i + 1 < pieces.size()) {
+      // A cut before this piece: from it to the last piece.
+      piece_of.earlier.emplace_back(left, "");
+      for (auto& entry : piece_of.earlier) entry.second += piece_key;
+    }
+    if (piece.spoken.has_value()) {
+      top.spans.push_back({piece_key, *piece.spoken});
+      gated.spans.push_back(top.spans.back());
+      top.value += *piece.spoken;
+      gated.value += *piece.spoken;
+      left += *piece.spoken;
+      continue;
+    }
+    const bool last = i + 1 == pieces.size();
+    ZenzModel::GreedyResult g =
+        last && use_async
+            ? KeystrokeGreedy(left, right, piece_key,
+                              HasSpoken(pieces) ? nullptr : &piece_of)
+            : CachedGreedy(left, right, piece_key);
+    const size_t top_size = top.value.size();
+    if (!AppendTypedPiece(
+            std::move(g), piece_key,
+            SpanKeysIn(key_chars, span_keys, piece.begin, piece.end), preedit,
+            top, gated)) {
+      if (!HasSpoken(pieces)) return false;
+      // The spoken text must stay as recognized: this piece from Mozc.
+      for (AlignedSpan& span : BasePiece(key_chars, base, piece)) {
+        top.value += span.value;
+        gated.value += span.value;
+        gated.spans.push_back(span);
+        top.spans.push_back(std::move(span));
+      }
+    }
+    left += top.value.substr(top_size);
+  }
+  gated.prob = top.prob;
+  return true;
+}
+
+void ZenzSupplementalModel::PostCorrectKeystroke(
+    const ConversionRequest& request, const std::string& key,
+    const std::vector<std::string>& span_keys, absl::string_view left_context,
+    absl::string_view preedit, const prediction::Result& base,
+    std::vector<prediction::Result>& results) const {
+  Aligned top, gated;
+  if (!ConvertKeystroke(request, key, base, span_keys, left_context, preedit,
+                        /*use_async=*/true, top, gated)) {
+    return;
+  }
+  std::vector<prediction::Result> zenz_results;
+  if (request.request().enable_live_conversion() && gated.value != top.value) {
+    zenz_results.push_back(MakeResult(base, key, gated));
+  }
+  zenz_results.push_back(MakeResult(base, key, top));
+  std::erase_if(zenz_results, [](const prediction::Result& r) {
+    return r.inner_segment_boundary.empty();
+  });
+  if (zenz_results.empty()) return;
+  for (prediction::Result& r : results) {
+    if (std::none_of(zenz_results.begin(), zenz_results.end(),
+                     [&](const prediction::Result& z) {
+                       return z.value == r.value && z.key == r.key;
+                     })) {
+      zenz_results.push_back(std::move(r));
+    }
+  }
+  results = std::move(zenz_results);
+}
+
+std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
+    const ConversionRequest& request, const prediction::Result& base,
+    const bool start) const {
+  if (!model_ || base.key.empty()) return std::nullopt;
+  std::vector<std::string> span_keys;
+  for (const auto& seg : base.inner_segments()) {
+    span_keys.emplace_back(seg.GetKey());
+  }
+  if (span_keys.empty()) span_keys.push_back(base.key);
+  Aligned top, gated;
+  // The greedy decode, remembered, in the background only.
+  if (!ConvertKeystroke(request, base.key, base, span_keys,
+                        request.context().preceding_text(), "",
+                        /*use_async=*/true, top, gated, /*no_wait=*/true,
+                        /*peek=*/!start)) {
+    return std::nullopt;
+  }
+  // Not gated: the context is cut short at the cut, where the model is
+  // seldom sure, and kana would also wipe out what was shown before.
+  return MakeResult(base, base.key, top);
+}
+
+std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
+    const ConversionRequest& request, const prediction::Result& base) const {
+  if (!model_ || base.key.empty()) return std::nullopt;
+  std::vector<std::string> span_keys;
+  for (const auto& seg : base.inner_segments()) {
+    span_keys.emplace_back(seg.GetKey());
+  }
+  if (span_keys.empty()) span_keys.push_back(base.key);
+  Aligned top, gated;
+  // Now, stopping the background decode (one key press waits for this).
+  if (!ConvertKeystroke(request, base.key, base, span_keys,
+                        request.context().preceding_text(), "",
+                        /*use_async=*/true, top, gated)) {
+    return std::nullopt;
+  }
+  return MakeResult(base, base.key, top);
+}
+
+void ZenzSupplementalModel::PostCorrect(
+    const ConversionRequest& request,
+    std::vector<prediction::Result>& results) const {
+  if (!model_ || results.empty()) return;
+  const bool is_conversion =
+      request.request_type() == ConversionRequest::CONVERSION;
+  if (!is_conversion && !options_.enable_for_prediction) {
+    return;
+  }
+
+  // The result for the whole reading: the top one for conversion; for
+  // suggestion one whose key is the query (others may be longer
+  // predictions), preferring a multi-segment (realtime conversion) result
+  // since its bunsetsu boundaries are the spans for live gating.
+  const prediction::Result* base = &results.front();
+  if (!is_conversion) {
+    base = nullptr;
+    for (const prediction::Result& r : results) {
+      if (r.key.empty() || r.key != request.key()) continue;
+      if (base == nullptr) base = &r;
+      if (r.inner_segment_boundary.size() > 1) {
+        base = &r;
+        break;
+      }
+    }
+    if (base == nullptr) return;
+  }
+  const prediction::Result base_copy = *base;
+  const std::string key = base_copy.key;
+  if (key.empty()) return;
+
+  std::vector<std::string> span_keys;
+  for (const auto& seg : base_copy.inner_segments()) {
+    span_keys.emplace_back(seg.GetKey());
+  }
+  if (span_keys.empty()) span_keys.push_back(key);
+
+  // Prefer the application's surrounding text; fall back to the text the
+  // session committed just before.
+  const std::string& preceding = request.context().preceding_text();
+  const absl::string_view left_context =
+      preceding.empty() ? absl::string_view(request.history_result().value)
+                        : absl::string_view(preceding);
+  const std::string preedit = request.composer().GetStringForPreedit();
+
+  // Keystrokes (suggestion): one greedy decode with draft verification; the
+  // live display gates spans by the product of their characters'
+  // probabilities. Space (prediction) and conversion use beam search for a
+  // list of alternatives.
+  const bool is_keystroke =
+      request.options().is_keystroke_suggestion ||
+      request.request_type() == ConversionRequest::SUGGESTION ||
+      request.request_type() == ConversionRequest::PARTIAL_SUGGESTION;
+  if (is_keystroke) {
+    PostCorrectKeystroke(request, key, span_keys, left_context, preedit,
+                         base_copy, results);
+    return;
+  }
+
+  // Long input cut into pieces (see CutLongPieces): the beam reconverts the
+  // last typed piece only, after the earlier pieces as converted for the
+  // display; otherwise the whole reading.
+  const std::vector<std::string> key_chars = SplitChars(key);
+  const std::vector<Piece> pieces = CutLongPieces(
+      key_chars, SplitBySpoken(key_chars, FixedSpans(request, base_copy)));
+  Aligned prefix{.prob = 1.0};
+  std::string beam_key = key;
+  std::vector<std::string> beam_span_keys = span_keys;
+  if (pieces.size() > 1 && !pieces.back().spoken.has_value()) {
+    Aligned top, gated;
+    const size_t tail_begin = pieces.back().begin;
+    const size_t prefix_bytes = JoinChars(key_chars, 0, tail_begin).size();
+    if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,
+                         preedit, /*use_async=*/false, top, gated)) {
+      size_t bytes = 0;
+      for (const AlignedSpan& span : top.spans) {
+        if (bytes >= prefix_bytes) break;
+        prefix.spans.push_back(span);
+        prefix.value += span.value;
+        bytes += span.key.size();
+      }
+      if (bytes == prefix_bytes) {
+        beam_key = JoinChars(key_chars, tail_begin, key_chars.size());
+        beam_span_keys =
+            SpanKeysIn(key_chars, span_keys, tail_begin, key_chars.size());
+      } else {
+        prefix = Aligned{.prob = 1.0};  // pieces not aligned: the whole
+      }
+    }
+  }
+  std::string beam_left(left_context);
+  beam_left += prefix.value;
+
+  CancelBackground();  // the beam search needs the model now
+  const std::vector<ZenzModel::Candidate> candidates = model_->Convert(
+      beam_left, request.context().following_text(), beam_key,
+      is_conversion ? options_.beam_width : options_.prediction_beam_width);
+
+  std::vector<Aligned> beam;
+  for (const ZenzModel::Candidate& c : candidates) {
+    const std::string value = StripAddedPunctuation(beam_key, c.value);
+    if (value.empty()) continue;
+    std::optional<std::vector<AlignedSpan>> spans =
+        AlignToSpans(beam_key, value, beam_span_keys);
+    if (!spans.has_value() || spans->empty()) continue;
+    Aligned a{.value = prefix.value,
+              .prob = std::exp(c.log_prob),
+              .spans = prefix.spans};
+    // Punctuation as the preedit shows it (the query may have "?" where the
+    // preedit shows "？"; zenz writes half-width).
+    for (AlignedSpan& s : *spans) {
+      s.value = MatchSymbolForms(s.value, preedit);
+      a.value += s.value;
+      a.spans.push_back(std::move(s));
+    }
+    auto same = std::find_if(
+        beam.begin(), beam.end(),
+        [&](const Aligned& b) { return b.value == a.value; });
+    if (same != beam.end()) {
+      same->prob += a.prob;  // e.g. differing only in stripped punctuation
+      continue;
+    }
+    beam.push_back(std::move(a));
+  }
+  if (beam.empty()) return;
+
+  std::vector<prediction::Result> zenz_results;
+  // Spoken parts and user dictionary words: the conversion that keeps them
+  // comes first (it is what the live display showed); the beam reconverts
+  // them from the reading as alternatives.
+  if (HasSpoken(pieces)) {
+    Aligned top, gated;
+    if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,
+                         preedit, /*use_async=*/false, top, gated)) {
+      prediction::Result r = MakeResult(base_copy, key, top);
+      if (!r.inner_segment_boundary.empty()) {
+        zenz_results.push_back(std::move(r));
+      }
+    }
+  }
+  // The live display only matters when live conversion shows it; otherwise
+  // the plain top conversion leads (e.g. what right Shift peeks at).
+  if (!is_conversion && request.request().enable_live_conversion()) {
+    const Aligned gated =
+        GateBySpan(key, beam, options_.span_confidence_threshold, preedit);
+    if (gated.value != beam.front().value) {
+      zenz_results.push_back(MakeResult(base_copy, key, gated));
+    }
+  }
+  for (const Aligned& a : beam) {
+    prediction::Result r = MakeResult(base_copy, key, a);
+    if (r.inner_segment_boundary.empty() ||
+        std::any_of(zenz_results.begin(), zenz_results.end(),
+                    [&](const prediction::Result& z) {
+                      return z.value == r.value;
+                    })) {
+      continue;
+    }
+    zenz_results.push_back(std::move(r));
+  }
+  if (zenz_results.empty()) return;
+
+  // zenz results first, then Mozc's results not already included.
+  for (prediction::Result& r : results) {
+    if (std::none_of(zenz_results.begin(), zenz_results.end(),
+                     [&](const prediction::Result& z) {
+                       return z.value == r.value && z.key == r.key;
+                     })) {
+      zenz_results.push_back(std::move(r));
+    }
+  }
+  results = std::move(zenz_results);
+}
+
+}  // namespace mozc::zenz

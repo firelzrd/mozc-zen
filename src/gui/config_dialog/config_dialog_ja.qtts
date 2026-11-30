@@ -690,6 +690,142 @@
         <translation>すべての入力履歴が削除されます。実行しますか？</translation>
     </message>
     <message>
+        <source>Live conversion (show the conversion while typing)</source>
+        <translation>ライブ変換（入力中に変換結果を表示）</translation>
+    </message>
+    <message>
+        <source>Neural conversion (zenz)</source>
+        <translation>ニューラル変換（zenz）</translation>
+    </message>
+    <message>
+        <source>Small (standard)</source>
+        <translation>Small（標準）</translation>
+    </message>
+    <message>
+        <source>XSmall (for slow CPUs)</source>
+        <translation>XSmall（遅いCPU向け）</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
+        <source>Next-phrase completion</source>
+        <translation>続きの補完</translation>
+    </message>
+    <message>
+        <source>Voice input</source>
+        <translation>音声入力</translation>
+    </message>
+    <message>
+        <source> ms</source>
+        <translation> ミリ秒</translation>
+    </message>
+    <message>
+        <source>Conversion model:</source>
+        <translation>変換モデル:</translation>
+    </message>
+    <message>
+        <source>Conversion threads:</source>
+        <translation>変換のスレッド数:</translation>
+    </message>
+    <message>
+        <source>Offer completions from:</source>
+        <translation>補完を出す確かさの下限:</translation>
+    </message>
+    <message>
+        <source>Hold to accept a completion:</source>
+        <translation>長押しで補完を採用するキー:</translation>
+    </message>
+    <message>
+        <source>Hold to talk:</source>
+        <translation>長押しで話すキー:</translation>
+    </message>
+    <message>
+        <source>Hold time:</source>
+        <translation>長押しと判定する時間:</translation>
+    </message>
+    <message>
+        <source>Speech recognition threads:</source>
+        <translation>音声認識のスレッド数:</translation>
+    </message>
+    <message>
+        <source>Silence level (quieter recordings are dropped):</source>
+        <translation>無音とみなす音量（これより静かな録音は捨てる）:</translation>
+    </message>
+    <message>
+        <source>Hold to show the reading:</source>
+        <translation>押している間、読みを表示するキー:</translation>
+    </message>
+    <message>
+        <source>Commit finished sentences of long input by themselves</source>
+        <translation>長い入力の、書き終えた文を自動で確定</translation>
+    </message>
+    <message>
+        <source> characters</source>
+        <translation> 文字</translation>
+    </message>
+    <message>
+        <source>Henkan turns the IME on and Muhenkan off (whatever the keymap)</source>
+        <translation>「変換」キーでIMEをオン、「無変換」キーでオフにする（キー設定によらず）</translation>
+    </message>
+    <message>
+        <source>Show how to cancel the cut point while it is placed</source>
+        <translation>区切りを置いている間、取り消しのキーを表示する</translation>
+    </message>
+    <message>
+        <source>When the input is longer than:</source>
+        <translation>確定し始める入力の長さ:</translation>
+    </message>
+    <message>
+        <source>Changes when the input method restarts (e.g. after logging in again).</source>
+        <translation>入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
+    </message>
+    <message>
+        <source>Mozc Zen</source>
+        <translation>Mozc Zen</translation>
+    </message>
+    <message>
+        <source>Space</source>
+        <translation>スペース</translation>
+    </message>
+    <message>
+        <source>Tab</source>
+        <translation>Tab</translation>
+    </message>
+    <message>
+        <source>Henkan</source>
+        <translation>変換</translation>
+    </message>
+    <message>
+        <source>Muhenkan</source>
+        <translation>無変換</translation>
+    </message>
+    <message>
+        <source>Right Shift</source>
+        <translation>右Shift</translation>
+    </message>
+    <message>
+        <source>Left Shift</source>
+        <translation>左Shift</translation>
+    </message>
+    <message>
+        <source>Right Ctrl</source>
+        <translation>右Ctrl</translation>
+    </message>
+    <message>
+        <source>Right Alt</source>
+        <translation>右Alt</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>なし</translation>
+    </message>
+    <message>
+        <source>The input method keeps the history itself: to clear it, quit fcitx5 and remove the history files (segment.db, boundary.db, user_history.db) from ~/.config/mozc-zen.</source>
+        <translation>入力履歴は入力メソッド自身が保持しています。消去するには、fcitx5を終了してから ~/.config/mozc-zen の履歴ファイル（segment.db、boundary.db、user_history.db）を削除してください。</translation>
+    </message>
+    <message>
         <location filename="config_dialog.cc" line="764"/>
         <source>Do you want to clear unused history data?</source>
         <translation>サジェスト経由で入力されなかった履歴が削除されます。実行しますか？</translation>

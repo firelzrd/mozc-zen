@@ -1,0 +1,217 @@
+#!/bin/bash
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of the copyright holder nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Release Mozc Zen in one go:
+#   1. check: clean tree on the release branch, CI workflow present
+#   2. bump packaging/VERSION in its own commit ("version number X -> Y")
+#   3. tag vY, push the branch and the tag
+#   4. wait for the release workflow (packages for every distribution)
+#   5. write the release notes (commits since the previous release) and
+#      publish the release
+#   6. optionally install the new packages on test machines over ssh (the
+#      package for each machine's distribution, by its base release)
+#
+#   scripts/release patch|minor|major|X.Y.Z [options]
+#     --install HOST   install on HOST afterwards (repeatable; sudo there)
+#     --draft          leave the release as a draft
+#     --no-wait        stop after pushing the tag
+#     --dry-run        show what would happen, change nothing
+#   Environment: MOZC_ZEN_REMOTE (default zen), MOZC_ZEN_BRANCH (default
+#   live-ime, pushed as main).
+set -euo pipefail
+TOP=$(cd "$(dirname "$0")/.." && pwd)
+cd "$TOP"
+REMOTE=${MOZC_ZEN_REMOTE:-zen}
+BRANCH=${MOZC_ZEN_BRANCH:-live-ime}
+WORKFLOW=release.yml
+
+die() { echo "release: $*" >&2; exit 1; }
+say() { echo "== $*"; }
+
+BUMP=${1:-}
+[ -n "$BUMP" ] || die "usage: scripts/release patch|minor|major|X.Y.Z [--install HOST]... [--draft] [--no-wait] [--dry-run]"
+shift
+HOSTS=()
+DRAFT=0
+WAIT=1
+DRY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --install) HOSTS+=("${2:?--install needs a host}"); shift 2 ;;
+    --draft) DRAFT=1; shift ;;
+    --no-wait) WAIT=0; shift ;;
+    --dry-run) DRY=1; shift ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+[ "$WAIT" = 1 ] || [ ${#HOSTS[@]} = 0 ] || die "--install needs the workflow to finish (no --no-wait)"
+run() { if [ "$DRY" = 1 ]; then echo "(dry run) $*"; else "$@"; fi; }
+
+# 1. Checks.
+command -v gh > /dev/null || die "needs the GitHub CLI (gh)"
+URL=$(git remote get-url "$REMOTE") || die "no remote $REMOTE"
+REPO=$(echo "$URL" | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')
+[ "$(git rev-parse --abbrev-ref HEAD)" = "$BRANCH" ] || die "not on $BRANCH"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "uncommitted changes"
+[ -f ".github/workflows/$WORKFLOW" ] || die "no .github/workflows/$WORKFLOW"
+OLD=$(cat packaging/VERSION)
+IFS=. read -r MA MI PA <<< "$OLD"
+case "$BUMP" in
+  patch) NEW="$MA.$MI.$((PA + 1))" ;;
+  minor) NEW="$MA.$((MI + 1)).0" ;;
+  major) NEW="$((MA + 1)).0.0" ;;
+  [0-9]*.[0-9]*.[0-9]*) NEW=$BUMP ;;
+  *) die "bad version: $BUMP" ;;
+esac
+TAG="v$NEW"
+git rev-parse -q --verify "refs/tags/$TAG" > /dev/null && die "tag $TAG exists"
+git ls-remote --exit-code --tags "$REMOTE" "$TAG" > /dev/null 2>&1 && die "tag $TAG exists on $REMOTE"
+PREV=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2> /dev/null || true)
+say "$REPO: $OLD -> $NEW (previous release: ${PREV:-none})"
+
+# 2. The version bump, alone in its commit.
+if [ "$NEW" != "$OLD" ]; then
+  if [ "$DRY" = 1 ]; then
+    echo "(dry run) packaging/VERSION: $NEW; commit \"version number $OLD -> $NEW\""
+  else
+    echo "$NEW" > packaging/VERSION
+    git commit -q -m "version number $OLD -> $NEW" -- packaging/VERSION
+  fi
+fi
+
+# 3. Tag and push.
+run git tag -a "$TAG" -m "Mozc Zen $NEW"
+run git push -q "$REMOTE" "$BRANCH:main"
+run git push -q "$REMOTE" "$TAG"
+[ "$DRY" = 1 ] && { say "dry run: nothing changed"; exit 0; }
+[ "$WAIT" = 1 ] || { say "pushed $TAG; the workflow builds the release"; exit 0; }
+
+# 4. The workflow run of the tag.
+say "waiting for the $WORKFLOW run of $TAG"
+ID=
+for _ in $(seq 60); do
+  ID=$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch "$TAG" \
+         --limit 1 --json databaseId -q '.[0].databaseId' 2> /dev/null || true)
+  [ -n "$ID" ] && break
+  sleep 10
+done
+[ -n "$ID" ] || die "no workflow run for $TAG"
+echo "https://github.com/$REPO/actions/runs/$ID"
+until [ "$(gh run view "$ID" --repo "$REPO" --json status -q .status)" = completed ]; do
+  sleep 60
+done
+CONCLUSION=$(gh run view "$ID" --repo "$REPO" --json conclusion -q .conclusion)
+gh run view "$ID" --repo "$REPO" --json jobs -q '.jobs[] | "  \(.name): \(.conclusion)"'
+[ "$CONCLUSION" = success ] || die "workflow $CONCLUSION: https://github.com/$REPO/actions/runs/$ID"
+
+# 5. Release notes and publishing.
+NOTES=$(mktemp)
+trap 'rm -f "$NOTES"' EXIT
+{
+  echo "Mozc Zen $NEW"
+  echo
+  echo "Packages: \`fcitx5-mozc-zen\` (built for each distribution) with the"
+  echo "models it uses, \`mozc-zen-lm\` $(cat packaging/LM_VERSION) (neural conversion) and"
+  echo "\`mozc-zen-voice\` $(cat packaging/VOICE_VERSION) (voice input), both recommended; the model"
+  echo "packages change only with their own versions. Restart fcitx5 and add"
+  echo "\"Mozc Zen\" in fcitx5-configtool. Builds: Ubuntu 22.04 / 24.04 and Debian 12"
+  echo "(.deb; derivatives such as Linux Mint or Zorin OS take their base's), Fedora"
+  echo "(.rpm), Arch Linux (.pkg.tar.zst, PKGBUILDs). x86-64 with AVX2."
+  echo
+  echo "Changes${PREV:+ since $PREV}:"
+  echo
+  if [ -n "$PREV" ]; then
+    git log --no-merges --format='- %s' "$PREV..$TAG" | grep -v '^- version number '
+  else
+    echo "- First release."
+  fi
+} > "$NOTES"
+gh release edit "$TAG" --repo "$REPO" --title "Mozc Zen $NEW" --notes-file "$NOTES" > /dev/null
+if [ "$DRAFT" = 0 ]; then
+  gh release edit "$TAG" --repo "$REPO" --draft=false --latest > /dev/null
+  say "published https://github.com/$REPO/releases/tag/$TAG"
+else
+  say "draft https://github.com/$REPO/releases/tag/$TAG"
+fi
+
+# 6. Test machines.
+for HOST in "${HOSTS[@]}"; do
+  # The distribution a package was built for, by the machine's base release.
+  DISTRO=$(ssh "$HOST" '. /etc/os-release
+    case "${UBUNTU_CODENAME:-}:${VERSION_CODENAME:-}:$ID:${ID_LIKE:-}" in
+      jammy:*) echo ubuntu22.04 ;;
+      noble:*) echo ubuntu24.04 ;;
+      *:bookworm:*) echo debian12 ;;
+      *:fedora:*|*fedora*) echo fedora ;;
+      *:arch:*|*arch*) echo arch ;;
+      *) echo unknown ;;
+    esac')
+  say "$HOST: $DISTRO"
+  # The model packages only when the host does not have their version yet
+  # (they have their own versions, packaging/LM_VERSION and VOICE_VERSION).
+  LV=$(cat packaging/LM_VERSION)
+  VV=$(cat packaging/VOICE_VERSION)
+  installed() {  # installed PACKAGE: its version on HOST, if any
+    ssh "$HOST" "dpkg-query -W -f '\${Version}' $1 2>/dev/null ||
+      rpm -q --qf '%{VERSION}' $1 2>/dev/null ||
+      pacman -Q $1 2>/dev/null | sed 's/.* //; s/-[0-9]*\$//'" 2> /dev/null || true
+  }
+  NEED_LM=1
+  NEED_VOICE=1
+  [ "$(installed mozc-zen-lm)" = "$LV" ] && NEED_LM=0
+  [ "$(installed mozc-zen-voice)" = "$VV" ] && NEED_VOICE=0
+  D=$(mktemp -d)
+  case "$DISTRO" in
+    ubuntu*|debian*)
+      PATTERNS=(-p "fcitx5-mozc-zen_${NEW}-1+${DISTRO}_amd64.deb")
+      [ "$NEED_LM" = 1 ] && PATTERNS+=(-p "mozc-zen-lm_${LV}_all.deb")
+      [ "$NEED_VOICE" = 1 ] && PATTERNS+=(-p "mozc-zen-voice_${VV}_all.deb")
+      INSTALL='sudo -n apt-get install -y --allow-downgrades' ;;
+    fedora)
+      PATTERNS=(-p "fcitx5-mozc-zen-${NEW}-1.*.x86_64.rpm")
+      [ "$NEED_LM" = 1 ] && PATTERNS+=(-p "mozc-zen-lm-${LV}-1.noarch.rpm")
+      [ "$NEED_VOICE" = 1 ] && PATTERNS+=(-p "mozc-zen-voice-${VV}-1.noarch.rpm")
+      INSTALL='sudo -n dnf install -y' ;;
+    arch)
+      PATTERNS=(-p "fcitx5-mozc-zen-${NEW}-1-x86_64.pkg.tar.zst")
+      [ "$NEED_LM" = 1 ] && PATTERNS+=(-p "mozc-zen-lm-${LV}-1-any.pkg.tar.zst")
+      [ "$NEED_VOICE" = 1 ] && PATTERNS+=(-p "mozc-zen-voice-${VV}-1-any.pkg.tar.zst")
+      INSTALL='sudo -n pacman -U --noconfirm' ;;
+    *) die "$HOST: no package for its distribution" ;;
+  esac
+  [ "$NEED_LM" = 1 ] || say "$HOST: has mozc-zen-lm $LV already"
+  [ "$NEED_VOICE" = 1 ] || say "$HOST: has mozc-zen-voice $VV already"
+  gh release download "$TAG" --repo "$REPO" --dir "$D" "${PATTERNS[@]}"
+  RD=$(ssh "$HOST" mktemp -d)
+  scp -q "$D"/* "$HOST:$RD/"
+  ssh "$HOST" "$INSTALL $RD/* && rm -rf $RD"
+  rm -rf "$D"
+  say "$HOST: installed $NEW (restart fcitx5 there)"
+done

@@ -44,10 +44,12 @@
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "base/port.h"
 #include "base/text_normalizer.h"
+#include "base/strings/japanese.h"
 #include "base/util.h"
 #include "base/vlog.h"
 #include "composer/composer.h"
@@ -55,6 +57,9 @@
 #include "converter/attribute.h"
 #include "converter/candidate.h"
 #include "converter/converter_interface.h"
+#include "prediction/result.h"
+#include "engine/supplemental_model_interface.h"
+#include "converter/converter_util.h"
 #include "converter/segments.h"
 #include "engine/candidate_list.h"
 #include "engine/engine_converter_interface.h"
@@ -170,6 +175,7 @@ bool EngineConverter::Convert(const composer::Composer& composer,
     ResetState();
     return false;
   }
+  live_context_ = context;
 
   segment_index_ = 0;
   state_ = CONVERSION;
@@ -525,6 +531,7 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
 
   // Setup request based on the above two flags.
   options.use_actual_converter_for_realtime_conversion = true;
+  options.is_keystroke_suggestion = true;
   if (use_partial_composition) {
     // Auto partial suggestion should be activated only when we use all the
     // composition.
@@ -625,6 +632,7 @@ bool EngineConverter::Predict(const composer::Composer& composer,
   DCHECK(config_);
   SetRequestType(ConversionRequest::PREDICTION, options);
   options.use_actual_converter_for_realtime_conversion = true;
+  options.exact_key_only = exact_key_prediction_;
   const ConversionRequest conversion_request =
       ConversionRequestBuilder()
           .SetComposer(composer)
@@ -664,6 +672,50 @@ bool EngineConverter::Predict(const composer::Composer& composer,
   UpdateCandidateList();
   candidate_list_visible_ = true;
   InitializeSelectedCandidateIndices();
+  return true;
+}
+
+bool EngineConverter::PredictForLiveConversion(
+    const composer::Composer& composer, const commands::Context& context) {
+  std::string shown;
+  std::string pending;
+  if (const converter::Candidate* live = GetLiveCandidate(composer, &pending)) {
+    shown = absl::StrCat(live->value, pending);
+  }
+  // Space lists conversions of what was typed; completions of longer
+  // readings ("ありがとう" -> "ありがとうございます") are Tab's prediction.
+  // The dictionary predictor does not even look them up; other predictors
+  // (e.g. user history) may still add some, which are dropped below.
+  exact_key_prediction_ = true;
+  // A new prediction, not the suggestions shown while typing (Predict()
+  // would only prepend those): the supplemental model's whole-sentence
+  // alternatives come from it.
+  previous_suggestions_.Clear();
+  const bool predicted = Predict(composer, context);
+  exact_key_prediction_ = false;
+  if (!predicted) {
+    return false;
+  }
+  if (segments_.conversion_segments_size() == 1) {
+    const std::string query = composer.GetQueryForPrediction();
+    Segment* segment = segments_.mutable_conversion_segment(0);
+    bool has_exact = false;
+    for (size_t i = 0; i < segment->candidates_size(); ++i) {
+      has_exact |= segment->candidate(i).key == query;
+    }
+    if (has_exact) {
+      for (int i = static_cast<int>(segment->candidates_size()) - 1; i >= 0;
+           --i) {
+        if (segment->candidate(i).key != query) segment->erase_candidate(i);
+      }
+      UpdateCandidateList();
+      InitializeSelectedCandidateIndices();
+    }
+  }
+  if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
+      candidate_list_.size() > 1 && GetSelectedCandidateValue(0) == shown) {
+    CandidateNext(composer);
+  }
   return true;
 }
 
@@ -921,8 +973,38 @@ void EngineConverter::CommitSegmentsInternal(const composer::Composer& composer,
 
 void EngineConverter::CommitPreedit(const composer::Composer& composer,
                                     const commands::Context& context) {
+  CommitPreeditInternal(composer, context, /*use_live_conversion=*/true);
+}
+
+void EngineConverter::CommitReading(const composer::Composer& composer,
+                                    const commands::Context& context) {
+  CommitPreeditInternal(composer, context, /*use_live_conversion=*/false);
+}
+
+void EngineConverter::CommitPreeditInternal(const composer::Composer& composer,
+                                            const commands::Context& context,
+                                            bool use_live_conversion) {
+  // Live conversion: Enter commits what the preedit shows.
+  std::string pending;
+  const converter::Candidate* live =
+      use_live_conversion ? GetLiveCandidate(composer, &pending) : nullptr;
+  if (live != nullptr && pending.empty()) {
+    size_t consumed_key_size = 0;
+    if (CommitSuggestionByIndex(0, composer, context, &consumed_key_size)) {
+      return;
+    }
+    LOG(WARNING) << "Failed to commit the live conversion candidate";
+  }
   const std::string key = composer.GetQueryForConversion();
-  const std::string preedit = composer.GetStringForSubmission();
+  std::string preedit = composer.GetStringForSubmission();
+  if (live != nullptr && !pending.empty()) {
+    // Romaji still being typed ("東k"): the conversion followed by the
+    // pending part as it is submitted.
+    preedit = absl::StrCat(
+        live->value,
+        Util::Utf8SubString(preedit,
+                            Util::CharsLen(composer.GetQueryForPrediction())));
+  }
   std::string normalized_preedit = TextNormalizer::NormalizeText(preedit);
   output::FillPreeditResult(preedit, &result_);
 
@@ -1114,6 +1196,214 @@ void EngineConverter::SegmentWidthShrink(const composer::Composer& composer) {
   ResizeSegmentWidth(composer, -1);
 }
 
+bool EngineConverter::GetLivePrefix(const composer::Composer& composer,
+                                    size_t chars, bool at_least,
+                                    std::string* key,
+                                    std::string* value) const {
+  std::string pending;
+  const converter::Candidate* live = GetLiveCandidate(composer, &pending);
+  if (live == nullptr || !pending.empty() || chars == 0) return false;
+  key->clear();
+  value->clear();
+  size_t key_chars = 0;
+  for (const auto& segment : live->inner_segments()) {
+    if (key_chars >= chars) break;
+    key->append(segment.GetKey());
+    value->append(segment.GetValue());
+    key_chars += Util::CharsLen(segment.GetKey());
+  }
+  // Not the whole reading: something stays to be edited.
+  if (key_chars >= Util::CharsLen(live->key)) return false;
+  return at_least ? key_chars >= chars : key_chars == chars;
+}
+
+namespace {
+
+// A conversion request for `key` after `left` (the client's following text
+// as the right context), Mozc's conversion alone (the live editor asks the
+// supplemental model itself).
+ConversionRequest LiveConversionRequest(const commands::Request& request,
+                                        const config::Config& config,
+                                        commands::Context context,
+                                        const std::string& left,
+                                        const std::string& key) {
+  context.set_preceding_text(left);
+  ConversionRequest::Options options;
+  options.request_type = ConversionRequest::CONVERSION;
+  options.skip_supplemental_model = true;
+  return ConversionRequestBuilder()
+      .SetRequest(request)
+      .SetContext(context)
+      .SetConfig(config)
+      .SetOptions(std::move(options))
+      .SetKey(key)
+      .Build();
+}
+
+}  // namespace
+
+std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
+    const std::string& left, const std::string& reading,
+    const bool start) const {
+  const ConversionRequest request = LiveConversionRequest(
+      *request_, *config_, live_context_, left, reading);
+  Segments mozc;
+  if (!converter_->StartConversion(request, &mozc) ||
+      mozc.conversion_segments_size() == 0) {
+    return std::vector<live::Span>{{reading, reading, live::Origin::kMachine}};
+  }
+  const std::optional<prediction::Result> base =
+      ConversionSegmentsToResult(mozc.conversion_segments());
+  if (!base.has_value()) return std::nullopt;
+  prediction::Result result = *base;
+  if (const engine::SupplementalModelInterface* model =
+          converter_->GetLoadedSupplementalModel()) {
+    std::optional<prediction::Result> live =
+        model->LiveDisplay(request, *base, start);
+    if (!live.has_value()) return std::nullopt;  // not decoded yet
+    result = *std::move(live);
+  }
+  // Over `reading`'s characters (the result's key may differ in width).
+  std::vector<live::Span> spans;
+  size_t pos = 0;
+  for (const auto& segment : result.inner_segments()) {
+    const size_t length = Util::CharsLen(segment.GetKey());
+    spans.push_back({std::string(Util::Utf8SubString(reading, pos, length)),
+                     std::string(segment.GetValue()), live::Origin::kMachine});
+    pos += length;
+  }
+  if (pos < Util::CharsLen(reading)) {
+    const std::string rest(Util::Utf8SubString(reading, pos));
+    spans.push_back({rest, rest, live::Origin::kMachine});
+  }
+  return spans;
+}
+
+bool EngineConverter::IsBackgroundBusy() const {
+  const engine::SupplementalModelInterface* model =
+      converter_->GetLoadedSupplementalModel();
+  return model != nullptr && model->IsBackgroundBusy();
+}
+
+std::vector<live::Span> EngineConverter::GetLiveSpans(
+    const composer::Composer& composer) const {
+  // Over the preedit's characters (the candidate's key is the query, whose
+  // widths may differ: "?" for "？").
+  const std::string preedit = composer.GetStringForPreedit();
+  std::vector<live::Span> spans;
+  std::string pending;
+  size_t pos = 0;
+  if (CheckState(CONVERSION)) {
+    // The candidates chosen (e.g. a whole-sentence one, with Space).
+    for (size_t i = 0; i < segments_.conversion_segments_size(); ++i) {
+      const size_t length = segments_.conversion_segment(i).key_len();
+      spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
+                       GetSelectedCandidateValue(i), live::Origin::kMachine});
+      pos += length;
+    }
+  } else if (const converter::Candidate* live =
+                 GetLiveCandidate(composer, &pending)) {
+    for (const auto& segment : live->inner_segments()) {
+      const size_t length = Util::CharsLen(segment.GetKey());
+      spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
+                       std::string(segment.GetValue()),
+                       live::Origin::kMachine});
+      pos += length;
+    }
+  }
+  const std::string rest(Util::Utf8SubString(preedit, pos));
+  if (!rest.empty()) spans.push_back({rest, rest, live::Origin::kMachine});
+  return spans;
+}
+
+std::optional<std::vector<live::Span>> EngineConverter::Display(
+    const std::string& left, const std::string& reading) {
+  return LiveSpans(left, reading, /*start=*/true);
+}
+
+std::optional<std::vector<live::Span>> EngineConverter::Peek(
+    const std::string& left, const std::string& reading) {
+  return LiveSpans(left, reading, /*start=*/false);
+}
+
+std::vector<std::string> EngineConverter::Candidates(
+    const std::string& left, const std::string& reading) {
+  std::vector<std::string> values;
+  auto add = [&](const std::string& value) {
+    if (!value.empty() &&
+        std::find(values.begin(), values.end(), value) == values.end()) {
+      values.push_back(value);
+    }
+  };
+  const ConversionRequest request = LiveConversionRequest(
+      *request_, *config_, live_context_, left, reading);
+  // The supplemental model's full conversion first (waiting for it), on
+  // Mozc's segments.
+  if (const engine::SupplementalModelInterface* model =
+          converter_->GetLoadedSupplementalModel()) {
+    Segments mozc;
+    if (converter_->StartConversion(request, &mozc)) {
+      if (const std::optional<prediction::Result> base =
+              ConversionSegmentsToResult(mozc.conversion_segments())) {
+        // Not when it is the reading itself (converting is asked for).
+        if (const std::optional<prediction::Result> full =
+                model->LiveConvert(request, *base);
+            full.has_value() && full->value != reading) {
+          add(full->value);
+        }
+      }
+    }
+  }
+  // Then Mozc's candidates for the reading as one segment.
+  Segments one;
+  if (converter_->StartConversion(request, &one) &&
+      one.conversion_segments_size() > 0) {
+    const size_t length = Util::CharsLen(reading);
+    const size_t first = one.conversion_segment(0).key_len();
+    if (one.conversion_segments_size() > 1 && first < length &&
+        !converter_->ResizeSegment(&one, request, 0,
+                                   static_cast<int>(length - first))) {
+      // Several segments: their top candidates together.
+      std::string value;
+      for (const Segment& segment : one.conversion_segments()) {
+        if (segment.candidates_size() > 0) value += segment.candidate(0).value;
+      }
+      add(value);
+    }
+    if (one.conversion_segments_size() == 1) {
+      const Segment& segment = one.conversion_segment(0);
+      for (size_t i = 0; i < segment.candidates_size(); ++i) {
+        add(segment.candidate(i).value);
+      }
+    }
+  }
+  add(reading);
+  return values;
+}
+
+void EngineConverter::ApplySegmentResize(const composer::Composer& composer,
+                                         int offset_length) {
+  DCHECK(request_);
+  DCHECK(config_);
+  const ConversionRequest conversion_request =
+      ConversionRequestBuilder()
+          .SetComposer(composer)
+          .SetRequestView(*request_)
+          .SetConfigView(*config_)
+          .SetRequestType(ConversionRequest::CONVERSION)
+          .Build();
+  if (!converter_->ResizeSegment(&segments_, conversion_request, segment_index_,
+                                 offset_length)) {
+    return;
+  }
+  UpdateCandidateList();
+  // Clears selected index of a focused segment and trailing segments.
+  selected_candidate_indices_.resize(segments_.conversion_segments_size());
+  std::fill(selected_candidate_indices_.begin() + segment_index_ + 1,
+            selected_candidate_indices_.end(), 0);
+  UpdateSelectedCandidateIndex();
+}
+
 void EngineConverter::CandidateNext(const composer::Composer& composer) {
   DCHECK(CheckState(PREDICTION | CONVERSION));
   ResetResult();
@@ -1258,6 +1548,35 @@ void MaybeFillConfig(converter::Candidate::Command command,
 }
 }  // namespace
 
+const converter::Candidate* EngineConverter::GetLiveCandidate(
+    const composer::Composer& composer, std::string* pending) const {
+  if (!request_->enable_live_conversion() || !CheckState(SUGGESTION) ||
+      composer.Empty() || segments_.conversion_segments_size() != 1) {
+    return nullptr;
+  }
+  const Segment& segment = segments_.conversion_segment(0);
+  if (segment.candidates_size() == 0) {
+    return nullptr;
+  }
+  const converter::Candidate& candidate = segment.candidate(0);
+  // Only a candidate for the whole reading, possibly followed by romaji that
+  // is still being typed (the prediction query drops it). Compare with the
+  // query rather than the preedit: their character widths differ ("?" vs
+  // "？"). Longer predictions and anything else show the kana as usual.
+  const std::string query = composer.GetQueryForPrediction();
+  if (candidate.key.empty() || candidate.key != query) {
+    return nullptr;
+  }
+  const std::string preedit = composer.GetStringForPreedit();
+  const absl::string_view rest =
+      Util::Utf8SubString(preedit, Util::CharsLen(query));
+  if (!rest.empty() && Util::GetScriptType(rest) != Util::ALPHABET) {
+    return nullptr;
+  }
+  if (pending) *pending = std::string(rest);
+  return &candidate;
+}
+
 void EngineConverter::FillPreedit(const composer::Composer& composer,
                                   commands::Preedit* preedit) const {
   output::FillPreedit(composer, preedit);
@@ -1288,7 +1607,12 @@ void EngineConverter::FillOutput(const composer::Composer& composer,
   if (CheckState(SUGGESTION)) {
     // When the suggestion comes from zero query suggestion, the
     // composer is empty.  In that case, preedit is not rendered.
-    if (!composer.Empty()) {
+    std::string pending;
+    if (const converter::Candidate* live = GetLiveCandidate(composer, &pending)) {
+      output::FillLivePreedit(composer.GetStringForPreedit(),
+                              absl::StrCat(live->value, pending),
+                              output->mutable_preedit());
+    } else if (!composer.Empty()) {
       output::FillPreedit(composer, output->mutable_preedit());
     }
   } else if (CheckState(PREDICTION | CONVERSION)) {

@@ -56,15 +56,23 @@ mozc_cc_library(
     ],
     deps = [
         ":mozc_client_interface",
+        "//zen:zen_engine",
+        "//base:file_util",
+        "//base:system_util",
         "//base:vlog",
         "//config:config_handler",
         "//data_manager/oss:oss_data_manager",
+        "//dictionary:dictionary_interface",
         "//engine",
+        "//engine:modules",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
+        "//rewriter:rewriter_interface",
         "//session:key_info_util",
         "//session:session_handler",
+        "//zenz:zenz_supplemental_model",
         "@com_google_absl//absl/log",
+        "@com_google_absl//absl/strings",
     ],
 )
 
@@ -102,6 +110,7 @@ mozc_cc_library(
         "mozc_state.cc",
     ],
     hdrs = [
+        "addon_identity.h",
         "mozc_engine.h",
         "mozc_response_parser.h",
         "mozc_state.h",
@@ -109,6 +118,9 @@ mozc_cc_library(
     deps = [
         ":fcitx_key_util",
         ":i18nwrapper",
+        "//zen:hold_keys",
+        "//zen:peek",
+        "//zen:zen_settings",
         ":mozc_client_pool",
         ":surrounding_text_util",
         "//base:init_mozc",
@@ -118,7 +130,11 @@ mozc_cc_library(
         "//base:util",
         "//base:vlog",
         "//protocol:candidate_window_cc_proto",
+        "//config:config_handler",
+        "//protocol:config_cc_proto",
         "//protocol:commands_cc_proto",
+        "//voice:voice_input",
+        "@com_google_absl//absl/strings",
         "@fcitx5",
     ] + select({
         ":without_server": [

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -75,6 +76,7 @@
 #include "win32/tip/tip_status.h"
 #include "win32/tip/tip_thread_context.h"
 #include "win32/tip/tip_ui_handler.h"
+#include "win32/tip/tip_zen_keys.h"
 
 namespace mozc {
 namespace win32 {
@@ -111,6 +113,8 @@ volatile bool g_module_unloaded = false;
 volatile DWORD g_tls_index = TLS_OUT_OF_INDEXES;
 
 constexpr UINT kUpdateUIMessage = WM_USER;
+// The task window's timer for ScheduleRefresh().
+constexpr UINT_PTR kRefreshTimerId = 1;
 
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 
@@ -150,35 +154,35 @@ constexpr GUID kTipFunctionProvider = {
 
 constexpr char kHelpUrl[] = "https://github.com/google/mozc";
 constexpr wchar_t kTaskWindowClassName[] =
-    L"Mozc Immersive Task Message Window";
+    L"Mozc Zen Immersive Task Message Window";
 
-// {F16B7D92-84B0-4AC6-A35B-06EA77180A18}
+// {55437B4F-9835-4D95-8EFB-B67E4669AF06}
 constexpr GUID kTipPreservedKey_Kanji = {
-    0xf16b7d92,
-    0x84b0,
-    0x4ac6,
-    {0xa3, 0x5b, 0x6, 0xea, 0x77, 0x18, 0x0a, 0x18}};
+    0x55437b4f,
+    0x9835,
+    0x4d95,
+    {0x8e, 0xfb, 0xb6, 0x7e, 0x46, 0x69, 0xaf, 0x06}};
 
-// {80DAD291-1981-46FA-998D-B84D6C1BA02C}
+// {84DDD4CC-D74B-48F9-A0E9-DF1ED13FA992}
 constexpr GUID kTipPreservedKey_F10 = {
-    0x80dad291,
-    0x1981,
-    0x46fa,
-    {0x99, 0x8d, 0xb8, 0x4d, 0x6c, 0x1b, 0xa0, 0x2c}};
+    0x84ddd4cc,
+    0xd74b,
+    0x48f9,
+    {0xa0, 0xe9, 0xdf, 0x1e, 0xd1, 0x3f, 0xa9, 0x92}};
 
-// {95571C08-B05A-4ABA-B038-F3DEAE532F91}
+// {7D8C3F1A-BB83-4D73-9B0E-5FCD45905C03}
 constexpr GUID kTipPreservedKey_Romaji = {
-    0x95571c08,
-    0xb05a,
-    0x4aba,
-    {0xb0, 0x38, 0xf3, 0xde, 0xae, 0x53, 0x2f, 0x91}};
+    0x7d8c3f1a,
+    0xbb83,
+    0x4d73,
+    {0x9b, 0x0e, 0x5f, 0xcd, 0x45, 0x90, 0x5c, 0x03}};
 
-// {ECFB2528-E7D2-4CA0-BBE4-32FE08C148F4}
+// {F88F5297-1073-467E-9E0A-3999F41F5FE3}
 constexpr GUID kTipFunctionProvider = {
-    0xecfb2528,
-    0xe7d2,
-    0x4ca0,
-    {0xbb, 0xe4, 0x32, 0xfe, 0x8, 0xc1, 0x48, 0xf4}};
+    0xf88f5297,
+    0x1073,
+    0x467e,
+    {0x9e, 0x0a, 0x39, 0x99, 0xf4, 0x1f, 0x5f, 0xe3}};
 
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
@@ -417,6 +421,7 @@ class TipTextServiceImpl
         keyboard_inputmode_conversion_cookie_(TF_INVALID_COOKIE),
         input_attribute_(TF_INVALID_GUIDATOM),
         converted_attribute_(TF_INVALID_GUIDATOM),
+        completion_attribute_(TF_INVALID_GUIDATOM),
         thread_context_(nullptr),
         task_window_handle_(nullptr),
         renderer_callback_window_handle_(nullptr) {}
@@ -669,6 +674,8 @@ class TipTextServiceImpl
       *attribute = MakeComPtr<TipDisplayAttributeInput>().detach();
     } else if (::IsEqualGUID(guid, TipDisplayAttributeConverted::guid())) {
       *attribute = MakeComPtr<TipDisplayAttributeConverted>().detach();
+    } else if (::IsEqualGUID(guid, TipDisplayAttributeCompletion::guid())) {
+      *attribute = MakeComPtr<TipDisplayAttributeCompletion>().detach();
     } else {
       *attribute = nullptr;
       return E_INVALIDARG;
@@ -945,6 +952,9 @@ class TipTextServiceImpl
   TfGuidAtom converted_attribute() const override {
     return converted_attribute_;
   }
+  TfGuidAtom completion_attribute() const override {
+    return completion_attribute_;
+  }
   HWND renderer_callback_window_handle() const override {
     return renderer_callback_window_handle_;
   }
@@ -971,6 +981,28 @@ class TipTextServiceImpl
       return;
     }
     PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
+  }
+
+  void SetZenTimer(UINT_PTR timer, int delay_ms) override {
+    if (::IsWindow(task_window_handle_)) {
+      ::SetTimer(task_window_handle_, timer,
+                 static_cast<UINT>(std::max(delay_ms, 1)), nullptr);
+    }
+  }
+
+  void KillZenTimer(UINT_PTR timer) override {
+    if (::IsWindow(task_window_handle_)) {
+      ::KillTimer(task_window_handle_, timer);
+    }
+  }
+
+  void ScheduleRefresh(int delay_ms) override {
+    if (!::IsWindow(task_window_handle_)) {
+      return;
+    }
+    // A later request replaces an earlier one.
+    ::SetTimer(task_window_handle_, kRefreshTimerId,
+               static_cast<UINT>(std::max(delay_ms, 1)), nullptr);
   }
 
   void UpdateLangbar(bool enabled, uint32_t mozc_mode) override {
@@ -1311,8 +1343,10 @@ class TipTextServiceImpl
     // converted strings.
     RETURN_IF_FAILED_HRESULT(category_->RegisterGUID(
         TipDisplayAttributeInput::guid(), &input_attribute_));
-    return category_->RegisterGUID(TipDisplayAttributeConverted::guid(),
-                                   &converted_attribute_);
+    RETURN_IF_FAILED_HRESULT(category_->RegisterGUID(
+        TipDisplayAttributeConverted::guid(), &converted_attribute_));
+    return category_->RegisterGUID(TipDisplayAttributeCompletion::guid(),
+                                   &completion_attribute_);
   }
 
   HRESULT InitTaskWindow() {
@@ -1349,8 +1383,40 @@ class TipTextServiceImpl
         self->OnUpdateUI();
         return 0;
       }
+      if (message == WM_TIMER && wparam == kRefreshTimerId) {
+        ::KillTimer(window_handle, kRefreshTimerId);
+        self->OnRefresh();
+        return 0;
+      }
+      if (message == WM_TIMER && TipZenKeys::IsTimer(wparam)) {
+        self->OnZenTimer(wparam);
+        return 0;
+      }
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
+  }
+
+  void OnZenTimer(UINT_PTR timer) {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (SUCCEEDED(thread_mgr_->GetFocus(&document_manager)) &&
+        document_manager) {
+      document_manager->GetBase(&context);
+    }
+    TipZenKeys::OnTimer(this, context.get(), timer);
+  }
+
+  void OnRefresh() {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
+    if (FAILED(thread_mgr_->GetFocus(&document_manager)) ||
+        !document_manager) {
+      return;
+    }
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (FAILED(document_manager->GetBase(&context)) || !context) {
+      return;
+    }
+    TipEditSession::RefreshAsync(this, context.get());
   }
 
   void OnUpdateUI() {
@@ -1468,6 +1534,7 @@ class TipTextServiceImpl
   // Represents the display attributes.
   TfGuidAtom input_attribute_;
   TfGuidAtom converted_attribute_;
+  TfGuidAtom completion_attribute_;
 
   // Used for LangBar integration.
   TipLangBar langbar_;

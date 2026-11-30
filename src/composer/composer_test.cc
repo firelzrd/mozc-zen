@@ -2516,6 +2516,21 @@ TEST_F(ComposerTest, 12KeysAsciiGetQueryForPrediction) {
   EXPECT_EQ(composer_->GetQueryForPrediction(), "a");
 }
 
+TEST_F(ComposerTest, InsertSpokenText) {
+  composer_->InsertCharacterPreedit("きょうは");
+  composer_->InsertSpokenText("いいてんき", "いい天気");
+  EXPECT_EQ(composer_->GetQueryForPrediction(), "きょうはいいてんき");
+  {
+    const ComposerData data = composer_->CreateComposerData();
+    ASSERT_EQ(data.spoken_spans().size(), 1);
+    EXPECT_EQ(data.spoken_spans()[0].start, 4);
+    EXPECT_EQ(data.spoken_spans()[0].reading, "いいてんき");
+    EXPECT_EQ(data.spoken_spans()[0].value, "いい天気");
+  }
+  composer_->Reset();
+  EXPECT_TRUE(composer_->CreateComposerData().spoken_spans().empty());
+}
+
 TEST_F(ComposerTest, InsertCharacterPreedit) {
   constexpr char kTestStr[] = "ああaｋka。";
 

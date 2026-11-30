@@ -110,6 +110,8 @@ const char* kScenarioFileList[] = {
     DATA_DIR "b8690065_scenario.txt",
     DATA_DIR "b8703702_scenario.txt",
     DATA_DIR "change_request.txt",
+    DATA_DIR "live_conversion.txt",
+    DATA_DIR "live_editor.txt",
     DATA_DIR "clear_user_prediction.txt",
     DATA_DIR "commit.txt",
     DATA_DIR "commit_by_space.txt",

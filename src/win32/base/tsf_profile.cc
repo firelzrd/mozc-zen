@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -54,19 +55,19 @@ static const GUID kGoogleJapaneseInputProfile = {
 
 #else  // GOOGLE_JAPANESE_INPUT_BUILD
 
-// {10A67BC8-22FA-4A59-90DC-2546652C56BF}
+// {5E24B3C8-97FC-4077-B9D0-EFBCFEDA033C}
 static const GUID kMozcTextService = {
-    0x10a67bc8,
-    0x22fa,
-    0x4a59,
-    {0x90, 0xdc, 0x25, 0x46, 0x65, 0x2c, 0x56, 0xbf}};
+    0x5e24b3c8,
+    0x97fc,
+    0x4077,
+    {0xb9, 0xd0, 0xef, 0xbc, 0xfe, 0xda, 0x03, 0x3c}};
 
-// {186F700C-71CF-43FE-A00E-AACB1D9E6D3D}
+// {001823A4-4F8D-4F19-BED6-DC64E38D92C1}
 static const GUID kMozcProfile = {
-    0x186f700c,
-    0x71cf,
-    0x43fe,
-    {0xa0, 0x0e, 0xaa, 0xcb, 0x1d, 0x9e, 0x6d, 0x3d}};
+    0x001823a4,
+    0x4f8d,
+    0x4f19,
+    {0xbe, 0xd6, 0xdc, 0x64, 0xe3, 0x8d, 0x92, 0xc1}};
 
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 

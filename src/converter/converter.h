@@ -142,6 +142,8 @@ class Converter final : public ConverterInterface {
 
   // Syncs user-modified context.
   void CommitContext(const ConversionRequest& request) const override;
+  const engine::SupplementalModelInterface* GetLoadedSupplementalModel()
+      const override;
 
   // Execute ImmutableConverter, Rewriters, SuppressionDictionary.
   // ApplyConversion does not initialize the Segment unlike StartConversion.

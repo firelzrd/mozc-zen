@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -35,6 +36,7 @@
 #include <cstddef>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "absl/strings/string_view.h"
@@ -51,10 +53,13 @@
 namespace mozc {
 namespace session {
 
+class LiveConversion;
+
 class Session {
  public:
   explicit Session(const EngineInterface& engine);
   Session(const Session&) = delete;
+  ~Session();
   Session& operator=(const Session&) = delete;
 
   bool SendKey(mozc::commands::Command* command);
@@ -272,10 +277,30 @@ class Session {
 
   const ImeContext& context() const;
 
+  // Mozc Zen: the peek (SHOW_PEEK) in place of the output's preedit, and
+  // the voice overlay (SHOW_VOICE_OVERLAY) after it.
+  void AddZenOverlay(commands::Output* output) const;
+  // Whether one of them is shown (no completion then).
+  bool HasZenOverlay() const {
+    return voice_overlay_.has_value() || peek_.has_value();
+  }
+
  private:
   friend class SessionTestPeer;
 
   std::unique_ptr<ImeContext> context_;
+  // Live conversion's cut and blocks (session/live_conversion.h).
+  friend class LiveConversion;
+  std::unique_ptr<LiveConversion> live_;
+  // Mozc Zen: shown after the composition while voice input listens.
+  std::optional<std::string> voice_overlay_;
+  // Mozc Zen: shown in place of the composition while the peek key is held.
+  std::optional<std::string> peek_;
+  LiveConversion& live();
+  // For LiveConversion: the state as SetSessionState(), and back to
+  // precomposition.
+  void SetState(ImeContext::State state);
+  void ToPrecomposition();
 
   // Undo stack. *begin is the oldest, and *back is the newest.
   std::deque<std::unique_ptr<ImeContext>> undo_contexts_;
@@ -324,7 +349,7 @@ class Session {
   void CommitStringDirectly(absl::string_view key, absl::string_view preedit,
                             commands::Command* command);
   bool CommitInternal(commands::Command* command,
-                      bool trigger_zero_query_suggest);
+                      bool trigger_zero_query_suggest, bool as_reading = false);
 
   // Calls EngineConverter::Suggest if the condition is applicable to
   // call it.  True is returned when EngineConverter::Suggest is
@@ -390,6 +415,25 @@ class Session {
 
   // Commits the raw text of the composition.
   bool CommitRawText(commands::Command* command);
+  // Commits the reading of the composition, ignoring live conversion.
+  bool CommitReading(commands::Command* command);
+  // Recomputes the suggestion of the current composition.
+  bool RefreshSuggestion(commands::Command* command);
+
+  // Appends text recognized from speech (command text) to the composition.
+  bool InsertSpokenText(commands::Command* command);
+  // SHOW_VOICE_OVERLAY / HIDE_VOICE_OVERLAY.
+  bool SetVoiceOverlay(commands::Command* command, bool show);
+  // SHOW_PEEK / HIDE_PEEK.
+  bool SetPeek(commands::Command* command, bool show);
+
+  bool IsLiveConversion() const;
+  // The cut from the end (`from_end`), or before the first character
+  // (`at_start`, or neither): through the live editor.
+  bool LiveStartCut(commands::Command* command, bool from_end,
+                    bool at_start = false);
+  // Commits finished sentences by themselves when the input is long.
+  void MaybeAutoCommitLive(commands::Command* command);
 };
 
 }  // namespace session

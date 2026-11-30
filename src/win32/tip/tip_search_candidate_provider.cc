@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -62,7 +63,7 @@ namespace {
 constexpr std::wstring_view kSearchCandidateProviderName =
     L"Google Japanese Input";
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
-constexpr std::wstring_view kSearchCandidateProviderName = L"Mozc";
+constexpr std::wstring_view kSearchCandidateProviderName = L"Mozc Zen";
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
 }  // namespace
