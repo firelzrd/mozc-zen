@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -1704,6 +1705,25 @@ TEST_F(EngineConverterTest, CommitPreedit) {
     EXPECT_EQ(result.tokens(0).rid(), -1);
   }
   EXPECT_FALSE(converter.IsActive());
+}
+
+// A reading committed for the peek is not learned (an incognito request);
+// one committed otherwise is.
+TEST_F(EngineConverterTest, CommitReadingWithoutLearning) {
+  for (const bool learn : {true, false}) {
+    auto mock_converter = std::make_shared<MockConverter>();
+    EngineConverter converter(mock_converter, request_, config_);
+    EXPECT_CALL(*mock_converter, FinishConversion(_, _))
+        .WillOnce([learn](const ConversionRequest& request, Segments*) {
+          EXPECT_EQ(request.incognito_mode(), !learn);
+        });
+    composer_->InsertCharacterPreedit(kChars_Aiueo);
+    converter.CommitReading(*composer_, Context::default_instance(), learn);
+    composer_->Reset();
+    commands::Output output;
+    converter.FillOutput(*composer_, &output);
+    EXPECT_EQ(output.result().value(), kChars_Aiueo);
+  }
 }
 
 TEST_F(EngineConverterTest, CommitPreeditBracketPairText) {

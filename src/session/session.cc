@@ -392,7 +392,10 @@ bool Session::SendCommand(commands::Command* command) {
       result = CommitRawText(command);
       break;
     case commands::SessionCommand::COMMIT_READING:
-      result = CommitReading(command);
+      // Sent for the peek: the reading committed so is not learned.
+      result = CommitInternal(command,
+                              context_->GetRequest().zero_query_suggestion(),
+                              /*as_reading=*/true, /*learn=*/false);
       break;
     case commands::SessionCommand::INSERT_SPOKEN_TEXT:
       result = InsertSpokenText(command);
@@ -1961,7 +1964,8 @@ bool Session::EditCancelAndIMEOff(commands::Command* command) {
 }
 
 bool Session::CommitInternal(commands::Command* command,
-                             bool trigger_zero_query_suggest, bool as_reading) {
+                             bool trigger_zero_query_suggest, bool as_reading,
+                             const bool learn) {
   if (!(context_->state() &
         (ImeContext::COMPOSITION | ImeContext::CONVERSION))) {
     return DoNothing(command);
@@ -1972,8 +1976,8 @@ bool Session::CommitInternal(commands::Command* command,
 
   if (context_->state() == ImeContext::COMPOSITION) {
     if (as_reading) {
-      context_->mutable_converter()->CommitReading(context_->composer(),
-                                                   command->input().context());
+      context_->mutable_converter()->CommitReading(
+          context_->composer(), command->input().context(), learn);
     } else {
       context_->mutable_converter()->CommitPreedit(context_->composer(),
                                                    command->input().context());

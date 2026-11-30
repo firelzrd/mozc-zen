@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -977,13 +978,16 @@ void EngineConverter::CommitPreedit(const composer::Composer& composer,
 }
 
 void EngineConverter::CommitReading(const composer::Composer& composer,
-                                    const commands::Context& context) {
-  CommitPreeditInternal(composer, context, /*use_live_conversion=*/false);
+                                    const commands::Context& context,
+                                    const bool learn) {
+  CommitPreeditInternal(composer, context, /*use_live_conversion=*/false,
+                        learn);
 }
 
 void EngineConverter::CommitPreeditInternal(const composer::Composer& composer,
                                             const commands::Context& context,
-                                            bool use_live_conversion) {
+                                            bool use_live_conversion,
+                                            const bool learn) {
   // Live conversion: Enter commits what the preedit shows.
   std::string pending;
   const converter::Candidate* live =
@@ -1025,6 +1029,9 @@ void EngineConverter::CommitPreeditInternal(const composer::Composer& composer,
   // CONVERSION from SUGGESTION now.
   ConversionRequest::Options options;
   SetRequestType(ConversionRequest::CONVERSION, options);
+  // Not learned (the user history, segments and boundaries all skip an
+  // incognito request): a reading committed with the peek is for this once.
+  options.incognito_mode = !learn;
   const ConversionRequest conversion_request =
       ConversionRequestBuilder()
           .SetComposer(composer)

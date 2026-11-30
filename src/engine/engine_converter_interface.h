@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -218,9 +219,10 @@ class EngineConverterInterface {
                              const commands::Context& context) = 0;
 
   // Commit the reading represented by Composer as is, ignoring live
-  // conversion.
+  // conversion; without `learn`, nothing is learned from it (the peek).
   virtual void CommitReading(const composer::Composer& composer,
-                             const commands::Context& context) = 0;
+                             const commands::Context& context,
+                             bool learn = true) = 0;
 
   // Commit prefix of the preedit string represented by Composer.
   // The caller should delete characters from composer based on returned

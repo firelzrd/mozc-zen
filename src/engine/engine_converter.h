@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -191,7 +192,8 @@ class EngineConverter : public EngineConverterInterface,
   void CommitPreedit(const composer::Composer& composer,
                      const commands::Context& context) override;
   void CommitReading(const composer::Composer& composer,
-                     const commands::Context& context) override;
+                     const commands::Context& context,
+                     bool learn = true) override;
 
   // Commits the specified number of characters at the head of the preedit
   // string represented by Composer.
@@ -267,7 +269,7 @@ class EngineConverter : public EngineConverterInterface,
 
   void CommitPreeditInternal(const composer::Composer& composer,
                              const commands::Context& context,
-                             bool use_live_conversion);
+                             bool use_live_conversion, bool learn = true);
 
   const converter::Candidate* GetLiveCandidate(
       const composer::Composer& composer, std::string* pending = nullptr) const;

@@ -459,7 +459,8 @@ message SessionCommand {
     REQUEST_NWP = 27;
 
     // Commit the reading (kana) of the composition as is, even when live
-    // conversion shows a converted text.
+    // conversion shows a converted text. Sent for the peek (Mozc Zen), so it
+    // is not learned (the key binding CommitReading is).
     COMMIT_READING = 28;
 
     // Recompute the suggestion for the current composition without changing

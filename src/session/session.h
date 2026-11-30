@@ -348,8 +348,10 @@ class Session {
   void CommitRawTextDirectly(commands::Command* command);
   void CommitStringDirectly(absl::string_view key, absl::string_view preedit,
                             commands::Command* command);
+  // Without `learn`, nothing is learned from a reading committed (the peek).
   bool CommitInternal(commands::Command* command,
-                      bool trigger_zero_query_suggest, bool as_reading = false);
+                      bool trigger_zero_query_suggest, bool as_reading = false,
+                      bool learn = true);
 
   // Calls EngineConverter::Suggest if the condition is applicable to
   // call it.  True is returned when EngineConverter::Suggest is
