@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_set.h"
 #include "absl/log/check.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -53,15 +54,14 @@
 #include "base/file/temp_dir.h"
 #include "base/file_util.h"
 #include "base/random.h"
-#include "config/config_handler.h"
 #include "data_manager/testing/mock_data_manager.h"
 #include "dictionary/dictionary_interface.h"
 #include "dictionary/dictionary_mock.h"
 #include "dictionary/dictionary_test_util.h"
 #include "dictionary/dictionary_token.h"
 #include "dictionary/pos_matcher.h"
+#include "dictionary/user_dictionary_selection.h"
 #include "dictionary/user_pos.h"
-#include "protocol/config.pb.h"
 #include "protocol/user_dictionary_storage.pb.h"
 #include "testing/gmock.h"
 #include "testing/gunit.h"
@@ -178,20 +178,12 @@ class UserPosMock : public UserPos {
 
 class UserDictionaryTest : public testing::TestWithTempUserProfile {
  protected:
-  void TearDown() override {
-    // The config is global: leaves no disabled dictionaries to other tests.
-    SetDisabledDictionaryIds({});
-  }
-
+  // Writes the selection file of the (temporary) profile, as the dictionary
+  // tool does.
   static void SetDisabledDictionaryIds(const std::vector<uint64_t>& ids) {
-    config::Config config = config::ConfigHandler::GetCopiedConfig();
-    auto* field =
-        config.mutable_zen_config()->mutable_disabled_user_dictionary_ids();
-    field->Clear();
-    for (const uint64_t id : ids) {
-      field->Add(id);
-    }
-    config::ConfigHandler::SetConfig(config);
+    ASSERT_OK(WriteDisabledUserDictionaryIds(
+        GetDisabledUserDictionariesFileName(),
+        absl::flat_hash_set<uint64_t>(ids.begin(), ids.end())));
   }
 
   // Adds a dictionary with the word `key`/`value` and the suppression word
@@ -1278,7 +1270,7 @@ TEST_F(UserDictionaryTest, ReloadWhenDisabledDictionariesChange) {
   EXPECT_FALSE(LookupExact("bbb", *dic).empty());
   EXPECT_TRUE(dic->IsSuppressedEntry("sup2", "sup2_val"));
 
-  // The file is unchanged: only the config tells to reload.
+  // The dictionary file is unchanged: only the selection tells to reload.
   SetDisabledDictionaryIds({2});
   EXPECT_TRUE(dic->Reload());
   dic->WaitForReloader();

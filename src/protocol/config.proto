@@ -403,10 +403,7 @@ message Config {
     // Henkan turns the IME on and Muhenkan off, over any keymap (its style
     // or a custom one): the overlay keymap, always applied.
     optional bool henkan_muhenkan_on_off = 17 [default = true];
-    // User dictionaries (UserDictionary.id) unchecked in the dictionary
-    // tool: conversion uses neither their words nor their suppression words.
-    // The dictionary file itself is unchanged.
-    repeated uint64 disabled_user_dictionary_ids = 18;
+    reserved 18;  // was disabled_user_dictionary_ids (now <profile>/disabled_user_dictionaries)
   }
   optional ZenConfig zen_config = 500;
 

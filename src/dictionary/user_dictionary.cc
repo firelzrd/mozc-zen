@@ -66,13 +66,12 @@
 #include "base/strings/unicode.h"
 #include "base/thread.h"
 #include "base/vlog.h"
-#include "config/config_handler.h"
 #include "dictionary/dictionary_interface.h"
 #include "dictionary/dictionary_token.h"
 #include "dictionary/pos_matcher.h"
+#include "dictionary/user_dictionary_selection.h"
 #include "dictionary/user_dictionary_util.h"
 #include "dictionary/user_pos.h"
-#include "protocol/config.pb.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 namespace mozc {
@@ -82,15 +81,6 @@ namespace {
 // 512MByte
 // We expand the limit of serialized message from 64MB(default) to 512MB.
 constexpr size_t kDefaultTotalBytesLimit = 512 << 20;
-
-// The dictionaries unchecked in the dictionary tool (a Mozc Zen setting; the
-// dictionary file has no such flag).
-absl::flat_hash_set<uint64_t> GetDisabledDictionaryIds() {
-  const std::shared_ptr<const config::Config> config =
-      config::ConfigHandler::GetSharedConfig();
-  const auto& ids = config->zen_config().disabled_user_dictionary_ids();
-  return absl::flat_hash_set<uint64_t>(ids.begin(), ids.end());
-}
 
 // Identifies a set of disabled ids, to notice when it changes (0 when empty).
 uint64_t FingerprintIds(const absl::flat_hash_set<uint64_t>& ids) {
@@ -511,7 +501,8 @@ UserDictionary::UserDictionary(std::unique_ptr<const UserPos> user_pos,
     : user_pos_(std::move(user_pos)),
       pos_matcher_(pos_matcher),
       tokens_(std::make_shared<TokensIndex>(*user_pos_)),
-      filename_(std::move(filename)) {
+      filename_(std::move(filename)),
+      disabled_ids_filename_(GetDisabledUserDictionariesFileName()) {
   DCHECK(user_pos_);
   DCHECK(!canceled_signal_);
   DCHECK(!filename_.empty());
@@ -725,7 +716,8 @@ bool UserDictionary::Reload() {
   }
 
   // Reloads when the file or the set of disabled dictionaries changed.
-  const uint64_t disabled_ids_fp = FingerprintIds(GetDisabledDictionaryIds());
+  const uint64_t disabled_ids_fp =
+      FingerprintIds(ReadDisabledUserDictionaryIds(disabled_ids_filename_));
   const bool file_changed =
       modified_at_.exchange(*modification_time) != *modification_time;
   const bool disabled_ids_changed =
@@ -782,7 +774,8 @@ bool UserDictionary::Load(std::istream& ifs) {
   }
 
   auto tokens = std::make_shared<TokensIndex>(*user_pos_);
-  if (!tokens->Load(ifs, GetDisabledDictionaryIds(), &canceled_signal_)) {
+  if (!tokens->Load(ifs, ReadDisabledUserDictionaryIds(disabled_ids_filename_),
+                    &canceled_signal_)) {
     return false;
   }
 

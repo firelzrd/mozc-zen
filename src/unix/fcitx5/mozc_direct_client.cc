@@ -287,7 +287,7 @@ void SetBackgroundUpdateCallback(std::function<void()> callback) {
 
 namespace {
 
-// Applies the config when the settings dialog or the dictionary tool saved it.
+// Applies the config when the settings dialog saved it.
 void ReloadConfig(mozc::SessionHandler* handler) {
   static std::optional<mozc::FileTimeStamp> config_time;
   const absl::StatusOr<mozc::FileTimeStamp> time =
@@ -314,8 +314,9 @@ void ReloadConfig(mozc::SessionHandler* handler) {
 void ReloadUserDictionary() {
   mozc::SessionHandler* handler = GetSessionHandler();
   ReloadConfig(handler);
-  // After the config: the dictionaries unchecked in the dictionary tool are
-  // in it, and the dictionary reloads when they change.
+  // Independent of the config (either order works): the dictionary reloads
+  // when its file or the profile's disabled_user_dictionaries (written by the
+  // dictionary tool) changed.
   if (auto* dictionary = mozc::zen::UserDictionary()) dictionary->Reload();
 }
 

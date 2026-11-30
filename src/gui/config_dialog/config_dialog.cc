@@ -422,17 +422,6 @@ bool ConfigDialog::Update() {
     }
   }
 
-  // The dictionaries unchecked in the dictionary tool are not set here: keeps
-  // them as they are now (the tool may have changed them while this dialog
-  // was open, and resetting to the defaults leaves them).
-  if (UseLocalConfig()) {
-    config::ConfigHandler::Reload();
-  }
-  if (config::Config current; GetConfig(&current)) {
-    *config.mutable_zen_config()->mutable_disabled_user_dictionary_ids() =
-        current.zen_config().disabled_user_dictionary_ids();
-  }
-
   if (!SetConfig(config)) {
     QMessageBox::critical(this, windowTitle(), tr("Failed to update config"));
   }

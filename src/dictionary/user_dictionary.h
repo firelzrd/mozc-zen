@@ -93,12 +93,13 @@ class UserDictionary : public UserDictionaryInterface {
   bool Load(const user_dictionary::UserDictionaryStorage& storage) override;
 
   // Streams dictionary entries directly from `ifs`. The dictionaries whose
-  // id is in the config's zen_config.disabled_user_dictionary_ids are left
-  // out (their words and their suppression words).
+  // id is in the profile's disabled_user_dictionaries file (see
+  // user_dictionary_selection.h) are left out (their words and their
+  // suppression words).
   bool Load(std::istream& ifs);
 
   // Reloads dictionary asynchronously, when the file or the disabled
-  // dictionary ids in the config changed.
+  // dictionary ids (the profile's disabled_user_dictionaries) changed.
   bool Reload() override;
 
   // Waits until reloader finishes
@@ -150,12 +151,15 @@ class UserDictionary : public UserDictionaryInterface {
   // thread.
   std::atomic<bool> canceled_signal_ = false;
   std::atomic<uint64_t> modified_at_ = 0;
-  // Fingerprint of the disabled dictionary ids (config) at the last Reload().
+  // Fingerprint of the disabled dictionary ids at the last Reload().
   std::atomic<uint64_t> disabled_ids_fp_ = 0;
   std::atomic<ReloadState> reload_state_ = ReloadState::kIdle;
 
   // user dictionary filename.
   const std::string filename_;
+  // The selection of disabled dictionaries: in the profile directory, not
+  // next to where a symbolic link `filename_` points.
+  const std::string disabled_ids_filename_;
   TaskManager reload_task_;
 
   friend class UserDictionaryTest;
