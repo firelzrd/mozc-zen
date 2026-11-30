@@ -345,15 +345,21 @@ int main(int argc, char** argv) {
                     << Preedit(now, "") << "]\n";
         }
       } else if (interval > 0) {
+        // Every background result within the interval, with the time since
+        // the key (a decode, then e.g. the user word comparisons).
+        const auto deadline = t0 + std::chrono::milliseconds(interval);
         std::unique_lock<std::mutex> lock(mu);
-        const int before = updates;
-        const bool arrived =
-            cv.wait_for(lock, std::chrono::milliseconds(interval),
-                        [&] { return updates > before; });
-        lock.unlock();
-        if (arrived) {
-          std::cout << "    refreshed preedit=[" << Preedit(refresh(), "")
-                    << "]\n";
+        int seen = updates;
+        while (cv.wait_until(lock, deadline, [&] { return updates > seen; })) {
+          seen = updates;
+          lock.unlock();
+          const auto since =
+              std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - t0)
+                  .count();
+          std::cout << "    refreshed +" << since << "ms preedit=["
+                    << Preedit(refresh(), "") << "]\n";
+          lock.lock();
         }
       }
     }
