@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -29,7 +30,11 @@
 
 #include "gui/tool/mozc_tool_libmain.h"
 
+#include <QDir>
+#include <QLibraryInfo>
+#include <QStringList>
 #include <QtGui>
+#include <cstdlib>
 #include <string>
 
 #include "absl/flags/declare.h"
@@ -94,7 +99,38 @@ void SetFlagsFromEnv() {
 }  // namespace
 #endif  // __APPLE__
 
+#if defined(__linux__) && !defined(__ANDROID__)
+namespace {
+
+// Qt 6 has no fcitx input method module where the distribution lacks
+// fcitx5's frontend for Qt 6 (e.g. Ubuntu 22.04), so the tools could not
+// take Japanese input with QT_IM_MODULE=fcitx. fcitx5 also serves the ibus
+// protocol (its ibus frontend), whose module Qt ships: use it then.
+void UseAvailableInputMethodModule() {
+  const char* module = std::getenv("QT_IM_MODULE");
+  if (module == nullptr) {
+    return;
+  }
+  const std::string name(module);
+  if (name != "fcitx" && name != "fcitx5") {
+    return;
+  }
+  const QDir dir(QLibraryInfo::path(QLibraryInfo::PluginsPath) +
+                 "/platforminputcontexts");
+  if (!dir.entryList(QStringList{"*fcitx*"}, QDir::Files).isEmpty() ||
+      dir.entryList(QStringList{"*ibus*"}, QDir::Files).isEmpty()) {
+    return;
+  }
+  setenv("QT_IM_MODULE", "ibus", 1);
+}
+
+}  // namespace
+#endif  // __linux__ && !__ANDROID__
+
 int RunMozcTool(int argc, char *argv[]) {
+#if defined(__linux__) && !defined(__ANDROID__)
+  UseAvailableInputMethodModule();
+#endif  // __linux__ && !__ANDROID__
 #ifdef __APPLE__
   // OSX's app won't accept command line flags.  Here we preset flags from
   // environment variables.
