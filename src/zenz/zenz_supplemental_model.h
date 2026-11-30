@@ -198,6 +198,11 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     std::string word_key, zenz_word, user_word;
     bool operator==(const CompareJob&) const = default;
   };
+  // Puts Mozc's conversion back into `top` and `gated` where zenz's has a
+  // suppression word of the user dictionary (抑制単語), which Mozc's
+  // candidates never have.
+  void DropSuppressedWords(const prediction::Result& base, Aligned& top,
+                           Aligned& gated) const;
   // Whether zenz's sentence wins (computed now, or remembered).
   bool CompareNow(const CompareJob& job) const;
   // Whether zenz's sentence wins: remembered or computed now; with

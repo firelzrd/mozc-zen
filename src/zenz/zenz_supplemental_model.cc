@@ -901,6 +901,76 @@ void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
   for (const AlignedSpan& s : gated.spans) gated.value += s.value;
 }
 
+void ZenzSupplementalModel::DropSuppressedWords(const prediction::Result& base,
+                                                Aligned& top,
+                                                Aligned& gated) const {
+  if (user_dictionary_ == nullptr ||
+      !user_dictionary_->HasSuppressedEntries()) {
+    return;
+  }
+  // Mozc's segments by their start (in characters of the key); zenz's spans
+  // are made of whole segments (AlignToSpans merges them).
+  struct Segment {
+    size_t start, end;
+    std::string key, value, content_key, functional_value;
+  };
+  std::vector<Segment> segments;
+  size_t pos = 0;
+  for (const auto& seg : base.inner_segments()) {
+    const size_t start = pos;
+    pos += Util::CharsLen(seg.GetKey());
+    segments.push_back({start, pos, std::string(seg.GetKey()),
+                        std::string(seg.GetValue()),
+                        std::string(seg.GetContentKey()),
+                        std::string(seg.GetFunctionalValue())});
+  }
+  bool changed = false;
+  size_t start = 0;
+  for (size_t k = 0; k < top.spans.size(); ++k) {
+    AlignedSpan& span = top.spans[k];
+    const size_t end = start + Util::CharsLen(span.key);
+    // The segments the span covers (none if not on their boundaries).
+    auto first = std::find_if(segments.begin(), segments.end(),
+                              [&](const Segment& s) { return s.start == start; });
+    auto last = std::find_if(segments.begin(), segments.end(),
+                             [&](const Segment& s) { return s.end == end; });
+    start = end;
+    if (first == segments.end() || last == segments.end() || last < first) {
+      continue;
+    }
+    // As the converter's candidate filter: the whole span, or the content
+    // word of a segment in it (zenz may join segments: 橋の上から), any part
+    // of the span's value with the content reading (the dictionary's
+    // lookups leave suppression words out, so they cannot be listed).
+    bool suppressed = user_dictionary_->IsSuppressedEntry(span.key, span.value);
+    const std::vector<std::string> chars = SplitChars(span.value);
+    for (auto it = first; !suppressed && it <= last; ++it) {
+      for (size_t b = 0; !suppressed && b < chars.size(); ++b) {
+        std::string word;
+        for (size_t e = b; !suppressed && e < chars.size(); ++e) {
+          word += chars[e];
+          suppressed = user_dictionary_->IsSuppressedEntry(it->content_key,
+                                                           word);
+        }
+      }
+    }
+    if (!suppressed) continue;
+    // Mozc's conversion of these segments, whose candidates were filtered.
+    std::string mozc;
+    for (auto it = first; it <= last; ++it) mozc += it->value;
+    span.value = std::move(mozc);
+    if (k < gated.spans.size() && gated.spans[k].key == span.key) {
+      gated.spans[k].value = span.value;
+    }
+    changed = true;
+  }
+  if (!changed) return;
+  top.value.clear();
+  for (const AlignedSpan& s : top.spans) top.value += s.value;
+  gated.value.clear();
+  for (const AlignedSpan& s : gated.spans) gated.value += s.value;
+}
+
 bool ZenzSupplementalModel::ZenzWins(CompareJob job,
                                      const bool use_async) const {
   Async& a = *async_;
@@ -957,6 +1027,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     }
     gated.prob = top.prob;
     KeepUserWords(base, left_context, right, key, use_async, top, gated);
+    DropSuppressedWords(base, top, gated);
     return true;
   }
   // Pieces (spoken or fixed parts, long input): fixed parts are shown as
@@ -1005,6 +1076,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
   }
   gated.prob = top.prob;
   KeepUserWords(base, left_context, right, key, use_async, top, gated);
+  DropSuppressedWords(base, top, gated);
   return true;
 }
 
