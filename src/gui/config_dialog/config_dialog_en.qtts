@@ -683,8 +683,8 @@
         <translation>XSmall (for slow CPUs)</translation>
     </message>
     <message>
-        <source>Medium (more accurate; a fast CPU or the GPU)</source>
-        <translation>Medium (more accurate; a fast CPU or the GPU)</translation>
+        <source>Medium (for the GPU)</source>
+        <translation>Medium (for the GPU)</translation>
     </message>
     <message>
         <source>Administrator authorization was cancelled or refused.</source>
