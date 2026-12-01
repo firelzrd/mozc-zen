@@ -67,6 +67,7 @@
 #include "session/ime_context.h"
 #include "session/key_event_transformer.h"
 #include "session/keymap.h"
+#include "session/live_commit.h"
 #include "session/live_conversion.h"
 #include "transliteration/transliteration.h"
 #include "zen/peek.h"
@@ -1679,69 +1680,40 @@ bool Session::InsertCharacter(commands::Command* command) {
 void Session::MaybeAutoCommitLive(commands::Command* command) {
   const config::Config::ZenConfig& zen = context_->GetConfig().zen_config();
   if (!IsLiveConversion() || !zen.auto_commit() ||
-      context_->state() != ImeContext::COMPOSITION ||
-      context_->composer().GetLength() <=
-          static_cast<size_t>(std::max(zen.auto_commit_chars(), 1))) {
+      context_->state() != ImeContext::COMPOSITION) {
     return;
   }
-  // The ends of the sentences (not at the end of the input).
   const std::string query = context_->composer().GetQueryForPrediction();
-  std::vector<size_t> ends;
-  size_t pos = 0;
-  for (const absl::string_view c : Utf8AsChars(query)) {
-    ++pos;
-    if (c == "。" || c == "．" || c == "！" || c == "？" || c == "!" ||
-        c == "?") {
-      ends.push_back(pos);
-    }
-  }
-  while (!ends.empty() && ends.back() >= pos) ends.pop_back();
   std::string key, value;
   bool found = false;
-  if (ends.size() >= 2) {
-    found = context_->converter().GetLivePrefix(
-        context_->composer(), ends[ends.size() - 2], /*at_least=*/false, &key,
-        &value);
-  }
-  // Close to the composer's limit (kMaxPreeditLength, 256), where typing
-  // would stop: commit even without two finished sentences, at a good place
-  // leaving about kForcedCommitKeep characters: after punctuation (、。！？)
-  // if there is some leaving 80 to 160, the nearest; else at the first
-  // segment (bunsetsu) boundary leaving at most kForcedCommitKeep.
-  constexpr size_t kForcedCommitAt = 240;
-  constexpr size_t kForcedCommitKeep = 120;
-  if (!found && pos > kForcedCommitAt) {
-    std::vector<size_t> marks;
-    size_t i = 0;
+  if (context_->composer().GetLength() >
+      static_cast<size_t>(std::max(zen.auto_commit_chars(), 1))) {
+    // The ends of the sentences (not at the end of the input).
+    std::vector<size_t> ends;
+    size_t pos = 0;
     for (const absl::string_view c : Utf8AsChars(query)) {
-      ++i;
-      const size_t keep = pos - i;
-      if (keep >= 80 && keep <= 160 &&
-          (c == "、" || c == "，" || c == "," || c == "。" || c == "．" ||
-           c == "！" || c == "？" || c == "!" || c == "?")) {
-        marks.push_back(i);
+      ++pos;
+      if (c == "。" || c == "．" || c == "！" || c == "？" || c == "!" ||
+          c == "?") {
+        ends.push_back(pos);
       }
     }
-    std::sort(marks.begin(), marks.end(), [&](size_t a, size_t b) {
-      const auto off = [&](size_t m) {
-        const size_t keep = pos - m;
-        return keep > kForcedCommitKeep ? keep - kForcedCommitKeep
-                                        : kForcedCommitKeep - keep;
-      };
-      return off(a) < off(b);
-    });
-    for (const size_t mark : marks) {
-      if ((found = context_->converter().GetLivePrefix(
-               context_->composer(), mark, /*at_least=*/false, &key,
-               &value))) {
-        break;
-      }
-    }
-    if (!found) {
+    while (!ends.empty() && ends.back() >= pos) ends.pop_back();
+    if (ends.size() >= 2) {
       found = context_->converter().GetLivePrefix(
-          context_->composer(), pos - kForcedCommitKeep, /*at_least=*/true,
+          context_->composer(), ends[ends.size() - 2], /*at_least=*/false,
           &key, &value);
     }
+  }
+  // Within what zenz takes (session/live_commit.h): when the rest is still
+  // past the trigger, commit leaving at most LiveCommitKeep(): after a
+  // sentence end, else a comma, keeping the most; else at the first
+  // segment (bunsetsu) boundary that leaves at most that; else (a long
+  // spoken text, one segment) at the first leaving at most the trigger.
+  const size_t done = found ? Util::CharsLen(key) : 0;
+  if (WeightAfter(query, done) > LiveCommitTrigger()) {
+    found = CommitPointWithin(query, LiveCommitKeep(), &key, &value) ||
+            CommitPointWithin(query, LiveCommitTrigger(), &key, &value);
   }
   if (!found) return;
   const size_t cut = Util::CharsLen(key);
@@ -1765,6 +1737,21 @@ void Session::MaybeAutoCommitLive(commands::Command* command) {
   result->set_type(commands::Result::STRING);
   result->set_key(key);
   result->set_value(value);
+}
+
+bool Session::CommitPointWithin(absl::string_view query, int keep,
+                                std::string* key, std::string* value) {
+  const LiveCommitPlan plan = PlanLiveCommit(query, keep);
+  for (const size_t mark : plan.marks) {
+    if (context_->converter().GetLivePrefix(context_->composer(), mark,
+                                            /*at_least=*/false, key, value)) {
+      return true;
+    }
+  }
+  return plan.min_cut > 0 &&
+         context_->converter().GetLivePrefix(context_->composer(),
+                                             plan.min_cut, /*at_least=*/true,
+                                             key, value);
 }
 
 bool Session::IsFullWidthInsertSpace(const commands::Input& input) const {

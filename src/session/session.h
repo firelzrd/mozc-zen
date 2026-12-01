@@ -37,6 +37,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "absl/strings/string_view.h"
@@ -439,6 +440,11 @@ class Session {
                     bool at_start = false);
   // Commits finished sentences by themselves when the input is long.
   void MaybeAutoCommitLive(commands::Command* command);
+  // A cut of the composition leaving at most `keep` (ReadingWeight) of its
+  // reading `query`, at a good place (session/live_commit.h); its key and
+  // the value shown. False if there is none (or no live conversion).
+  bool CommitPointWithin(absl::string_view query, int keep, std::string* key,
+                         std::string* value);
 };
 
 }  // namespace session

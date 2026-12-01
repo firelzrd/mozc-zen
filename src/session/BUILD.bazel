@@ -47,10 +47,12 @@ package(default_visibility = ["//visibility:private"])
 mozc_cc_library(
     name = "session",
     srcs = [
+        "live_commit.cc",
         "live_conversion.cc",
         "session.cc",
     ],
     hdrs = [
+        "live_commit.h",
         "live_conversion.h",
         "session.h",
     ],
@@ -77,6 +79,7 @@ mozc_cc_library(
         "//protocol:config_cc_proto",
         "//transliteration",
         "//zen:peek",
+        "//zenz:zenz_limits",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/strings",
@@ -728,5 +731,15 @@ mozc_cc_test(
         "//protocol:config_cc_proto",
         "//testing:gunit_main",
         "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "live_commit_test",
+    srcs = ["live_commit_test.cc"],
+    deps = [
+        ":session",
+        "//testing:gunit_main",
+        "//zenz:zenz_limits",
     ],
 )
