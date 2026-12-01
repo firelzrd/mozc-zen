@@ -79,7 +79,11 @@ bool IsSymbol(char32_t c) {
     return (c >= 0x21 && c <= 0x2F) || (c >= 0x3A && c <= 0x40) ||
            (c >= 0x5B && c <= 0x60) || (c >= 0x7B && c <= 0x7E) || c == 0x20;
   }
-  return (c >= 0x3000 && c <= 0x303F) || c == 0x30FB;  // CJK punct, ・
+  // CJK punctuation and ・, but not 々 〆 〇 〻, which are written for
+  // reading like kanji (人々, 〆切, 〇〇).
+  if (c >= 0x3005 && c <= 0x3007) return false;
+  if (c == 0x303B) return false;
+  return (c >= 0x3000 && c <= 0x303F) || c == 0x30FB;
 }
 
 // The value character stands for the reading character itself.

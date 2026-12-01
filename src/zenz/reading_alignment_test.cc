@@ -100,5 +100,15 @@ TEST(ReadingAlignmentTest, FailsOnMismatchedKana) {
   EXPECT_FALSE(AlignToSpans("いれた", "入れる", {"いれた"}).has_value());
 }
 
+TEST(ReadingAlignmentTest, IterationMarkConsumesReading) {
+  // 々 (U+3005) is in the CJK punctuation block but is written for reading.
+  auto spans = AlignToSpans("ひとびとがじょじょに", "人々が徐々に",
+                            {"ひとびとが", "じょじょに"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ(Values(spans), (std::vector<std::string>{"ひとびとが=人々が",
+                                                     "じょじょに=徐々に"}));
+  EXPECT_TRUE(AlignToSpans("しめきり", "〆切", {"しめきり"}).has_value());
+}
+
 }  // namespace
 }  // namespace mozc::zenz
