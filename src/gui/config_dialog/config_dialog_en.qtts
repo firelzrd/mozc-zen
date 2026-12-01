@@ -683,18 +683,6 @@
         <translation>XSmall (for slow CPUs)</translation>
     </message>
     <message>
-        <source>Medium (more accurate; a fast CPU or the GPU)</source>
-        <translation>Medium (more accurate; a fast CPU or the GPU)</translation>
-    </message>
-    <message>
-        <source>Medium (not installed: zenz-medium.gguf)</source>
-        <translation>Medium (not installed: zenz-medium.gguf)</translation>
-    </message>
-    <message>
-        <source>The Medium model is not installed with Mozc Zen. Without its file zenz-medium.gguf among the conversion models, Small is used.</source>
-        <translation>The Medium model is not installed with Mozc Zen. Without its file zenz-medium.gguf among the conversion models, Small is used.</translation>
-    </message>
-    <message>
         <source>Automatic</source>
         <translation>Automatic</translation>
     </message>

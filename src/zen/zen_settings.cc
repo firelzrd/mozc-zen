@@ -53,17 +53,9 @@ void ReadZenConfig(ZenSettings& settings) {
   auto flag = [](bool on) { return std::string(on ? "1" : "0"); };
   settings["live_conversion"] = flag(zen.live_conversion());
   settings["zenz"] = flag(zen.zenz());
-  switch (zen.zenz_model()) {
-    case config::Config::ZenConfig::XSMALL:
-      settings["zenz_model"] = "xsmall";
-      break;
-    case config::Config::ZenConfig::MEDIUM:
-      settings["zenz_model"] = "medium";
-      break;
-    default:
-      settings["zenz_model"] = "small";
-      break;
-  }
+  settings["zenz_model"] =
+      zen.zenz_model() == config::Config::ZenConfig::XSMALL ? "xsmall"
+                                                                  : "small";
   if (zen.zenz_threads() > 0) {
     settings["zenz_threads"] = std::to_string(zen.zenz_threads());
   }

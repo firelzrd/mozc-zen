@@ -18,8 +18,6 @@ Mozc Zen の変更を、新しいものから順に記録します。
 - 設定ツールの「Mozc Zen」タブに「GPU アクセラレーション（Vulkan）」を加えました（初期設定はオフ、fcitx5 の再起動で反映）。オンにすると、変換モデルを GPU（内蔵 GPU を含む）で動かします。Ryzen 7 7840HS の内蔵 GPU（Radeon 780M）では、入力中の変換が CPU（8 スレッド）の約 1.6 倍、Space の変換が約 1.6 倍速くなります。
   Vulkan のローダーやドライバーがないとき、GPU が見つからないときは、自動で CPU で変換します（理由はログに出ます）。GPU の計算は CPU と丸めが違うため、ごくまれに候補の順位が CPU と変わることがあります。
   Vulkan の部品は本体のパッケージに入っています（約 57 MB 増えます）。Linux では Vulkan のローダー（libvulkan1 / vulkan-loader / vulkan-icd-loader）が推奨パッケージになります。
-- 変換モデルの設定に「Medium」（zenz-v2.5-medium）を加えました。Small より正確で（AJIMEE-Bench で、モデル単体の第 1 候補の正解率が 86.0% → 89.5%）、そのぶん約 2 倍遅くなるので、速い CPU か GPU アクセラレーションと組み合わせる向けです。
-  Medium のモデルは Mozc Zen と一緒にはインストールされません。変換モデルの場所（Linux では ~/.local/share/mozc-zen/ や /usr/share/mozc-zen/、Windows ではインストール先の mozc-zen\）に zenz-medium.gguf がないときは、設定ツールで選べず、設定されていても Small で変換します（ログに出ます）。
 
 ### 変更
 

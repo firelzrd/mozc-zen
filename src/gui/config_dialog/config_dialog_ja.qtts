@@ -706,18 +706,6 @@
         <translation>XSmall（遅いCPU向け）</translation>
     </message>
     <message>
-        <source>Medium (more accurate; a fast CPU or the GPU)</source>
-        <translation>Medium（高精度。速い CPU か GPU 向け）</translation>
-    </message>
-    <message>
-        <source>Medium (not installed: zenz-medium.gguf)</source>
-        <translation>Medium（未インストール：zenz-medium.gguf）</translation>
-    </message>
-    <message>
-        <source>The Medium model is not installed with Mozc Zen. Without its file zenz-medium.gguf among the conversion models, Small is used.</source>
-        <translation>Medium のモデルは Mozc Zen と一緒にはインストールされません。変換モデルの場所にそのファイル zenz-medium.gguf がないときは、Small を使います。</translation>
-    </message>
-    <message>
         <source>Automatic</source>
         <translation>自動</translation>
     </message>
