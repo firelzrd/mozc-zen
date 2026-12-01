@@ -10,7 +10,10 @@ Mozc Zen の変更を、新しいものから順に記録します。
   Vulkan のローダーやドライバーがないとき、GPU が見つからないときは、自動で CPU で変換します（理由はログに出ます）。GPU の計算は CPU と丸めが違うため、ごくまれに候補の順位が CPU と変わることがあります。
   Vulkan の部品は本体のパッケージに入っています（約 57 MB 増えます）。Linux では Vulkan のローダー（libvulkan1 / vulkan-loader / vulkan-icd-loader）が推奨パッケージになります。
 - 変換モデルの設定に「Medium」（zenz-v2.5-medium）を加えました。Small より正確で（AJIMEE-Bench で、モデル単体の第 1 候補の正解率が 86.0% → 89.5%）、そのぶん約 2 倍遅くなるので、速い CPU か GPU アクセラレーションと組み合わせる向けです。
-  Medium のモデルは Mozc Zen と一緒にはインストールされません。変換モデルの場所（Linux では ~/.local/share/mozc-zen/ や /usr/share/mozc-zen/、Windows ではインストール先の mozc-zen\）に zenz-medium.gguf がないときは、設定ツールで選べず、設定されていても Small で変換します（ログに出ます）。
+  Medium のモデル（約 333 MB）は Mozc Zen と一緒にはインストールされず、設定ツールの「Mozc Zen」タブの「ダウンロード…」でダウンロードします。ダウンロードの前に、入手元の URL、大きさ、ライセンス（zenz-v2.5-medium、Keita Miwa さん、CC BY-SA 4.0）を確認する画面が出ます。ダウンロードは進み具合を表示し、キャンセルできます。ダウンロードしたファイルは SHA-256 を確かめてから、管理者の認証（Linux では pkexec、Windows では UAC）を経て、すべてのユーザー用のフォルダー（Linux では /var/lib/mozc-zen/、Windows では C:\ProgramData\Mozc Zen\）に zenz-medium.gguf として入ります。失敗やキャンセルのときは何も変わらず、途中のファイルも残りません。管理者の権限で動くのは、インストールと削除を行う小さなヘルパー（mozc_zen_model_helper）だけです。
+  インストールしたモデルは「削除」で消せます。「フォルダーを開く」でそのフォルダーを開けます。ネットワークにつながっていない PC では、表示される URL のファイルを別の場所でダウンロードし、管理者としてそのフォルダーに zenz-medium.gguf という名前で置けます。設定ツールのほかは、Mozc Zen がネットワークにアクセスすることはありません（自動のダウンロードや更新の確認もしません）。
+  Mozc Zen をアンインストールすると、このフォルダーも消えます（更新では消えません）。
+  ほかの場所（Linux では ~/.local/share/mozc-zen/ や /usr/share/mozc-zen/、Windows ではインストール先の mozc-zen\）に置いた zenz-medium.gguf も使えます。どこにもないときは、設定ツールで選べず、設定されていても Small で変換します（ログに出ます）。
 
 ### 変更
 

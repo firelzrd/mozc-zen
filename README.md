@@ -86,6 +86,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 入力方式の一覧に「Mozc Zen」が加わります。
 
 動作環境：Windows 10 1809 以降または Windows 11 の x64 版、AVX2 対応の CPU。
+より正確な変換モデル Medium（約 333 MB）は、設定ツールの「Mozc Zen」タブの「ダウンロード…」で入れられます（UAC で管理者の許可が要ります）。入る場所は C:\ProgramData\Mozc Zen\ で、アンインストールすると一緒に消えます（更新では消えません）。
 インストーラーには署名がないので、初回は Windows SmartScreen の警告が出ることがあります。
 
 ### Linux
@@ -113,6 +114,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 
 動作環境：x86-64（AVX2 対応の CPU）、fcitx5。
 古い CPU や低電力の CPU では、設定ツールで変換モデルを軽い方（XSmall）にしてください。
+速い CPU や GPU アクセラレーションでは、より正確な変換モデル Medium（約 333 MB）を、設定ツールの「Mozc Zen」タブの「ダウンロード…」で入れられます（管理者の認証が要ります）。入る場所は /var/lib/mozc-zen/ で、fcitx5-mozc-zen を削除すると一緒に消えます。
 GPU アクセラレーションには、Vulkan のローダー（Debian / Ubuntu では libvulkan1、Fedora では vulkan-loader、Arch Linux では vulkan-icd-loader）と GPU の Vulkan ドライバー（Mesa など）が必要です。使えないときは、自動で CPU で変換します。
 
 使い方の詳細（キー操作、設定、ユーザーデータの場所など）は [packaging/README](packaging/README) にあります。
@@ -137,7 +139,7 @@ Windows 用のインストーラーは、`.github/workflows/windows.yml`（GitHu
 - fcitx5 のフロントエンド（`src/unix/fcitx5`）は LGPL-2.1-or-later です。
 - Mozc の辞書データのライセンスは `src/data/dictionary_oss/README.txt` にあります。
 - パッケージには、llama.cpp（MIT）、sherpa-onnx（Apache-2.0）と ONNX Runtime（MIT）およびその依存物を含みます。
-- モデルのライセンスは、zenz-v3.2 が CC-BY-SA 4.0、ReazonSpeech k2 v2 が Apache-2.0、Silero VAD が MIT です。
+- モデルのライセンスは、zenz-v3.2 と、設定ツールでダウンロードできる zenz-v2.5-medium が CC-BY-SA 4.0、ReazonSpeech k2 v2 が Apache-2.0、Silero VAD が MIT です。
 
 詳しくは各パッケージの copyright ファイル（Windows 版はインストール先の licenses フォルダー）を見てください。
 

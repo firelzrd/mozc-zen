@@ -38,6 +38,8 @@
 <?define QtGuidFilename="Qt$(var.QtVer)Guid.dll" ?>
 <?define QtWidgetsFilename="Qt$(var.QtVer)Widgets.dll" ?>
 <?define QtWidgetsdFilename="Qt$(var.QtVer)Widgetsd.dll" ?>
+<?define QtNetworkFilename="Qt$(var.QtVer)Network.dll" ?>
+<?define QtNetworkdFilename="Qt$(var.QtVer)Networkd.dll" ?>
 
 <?ifndef MozcTIP64ArmPath ?>
   <?define MozcTIP64ArmPath="" ?>
@@ -161,12 +163,16 @@
         <ComponentRef Id="QtCoreDll" />
         <ComponentRef Id="QtGuiDll" />
         <ComponentRef Id="QtWidgetsDll" />
+        <ComponentRef Id="QtNetworkDll" />
         <ComponentRef Id="QWindowsDll" />
+        <ComponentRef Id="QSchannelBackendDll" />
       <?else?>
         <ComponentRef Id="QtCoredDll" />
         <ComponentRef Id="QtGuidDll" />
         <ComponentRef Id="QtWidgetsdDll" />
+        <ComponentRef Id="QtNetworkdDll" />
         <ComponentRef Id="QWindowsdDll" />
+        <ComponentRef Id="QSchannelBackenddDll" />
       <?endif?>
       <ComponentRef Id="SysProcs" />
       <ComponentRef Id="PrelaunchProcesses" />
@@ -359,6 +365,11 @@
             <RemoveFile Id="$(var.QtWidgetsFilename)" Name="$(var.QtWidgetsFilename)" On="install" />
             <File Id="$(var.QtWidgetsFilename)" Name="$(var.QtWidgetsFilename)" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/bin/$(var.QtWidgetsFilename)" />
           </Component>
+          <!-- Mozc Zen: model downloads of the settings tool. -->
+          <Component Id="QtNetworkDll">
+            <RemoveFile Id="$(var.QtNetworkFilename)" Name="$(var.QtNetworkFilename)" On="install" />
+            <File Id="$(var.QtNetworkFilename)" Name="$(var.QtNetworkFilename)" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/bin/$(var.QtNetworkFilename)" />
+          </Component>
         <?else?>
           <Component Id="QtCoredDll">
             <!-- Always overwrite: b/31845781 -->
@@ -374,6 +385,10 @@
             <!-- Always overwrite: b/31845781 -->
             <RemoveFile Id="$(var.QtWidgetsdFilename)" Name="$(var.QtWidgetsdFilename)" On="install" />
             <File Id="$(var.QtWidgetsdFilename)" Name="$(var.QtWidgetsdFilename)" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/bin/$(var.QtWidgetsdFilename)" />
+          </Component>
+          <Component Id="QtNetworkdDll">
+            <RemoveFile Id="$(var.QtNetworkdFilename)" Name="$(var.QtNetworkdFilename)" On="install" />
+            <File Id="$(var.QtNetworkdFilename)" Name="$(var.QtNetworkdFilename)" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/bin/$(var.QtNetworkdFilename)" />
           </Component>
         <?endif?>
         <Directory Id="DocumentsDir" Name="documents">
@@ -393,6 +408,20 @@
               <!-- Always overwrite: b/31845781 -->
               <RemoveFile Id="qwindows.dll" Name="qwindows.dll" On="install" />
               <File Id="qwindows.dll" Name="qwindows.dll" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/plugins/platforms/qwindows.dll" />
+            </Component>
+          <?endif?>
+        </Directory>
+        <!-- Mozc Zen: HTTPS of the model downloads (Schannel). -->
+        <Directory Id="QtTlsPluginDir" Name="tls">
+          <?if $(var.VSConfigurationName) = "Debug" ?>
+            <Component Id="QSchannelBackenddDll">
+              <RemoveFile Id="qschannelbackendd.dll" Name="qschannelbackendd.dll" On="install" />
+              <File Id="qschannelbackendd.dll" Name="qschannelbackendd.dll" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/plugins/tls/qschannelbackendd.dll" />
+            </Component>
+          <?else?>
+            <Component Id="QSchannelBackendDll">
+              <RemoveFile Id="qschannelbackend.dll" Name="qschannelbackend.dll" On="install" />
+              <File Id="qschannelbackend.dll" Name="qschannelbackend.dll" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/plugins/tls/qschannelbackend.dll" />
             </Component>
           <?endif?>
         </Directory>

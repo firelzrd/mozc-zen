@@ -718,6 +718,128 @@
         <translation>Medium のモデルは Mozc Zen と一緒にはインストールされません。変換モデルの場所にそのファイル zenz-medium.gguf がないときは、Small を使います。</translation>
     </message>
     <message>
+        <source>Download...</source>
+        <translation>ダウンロード…</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>削除</translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation>フォルダーを開く</translation>
+    </message>
+    <message>
+        <source>Medium model:</source>
+        <translation>Medium モデル:</translation>
+    </message>
+    <message>
+        <source>Not installed (about %1 MB). Folder: %2</source>
+        <translation>未インストール（約 %1 MB）。フォルダー：%2</translation>
+    </message>
+    <message>
+        <source>Source: &lt;a href=&quot;%1&quot;&gt;%2&lt;/a&gt;</source>
+        <translation>入手元：&lt;a href=&quot;%1&quot;&gt;%2&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <source>Without a network connection here, download the file elsewhere and, as an administrator, put it in the folder as zenz-medium.gguf.</source>
+        <translation>この PC がネットワークにつながっていないときは、ファイルを別の場所でダウンロードし、管理者としてこのフォルダーに zenz-medium.gguf という名前で置いてください。</translation>
+    </message>
+    <message>
+        <source>Installed: %1</source>
+        <translation>インストール済み：%1</translation>
+    </message>
+    <message>
+        <source>Administrator authorization was cancelled or refused.</source>
+        <translation>管理者の認証が取り消されたか、拒否されました。</translation>
+    </message>
+    <message>
+        <source>The model helper (mozc_zen_model_helper) could not be run.</source>
+        <translation>モデルヘルパー（mozc_zen_model_helper）を実行できませんでした。</translation>
+    </message>
+    <message>
+        <source>The downloaded file is not the expected one (its size or SHA-256 differs).</source>
+        <translation>ダウンロードしたファイルが想定のものではありません（サイズか SHA-256 が違います）。</translation>
+    </message>
+    <message>
+        <source>%1 is not a folder that only the administrators can change. Remove it and try again.</source>
+        <translation>%1 は、管理者だけが変更できるフォルダーではありません。削除してから、やり直してください。</translation>
+    </message>
+    <message>
+        <source>The model helper failed (exit code %1).</source>
+        <translation>モデルヘルパーが失敗しました（終了コード %1）。</translation>
+    </message>
+    <message>
+        <source>Download the Medium conversion model?</source>
+        <translation>変換モデル Medium をダウンロードしますか？</translation>
+    </message>
+    <message>
+        <source>From: %1
+Size: about %2 MB
+License: zenz-v2.5-medium by Keita Miwa, CC BY-SA 4.0 (converted to GGUF q8_0 in the repository above)
+Installed in: %3, for all users (administrator rights are needed)</source>
+        <translation>入手元：%1
+サイズ：約 %2 MB
+ライセンス：zenz-v2.5-medium（Keita Miwa 作）、CC BY-SA 4.0（GGUF q8_0 への変換は上記のリポジトリ）
+インストール先：%3（すべてのユーザー用。管理者権限が必要です）</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>ダウンロード</translation>
+    </message>
+    <message>
+        <source>Downloading the Medium model...</source>
+        <translation>Medium モデルをダウンロードしています…</translation>
+    </message>
+    <message>
+        <source>Downloading the Medium model... %1 / %2 MB</source>
+        <translation>Medium モデルをダウンロードしています… %1 / %2 MB</translation>
+    </message>
+    <message>
+        <source>The file could not be saved: %1</source>
+        <translation>ファイルを保存できませんでした：%1</translation>
+    </message>
+    <message>
+        <source>The download failed: %1</source>
+        <translation>ダウンロードに失敗しました：%1</translation>
+    </message>
+    <message>
+        <source>Nothing was installed. %1</source>
+        <translation>インストールしませんでした。%1</translation>
+    </message>
+    <message>
+        <source>Installing (administrator rights are needed)...</source>
+        <translation>インストールしています（管理者権限が必要です）…</translation>
+    </message>
+    <message>
+        <source>The Medium model is installed and chosen. Like the other conversion model settings, it changes when the input method restarts (e.g. after logging in again).</source>
+        <translation>Medium モデルをインストールし、変換モデルに選びました。ほかの変換モデルの設定と同じく、入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
+    </message>
+    <message>
+        <source>Delete the Medium model from %1? Conversion uses Small instead (when the input method restarts).</source>
+        <translation>%1 から Medium モデルを削除しますか？ 変換には（入力メソッドの再起動後に）Small を使います。</translation>
+    </message>
+    <message>
+        <source>The input method is using the Medium model: it is deleted when Windows restarts.</source>
+        <translation>入力メソッドが Medium モデルを使用中のため、Windows の再起動時に削除されます。</translation>
+    </message>
+    <message>
+        <source>Nothing was deleted. %1</source>
+        <translation>削除しませんでした。%1</translation>
+    </message>
+    <message>
+        <source>%1 does not exist yet: Download creates it.</source>
+        <translation>%1 はまだありません。「ダウンロード」で作られます。</translation>
+    </message>
+    <message>
+        <source>To install the Medium model yourself (e.g. without a network connection here), download
+%1
+and, as an administrator, put it in that folder as zenz-medium.gguf.</source>
+        <translation>Medium モデルを自分でインストールするには（この PC がネットワークにつながっていないときなど）、
+%1
+をダウンロードし、管理者として zenz-medium.gguf という名前でこのフォルダーに置いてください。</translation>
+    </message>
+    <message>
         <source>Automatic</source>
         <translation>自動</translation>
     </message>
