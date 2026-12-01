@@ -41,6 +41,9 @@ PROFILE="${XDG_CONFIG_HOME:-${HOME}/.config}/mozc-zen"
 rm -fv "${LIBDIR}/fcitx5-${NAME}.so" \
   "${DATADIR}/addon/${NAME}.conf" "${DATADIR}/inputmethod/${NAME}.conf"
 rmdir "${LIBDIR}" 2> /dev/null || true
+"$(dirname "$0")/../packaging/install_icons.sh" --list | while read -r icon; do
+  rm -fv "${XDG_DATA_HOME:-${HOME}/.local/share}/${icon}"
+done
 # The model copy belongs to the installation, not to the user.
 rm -fv "${PROFILE}/zenz.gguf"
 if [ "${1:-}" = "--purge" ]; then

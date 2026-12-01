@@ -156,12 +156,14 @@ CONF
 cat > "$M/usr/share/fcitx5/inputmethod/mozczen.conf" <<CONF
 [InputMethod]
 Name=Mozc Zen
-Icon=fcitx_mozc
+Icon=fcitx-mozc-zen
 Label=あ
 LangCode=ja
 Addon=mozczen
 Configurable=True
 CONF
+# The icons of the input method, the composition modes and the tools.
+"$TOP/packaging/install_icons.sh" "$M/usr/share"
 # Translations of the settings page (domain fcitx5-mozc-zen).
 for po in "$TOP/src/unix/fcitx5/po/"*.po; do
   lang=$(basename "$po" .po)

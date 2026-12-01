@@ -75,6 +75,8 @@ std::unique_ptr<HandlerTableEntry<EventHandler>> WatchGlobalConfigReloaded(
 
 }  // namespace
 
+// The icons are installed by packaging/stage.sh under names of their own
+// (fcitx-mozc-zen-*), apart from those of the distribution's fcitx5-mozc.
 const struct CompositionModeInfo {
   const char* name;
   const char* icon;
@@ -84,21 +86,21 @@ const struct CompositionModeInfo {
 } kPropCompositionModes[] = {
     {
         MOZC_FCITX5_NAME "-mode-direct",
-        "fcitx_mozc_direct",
+        "fcitx-mozc-zen-direct",
         "A",
         N_("Direct"),
         mozc::commands::DIRECT,
     },
     {
         MOZC_FCITX5_NAME "-mode-hiragana",
-        "fcitx_mozc_hiragana",
+        "fcitx-mozc-zen-hiragana",
         "\xe3\x81\x82",  // Hiragana letter A in UTF-8.
         N_("Hiragana"),
         mozc::commands::HIRAGANA,
     },
     {
         MOZC_FCITX5_NAME "-mode-katakana_full",
-        "fcitx_mozc_katakana_full",
+        "fcitx-mozc-zen-katakana-full",
         "\xe3\x82\xa2",  // Katakana letter A.
         N_("Full Katakana"),
         mozc::commands::FULL_KATAKANA,
@@ -106,7 +108,7 @@ const struct CompositionModeInfo {
     {
 
         MOZC_FCITX5_NAME "-mode-alpha_half",
-        "fcitx_mozc_alpha_half",
+        "fcitx-mozc-zen-alpha-half",
         "A",
         N_("Half ASCII"),
         mozc::commands::HALF_ASCII,
@@ -114,14 +116,14 @@ const struct CompositionModeInfo {
     {
 
         MOZC_FCITX5_NAME "-mode-alpha_full",
-        "fcitx_mozc_alpha_full",
+        "fcitx-mozc-zen-alpha-full",
         "\xef\xbc\xa1",  // Full width ASCII letter A.
         N_("Full ASCII"),
         mozc::commands::FULL_ASCII,
     },
     {
         MOZC_FCITX5_NAME "-mode-katakana_half",
-        "fcitx_mozc_katakana_half",
+        "fcitx-mozc-zen-katakana-half",
         "\xef\xbd\xb1",  // Half width Katakana letter A.
         N_("Half Katakana"),
         mozc::commands::HALF_KATAKANA,
@@ -195,7 +197,7 @@ MozcEngine::MozcEngine(Instance* instance)
       MOZC_FCITX5_NAME "-tool", &toolAction_);
   toolAction_.setShortText(_("Mozc Zen Settings"));
   toolAction_.setLongText(_("Mozc Zen Settings"));
-  toolAction_.setIcon("fcitx_mozc_tool");
+  toolAction_.setIcon("fcitx-mozc-zen-tool");
 
   for (auto& modeAction : modeActions_) {
     instance_->userInterfaceManager().registerAction(
@@ -220,7 +222,7 @@ MozcEngine::MozcEngine(Instance* instance)
   instance_->userInterfaceManager().registerAction(
       MOZC_FCITX5_NAME "-tool-config", &configToolAction_);
   configToolAction_.setShortText(_("Configuration Tool"));
-  configToolAction_.setIcon("fcitx_mozc_properties");
+  configToolAction_.setIcon("fcitx-mozc-zen-properties");
   configToolAction_.connect<SimpleAction::Activated>([](InputContext*) {
     mozc::Process::SpawnMozcProcess("mozc_tool", "--mode=config_dialog");
   });
@@ -228,7 +230,7 @@ MozcEngine::MozcEngine(Instance* instance)
   instance_->userInterfaceManager().registerAction(
       MOZC_FCITX5_NAME "-tool-dict", &dictionaryToolAction_);
   dictionaryToolAction_.setShortText(_("Dictionary Tool"));
-  dictionaryToolAction_.setIcon("fcitx_mozc_dictionary");
+  dictionaryToolAction_.setIcon("fcitx-mozc-zen-dictionary");
   dictionaryToolAction_.connect<SimpleAction::Activated>([](InputContext*) {
     mozc::Process::SpawnMozcProcess("mozc_tool", "--mode=dictionary_tool");
   });
@@ -383,7 +385,7 @@ std::string MozcEngine::subMode(const fcitx::InputMethodEntry& /*entry*/,
 std::string MozcEngine::subModeIconImpl(
     const fcitx::InputMethodEntry& /*unused*/, fcitx::InputContext& ic) {
   auto* mozc_state = mozcState(&ic);
-  return _(kPropCompositionModes[mozc_state->GetCompositionMode()].icon);
+  return kPropCompositionModes[mozc_state->GetCompositionMode()].icon;
 }
 
 MozcState* MozcEngine::mozcState(InputContext* ic) {

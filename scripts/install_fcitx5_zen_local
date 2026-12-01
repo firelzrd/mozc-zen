@@ -68,12 +68,14 @@ EOF
 cat > "${DATADIR}/inputmethod/${NAME}.conf" <<EOF
 [InputMethod]
 Name=Mozc Zen
-Icon=fcitx_mozc
+Icon=fcitx-mozc-zen
 Label=あ
 LangCode=ja
 Addon=${NAME}
 Configurable=True
 EOF
+
+"$(dirname "$0")/../packaging/install_icons.sh" "${XDG_DATA_HOME:-${HOME}/.local/share}"
 
 # First install only: copy (never move) the existing Mozc config, which holds
 # the custom keymap, and the user dictionary. History is not copied.

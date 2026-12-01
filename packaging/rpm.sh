@@ -95,11 +95,21 @@ which is added to the input.
 %install
 cp -a $ST/main/. %{buildroot}/
 
+%post
+# The icons (/usr/share/icons/hicolor): Fedora refreshes the icon cache by
+# its file triggers, other distributions may not.
+if [ -x /usr/bin/gtk-update-icon-cache ]; then
+  gtk-update-icon-cache -q -f /usr/share/icons/hicolor > /dev/null 2>&1 || :
+fi
+
 %postun
 # The models downloaded by the settings tool go with the package (not on an
 # upgrade).
 if [ "\$1" -eq 0 ]; then
   rm -rf /var/lib/mozc-zen
+fi
+if [ -x /usr/bin/gtk-update-icon-cache ]; then
+  gtk-update-icon-cache -q -f /usr/share/icons/hicolor > /dev/null 2>&1 || :
 fi
 
 %files -f $T/main.files
