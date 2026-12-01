@@ -32,10 +32,27 @@ load("//:build_defs.bzl", "mozc_cc_library", "mozc_cc_test")
 package(default_visibility = ["//:__subpackages__"])
 
 mozc_cc_library(
+    name = "cpu_variant",
+    srcs = ["cpu_variant.cc"],
+    hdrs = ["cpu_variant.h"],
+    deps = ["@com_google_absl//absl/strings"],
+)
+
+mozc_cc_test(
+    name = "cpu_variant_test",
+    srcs = ["cpu_variant_test.cc"],
+    deps = [
+        ":cpu_variant",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "zenz_model",
     srcs = ["zenz_model.cc"],
     hdrs = ["zenz_model.h"],
     deps = [
+        ":cpu_variant",
         "//base:util",
         "//base/strings:japanese",
         "@com_google_absl//absl/base:core_headers",

@@ -30,17 +30,27 @@
 
 # Builds zenz_model_bench: the product's zenz/zenz_model.cc, unmodified,
 # compiled without Bazel (shim/ stands in for the few absl and base
-# functions it uses) and linked against a static llama.cpp prefix.
+# functions it uses) and linked against a llama.cpp prefix: shared with
+# run-time loaded backends (packaging/stage.sh's llama-dl-prefix, whose
+# backends are loaded from the prefix's lib/ as the product does), or static.
 #
 #   build.sh LLAMA_PREFIX OUT [vulkan]
 #
-# The prefix is built like packaging/stage.sh does (add -DGGML_VULKAN=ON and
-# VULKAN_SDK for a Vulkan build, which needs glslc).
+# A static prefix is built like packaging/stage.sh did before (add
+# -DGGML_VULKAN=ON and VULKAN_SDK for a Vulkan build, which needs glslc;
+# "vulkan" links it).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../../.." && pwd)
 P=${1:?usage: build.sh LLAMA_PREFIX OUT [vulkan]}
 OUT=${2:?usage: build.sh LLAMA_PREFIX OUT [vulkan]}
+if [ -f "$P/lib/libllama.so" ]; then
+  g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -DMOZC_LLAMA_BACKEND_DL -I"$HERE/shim" \
+    -I"$SRC" -I"$P/include" "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_variant.cc" \
+    "$HERE/zenz_model_bench.cc" -L"$P/lib" -lllama -lggml -lggml-base \
+    -Wl,-rpath,"$P/lib" -lpthread -ldl -lm -o "$OUT"
+  exit
+fi
 LIBS=(-lllama -lggml)
 [ "${3:-}" = vulkan ] && LIBS+=(-lggml-vulkan -lvulkan)
 LIBS+=(-lggml-cpu -lggml-base)

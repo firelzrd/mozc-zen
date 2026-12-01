@@ -52,8 +52,10 @@ cp -a "$ST/main" "$T/main"
 mkdir -p "$T/shlibs/debian"
 printf 'Source: mozc-zen\n\nPackage: fcitx5-mozc-zen\nArchitecture: amd64\n' \
   > "$T/shlibs/debian/control"
-mapfile -t ELFS < <(find "$T/main" -type f \( -name '*.so' -o -perm -u+x \))
-SHLIBS=$(cd "$T/shlibs" && dpkg-shlibdeps -O "${ELFS[@]/#/-e}" 2> /dev/null |
+# llama.cpp's libraries are the package's own (in /usr/lib/mozc-zen).
+mapfile -t ELFS < <(find "$T/main" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \))
+SHLIBS=$(cd "$T/shlibs" && dpkg-shlibdeps -O --ignore-missing-info \
+           -l"$T/main/usr/lib/mozc-zen" "${ELFS[@]/#/-e}" 2> /dev/null |
          sed -n 's/^shlibs:Depends=//p')
 
 control() {  # control ROOT FIELDS...

@@ -49,9 +49,19 @@
 #include "absl/synchronization/mutex.h"
 #include "base/strings/japanese.h"
 #include "base/util.h"
+#include "zenz/cpu_variant.h"
 
 #ifdef MOZC_HAVE_LLAMA
+#include "ggml-backend.h"
 #include "llama.h"
+
+#ifdef MOZC_LLAMA_BACKEND_DL
+#ifdef _WIN32
+#include <windows.h>
+#else  // _WIN32
+#include <dlfcn.h>
+#endif  // _WIN32
+#endif  // MOZC_LLAMA_BACKEND_DL
 #endif  // MOZC_HAVE_LLAMA
 
 namespace mozc::zenz {
@@ -173,6 +183,62 @@ struct ZenzModel::Impl {
 
 namespace {
 
+#ifdef MOZC_LLAMA_BACKEND_DL
+// The directory of the llama.cpp library this process runs: its backends
+// (ggml-cpu-*, loaded at run time) are next to it.
+std::string LlamaLibraryDir() {
+  std::string path;
+#ifdef _WIN32
+  HMODULE module = nullptr;
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCWSTR>(&llama_backend_init),
+                         &module)) {
+    wchar_t buffer[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(module, buffer, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+      // ggml takes the path in the ANSI code page: the installation
+      // directory ("C:\Program Files\Mozc Zen") is ASCII.
+      char narrow[MAX_PATH * 4];
+      const int m = WideCharToMultiByte(CP_ACP, 0, buffer, n, narrow,
+                                        sizeof(narrow), nullptr, nullptr);
+      if (m > 0) path.assign(narrow, m);
+    }
+  }
+#else   // _WIN32
+  Dl_info info;
+  if (dladdr(reinterpret_cast<void*>(&llama_backend_init), &info) != 0 &&
+      info.dli_fname != nullptr) {
+    path = info.dli_fname;
+  }
+#endif  // _WIN32
+  const size_t slash = path.find_last_of("/\\");
+  return slash == std::string::npos ? "." : path.substr(0, slash);
+}
+
+// Loads the CPU backend of our choice (cpu_variant.h) once; whether it is
+// loaded.
+bool LoadCpuBackend() {
+  static const bool loaded = [] {
+    const CpuInfo cpu = GetCpuInfo();
+    const CpuVariant variant = ChooseCpuVariant(cpu);
+    if (variant == CpuVariant::kNone) {
+      LOG(ERROR) << "zenz: the CPU has no AVX2 (" << DescribeCpu(cpu)
+                 << "): no neural conversion";
+      return false;
+    }
+    const std::string path =
+        absl::StrCat(LlamaLibraryDir(), "/", CpuVariantLibrary(variant));
+    const bool ok = ggml_backend_load(path.c_str()) != nullptr;
+    LOG(INFO) << "zenz: CPU " << DescribeCpu(cpu) << ": "
+              << (variant == CpuVariant::kAvx512 ? "AVX-512" : "AVX2")
+              << " backend " << path << (ok ? " loaded" : " failed to load");
+    return ok;
+  }();
+  return loaded;
+}
+#endif  // MOZC_LLAMA_BACKEND_DL
+
 // log-sum-exp over the logits.
 double LogSumExp(const float* logits, int n) {
   const float mx = *std::max_element(logits, logits + n);
@@ -190,10 +256,20 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
       // GGML_LOG_LEVEL_CONT (progress dots) is numerically above ERROR.
       if (level == GGML_LOG_LEVEL_ERROR) LOG(ERROR) << "llama: " << text;
     }, nullptr);
+#ifdef MOZC_LLAMA_BACKEND_DL
+    // The backends are loaded at run time (else they are linked in). Ours
+    // first: with no backend registered, llama_backend_init() loads every
+    // one it finds next to the executable or in the current directory (on
+    // Windows, where the DLLs are next to mozc_server.exe, ggml's "best" CPU
+    // backend and Vulkan even when GPU acceleration is off).
+    if (!LoadCpuBackend()) return false;
+#endif  // MOZC_LLAMA_BACKEND_DL
     llama_backend_init();
     return true;
   }();
-  (void)backend_initialized;
+  if (!backend_initialized) {
+    return absl::InternalError("no llama.cpp CPU backend");
+  }
 
   auto impl = std::make_unique<Impl>();
   impl->options = options;

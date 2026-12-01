@@ -67,6 +67,11 @@ COMMON='%global debug_package %{nil}
 cat > "$T/mozc-zen.spec" <<SPEC
 $COMMON
 
+# llama.cpp's libraries in /usr/lib/mozc-zen are private: not provided to
+# other packages, and required only from this one.
+%global __provides_exclude_from ^/usr/lib/mozc-zen/.*\$
+%global __requires_exclude ^lib(llama|ggml).*\$
+
 Name: fcitx5-mozc-zen
 Version: $V
 Release: 1%{?dist}

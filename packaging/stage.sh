@@ -40,9 +40,9 @@
 #   packaging/stage.sh CACHE_DIR STAGE_DIR    (after packaging/fetch.sh)
 #
 # CC / CXX choose the compiler (default gcc / g++), MOZC_ZEN_BAZEL_FLAGS adds
-# Bazel flags (comma-separated). llama.cpp is built for
-# x86-64 with AVX2/FMA/F16C (no -march=native), so the result runs on any
-# such CPU.
+# Bazel flags (comma-separated). llama.cpp's CPU backend is built for AVX2
+# (the minimum, with FMA/F16C/BMI2) and for AVX-512 (no -march=native); the
+# rest needs only x86-64.
 set -euo pipefail
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 C=$(cd "${1:?usage: stage.sh CACHE_DIR STAGE_DIR}" && pwd)
@@ -58,21 +58,29 @@ S="$C/src/sherpa-onnx-2.0.3"
 # Per distribution and compiler (one cache can serve several containers).
 B="$C/build-$(. /etc/os-release && echo "$ID$VERSION_ID")-$(basename "$CXX")"
 
-# 1. Portable static llama.cpp.
-LP="$B/llama-prefix"
-if [ ! -f "$LP/lib/libllama.a" ]; then
-  rm -rf "$B/llama"
-  CC="$CC" CXX="$CXX" cmake -S "$L" -B "$B/llama" \
-    -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-    -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DGGML_NATIVE=OFF -DGGML_AVX=ON \
-    -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_AVX512=OFF \
-    -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF \
-    -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF \
+# 1. llama.cpp as shared libraries whose backends are loaded at run time
+# (from /usr/lib/mozc-zen, next to libllama): ggml builds a CPU backend for
+# each x86-64 level; two are shipped, AVX2 ("haswell", the minimum) and
+# AVX-512 ("icelake"), and zenz picks one by its own list of CPUs
+# (src/zenz/cpu_variant.h). Every library finds the others in its own
+# directory ($ORIGIN).
+LP="$B/llama-dl-prefix"
+LLAMA_LIBS="libllama.so libggml.so libggml-base.so"
+LLAMA_BACKENDS="libggml-cpu-haswell.so libggml-cpu-icelake.so"
+if [ ! -f "$LP/lib/libggml-cpu-icelake.so" ]; then
+  rm -rf "$B/llama-dl"
+  CC="$CC" CXX="$CXX" cmake -S "$L" -B "$B/llama-dl" \
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON \
+    -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+    -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+    -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF \
+    -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF \
     -DLLAMA_BUILD_COMMON=OFF > /dev/null
-  cmake --build "$B/llama" -j"$(nproc)" --target llama > /dev/null
+  cmake --build "$B/llama-dl" -j"$(nproc)" --target llama > /dev/null
   rm -rf "$LP" && mkdir -p "$LP/include" "$LP/lib"
   cp "$L/include/llama.h" "$L/ggml/include/"*.h "$LP/include/"
-  find "$B/llama" -name '*.a' -exec cp {} "$LP/lib/" \;
+  for f in $LLAMA_LIBS; do cp -a "$B/llama-dl/bin/$f"* "$LP/lib/"; done
+  for f in $LLAMA_BACKENDS; do cp "$B/llama-dl/bin/$f" "$LP/lib/"; done
 fi
 
 # 2. sherpa-onnx as one library exporting only its C API (ONNX Runtime
@@ -107,10 +115,14 @@ IFS=, read -r -a EXTRA <<< "${MOZC_ZEN_BAZEL_FLAGS:-}"
   //gui/tool:mozc_tool
 SO="$TOP/src/bazel-bin/unix/fcitx5/fcitx5-mozc.so"
 TOOL="$TOP/src/bazel-bin/gui/tool/mozc_tool"
-if objdump -d "$SO" | grep -q -m1 -E '%zmm[0-9]'; then
-  echo "error: AVX-512 instructions in $SO" >&2
-  exit 1
-fi
+# AVX-512 only in its own backend.
+for f in "$SO" "$LP/lib/libllama.so" "$LP/lib/libggml.so" \
+         "$LP/lib/libggml-base.so" "$LP/lib/libggml-cpu-haswell.so"; do
+  if objdump -d "$f" | grep -q -m1 -E '%zmm[0-9]'; then
+    echo "error: AVX-512 instructions in $f" >&2
+    exit 1
+  fi
+done
 
 # 4. Stage.
 rm -rf "$ST/main" "$ST/data" "$ST/lm" "$ST/voice"
@@ -154,6 +166,16 @@ install -D -m 755 "$TOOL" "$M/usr/lib/mozc-zen/mozc_tool"
 strip --strip-unneeded "$M/usr/lib/mozc-zen/mozc_tool"
 # Voice input: sherpa-onnx, loaded by the addon at run time.
 install -D -m 644 "$SO_SHERPA" "$M/usr/lib/mozc-zen/libsherpa-onnx-mozczen.so"
+# llama.cpp (the addon's RUNPATH) and its backends, by their sonames.
+for f in $LLAMA_LIBS; do
+  soname=$(objdump -p "$LP/lib/$f" | sed -n 's/^ *SONAME *//p')
+  install -m 644 "$LP/lib/$soname" "$M/usr/lib/mozc-zen/$soname"
+  strip --strip-unneeded "$M/usr/lib/mozc-zen/$soname"
+done
+for f in $LLAMA_BACKENDS; do
+  install -m 644 "$LP/lib/$f" "$M/usr/lib/mozc-zen/$f"
+  strip --strip-unneeded "$M/usr/lib/mozc-zen/$f"
+done
 
 DOC="$M/usr/share/doc/fcitx5-mozc-zen"
 LIC="$DOC/licenses"
