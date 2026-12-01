@@ -1,3 +1,4 @@
+cols 4
 cpc 3
 d 768
 layers 12
@@ -15,4 +16,3 @@ piece 32
 io_floats 132096
 vocab 6000
 weights_bytes 101578752
-cols 4

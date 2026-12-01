@@ -52,17 +52,26 @@ source "$HERE/npu_env.sh"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-# The designs, per NPU generation and model shape (layers,d,ff,heads).
-declare -A SHAPES=([512x6]=6,512,2048,8 [768x12]=12,768,3072,12)
-for shape in "${!SHAPES[@]}"; do
-  D="$WORK/xdna1/$shape"
-  python3 "$HERE/zenz_npu.py" "$D" --shape "${SHAPES[$shape]}" > "$WORK/$shape.log" 2>&1 ||
-    { tail -20 "$WORK/$shape.log"; exit 1; }
+# The designs, per NPU generation and model shape (layers,d,ff,heads):
+# XDNA1 (npu1, Phoenix / Hawk Point) on its 4 columns, XDNA2 (npu2, Strix
+# and later) on as many as the model's heads allow (one or two cores a
+# column: 8 for zenz-xsmall, 6 for zenz-small).
+DESIGNS=(
+  "xdna1 npu 512x6 6,512,2048,8 4"
+  "xdna1 npu 768x12 12,768,3072,12 4"
+  "xdna2 npu2 512x6 6,512,2048,8 8"
+  "xdna2 npu2 768x12 12,768,3072,12 6"
+)
+for design in "${DESIGNS[@]}"; do
+  read -r gen dev shape dims cols <<< "$design"
+  D="$WORK/$gen/$shape"
+  NPU_DEV=$dev python3 "$HERE/zenz_npu.py" "$D" --shape "$dims" --cols "$cols" \
+    > "$WORK/$gen-$shape.log" 2>&1 || { tail -20 "$WORK/$gen-$shape.log"; exit 1; }
   ZENZ_NPU_RPATH='$ORIGIN/../../xrt/lib' "$HERE/build_engine.sh" "$D"
-  mkdir -p "$OUT/xdna1/$shape"
-  cp "$D/final.xclbin" "$D/meta.txt" "$OUT/xdna1/$shape/"
-  install -m 644 "$D/libzenz_npu.so" "$OUT/xdna1/$shape/libzenz_npu.so"
-  strip --strip-unneeded "$OUT/xdna1/$shape/libzenz_npu.so"
+  mkdir -p "$OUT/$gen/$shape"
+  cp "$D/final.xclbin" "$D/meta.txt" "$OUT/$gen/$shape/"
+  install -m 644 "$D/libzenz_npu.so" "$OUT/$gen/$shape/libzenz_npu.so"
+  strip --strip-unneeded "$OUT/$gen/$shape/libzenz_npu.so"
 done
 
 # XRT: its user-space libraries, and the driver shim rebuilt with
@@ -99,6 +108,6 @@ strip --strip-unneeded "$OUT"/xrt/lib/*.so.2
   echo "xrt patch xrt/xdna-no-map-locked.patch (driver shim rebuilt: g++ $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 c++ -dumpfullversion), $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 dpkg-query -W -f '${Package} ${Version}' libboost1.74-dev), $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 dpkg-query -W -f '${Package} ${Version}' libdrm-dev))"
   echo "design $(cd "$HERE" && cat zenz_npu.py zenz_design.cc zenz_kernels.h zenz_npu_engine.cc ../zenz_npu_api.h | sha256sum | cut -d' ' -f1)"
   echo "# sha256"
-  (cd "$OUT" && find xdna1 xrt/lib -type f | sort | xargs sha256sum)
+  (cd "$OUT" && find xdna1 xdna2 xrt/lib -type f | sort | xargs sha256sum)
 } > "$OUT/MANIFEST"
 echo "prebuilt files written to $OUT"

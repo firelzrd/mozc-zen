@@ -63,7 +63,12 @@ using a16f = aie::accum<accfloat, 16>;
 namespace {
 
 inline v16f mulv(v16f a, v16f b) { return aie::mul(a, b).to_vector<float>(); }
+#if __AIE_ARCH__ == 20
 inline v16f mulv(v16f a, float b) { return aie::mul(a, b).to_vector<float>(); }
+#else
+// (one emulated float product in the program: memory is short on AIE2P)
+inline v16f mulv(v16f a, float b) { return mulv(a, aie::broadcast<float, 16>(b)); }
+#endif
 inline v16f addv(v16f a, v16f b) { return aie::add(a, b); }
 inline v16f subv(v16f a, v16f b) { return aie::sub(a, b); }
 inline v16f splat(float a) { return aie::broadcast<float, 16>(a); }
@@ -150,7 +155,9 @@ void zk_zero(float *__restrict acc, int32_t n) {
   for (int i = 0; i < n; i += 16) aie::store_v(acc + i, splat(0.0f));
 }
 
-// acc[off..off+16) += tile x (qa, sa)[kt * 256 ...].
+// acc[off..off+16) += tile x (qa, sa)[kt * 256 ...]. AIE2 only (aie::mmul<1, 16, 8>
+// does not exist on AIE2P; the decoder uses zk_gemv4).
+#if __AIE_ARCH__ == 20
 void zk_gemv(const int8_t *__restrict w, const int8_t *__restrict qa,
              const float *__restrict sa, float *__restrict acc, int32_t kt,
              int32_t off) {
@@ -180,6 +187,7 @@ void zk_gemv(const int8_t *__restrict w, const int8_t *__restrict qa,
   }
   aie::store_v(acc + off, sum.to_vector<float>());
 }
+#endif
 
 #ifndef ZK_Q4
 #define ZK_Q4 0  // 1: 4-bit weight tiles (zk_wop)
@@ -213,50 +221,158 @@ inline v16f zk_wsc(const int8_t *__restrict w, int b) {
 }
 #endif
 
-// Batch version on the native aie::mmul<4, 8, 8>: up to 4 activation
-// vectors, laid out [K / 8][4][8] (qa4), block scales [K / 32][4] (sa4).
+// Batch GEMV of W = 4 (aie::mmul<4, 8, 8>, native on AIE2) or W = 8
+// (aie::mmul<8, 8, 8>, native on AIE2P) activation vectors, laid out
+// [K / 8][W][8] (qa), block scales [K / 32][W] (sa).
 // Tile B operands: [block 8][row group 2][k step 4][8 inputs][8 rows]
 // (zk_wop chunk 8 block + 4 row group + k step).
-// acc: [16 rows][4] floats at off (row-major, vector b at column b).
+// acc: [half 2][W][8 rows] floats at off (rows 0-7, then 8-15; vector v
+// at [half][v]).
+// The batch GEMV's float32 products (AIE2P emulates them with bfloat16
+// products): ZK_FP 0 as aie::mul / aie::mac (the intrinsics' "safe"
+// accuracy), 1 "fast", 2 "low" (operands split in two bfloat16, three
+// products: relative error about 2^-16).
+#ifndef ZK_FP
+#define ZK_FP 0
+#endif
+inline aie::vector<float, 32> zk_mulf(aie::vector<float, 32> a, aie::vector<float, 32> b) {
+#if __AIE_ARCH__ == 20 && (ZK_FP == 1 || ZK_FP == 2)
+  // AIE2: 16 lanes a product
+#if ZK_FP == 1
+#define ZK_MUL16 ::mul_elem_16_accuracy_fast
+#define ZK_MAC16 ::mac_elem_16_accuracy_fast
+#else
+#define ZK_MUL16 ::mul_elem_16_accuracy_low
+#define ZK_MAC16 ::mac_elem_16_accuracy_low
+#endif
+  return aie::concat(aie::accum<accfloat, 16>(ZK_MUL16(a.extract<16>(0), b.extract<16>(0))).to_vector<float>(),
+                     aie::accum<accfloat, 16>(ZK_MUL16(a.extract<16>(1), b.extract<16>(1))).to_vector<float>());
+#elif __AIE_ARCH__ != 20 && ZK_FP == 1
+  return aie::accum<accfloat, 32>(::mul_elem_32_accuracy_fast(a, b)).to_vector<float>();
+#elif __AIE_ARCH__ != 20 && ZK_FP == 2
+  return aie::accum<accfloat, 32>(::mul_elem_32_accuracy_low(a, b)).to_vector<float>();
+#else
+  return aie::mul(a, b).to_vector<float>();
+#endif
+}
+inline aie::accum<accfloat, 32> zk_macf(aie::accum<accfloat, 32> c, aie::vector<float, 32> a,
+                                       aie::vector<float, 32> b) {
+#if __AIE_ARCH__ == 20 && (ZK_FP == 1 || ZK_FP == 2)
+  return aie::concat(aie::accum<accfloat, 16>(ZK_MAC16(a.extract<16>(0), b.extract<16>(0), c.extract<16>(0))),
+                     aie::accum<accfloat, 16>(ZK_MAC16(a.extract<16>(1), b.extract<16>(1), c.extract<16>(1))));
+#elif __AIE_ARCH__ != 20 && ZK_FP == 1
+  return ::mac_elem_32_accuracy_fast(a, b, c, 0, 0, 0);
+#elif __AIE_ARCH__ != 20 && ZK_FP == 2
+  return ::mac_elem_32_accuracy_low(a, b, c, 0, 0, 0);
+#else
+  return aie::mac(c, a, b);
+#endif
+}
+
+#if __AIE_ARCH__ != 20
+// ZK_FP 3: the same three bfloat16 products as "low", with the splits of
+// operands used twice made once (the weight scales of a block for every
+// quarter of the vectors).
+struct zk_bf2 {
+  v32bfloat16 h, l;  // x ~ h + l
+};
+inline zk_bf2 zk_split(v32accfloat x) {
+  zk_bf2 r;
+  r.h = to_v32bfloat16(x);
+  r.l = to_v32bfloat16(msc_elem_32(r.h, broadcast_one_to_v32bfloat16(), x));
+  return r;
+}
+// acc + a b (a.l b.l dropped)
+inline v32accfloat zk_mac3(zk_bf2 a, zk_bf2 b, v32accfloat acc) {
+  return mac_elem_32(a.h, b.h, mac_elem_32(a.h, b.l, mac_elem_32(a.l, b.h, acc)));
+}
+inline v32accfloat zk_mul3(zk_bf2 a, zk_bf2 b) {
+  return mac_elem_32(a.h, b.h, mac_elem_32(a.h, b.l, mul_elem_32(a.l, b.h)));
+}
+#endif
+
+// nq: quarters of 4 vectors computed (the others' outputs are left as
+// they are): fewer vectors cost less float work, the same integer work.
+template <int W>
+inline void zk_gemvw(const int8_t *__restrict w, const int8_t *__restrict qa,
+                     const float *__restrict sa, float *__restrict acc, int32_t kt,
+                     int32_t off, int32_t nq = W / 4) {
+  constexpr int L = 8 * W;  // lanes: W vectors x 8 rows
+  constexpr int Q = W / 4;  // the float work in quarters of 4 vectors (32 lanes)
+  qa += kt * ZK_K * W;
+  sa += kt * 8 * W;
+  using MM = aie::mmul<W, 8, 8, int8_t, int8_t>;
+  const aie::vector<int32_t, 32> magic_i = aie::broadcast<int32_t, 32>(0x4B400000);
+  const aie::vector<float, 32> magic_f = aie::broadcast<float, 32>(12582912.0f);
+  // sum[h][q]: rows 8 h .. 8 h + 7 of vectors 4 q .. 4 q + 3
+  aie::accum<accfloat, 32> sum[2][Q];
+  for (int h = 0; h < 2; h++)
+    for (int q = 0; q < nq; q++) sum[h][q].from_vector(aie::load_v<32>(acc + off + L * h + 32 * q));
+#pragma clang loop unroll(disable)
+  for (int b = 0; b < 8; b++) {
+    const int8_t *ab = qa + 4 * L * b;
+    MM m0, m1;
+    m0.mul(aie::load_v<L>(ab), zk_wop(w, 8 * b));
+    m1.mul(aie::load_v<L>(ab), zk_wop(w, 8 * b + 4));
+    for (int ks = 1; ks < 4; ks++) {
+      m0.mac(aie::load_v<L>(ab + L * ks), zk_wop(w, 8 * b + ks));
+      m1.mac(aie::load_v<L>(ab + L * ks), zk_wop(w, 8 * b + 4 + ks));
+    }
+    // scale[v][r] = sa[b][v] * ws[b][r]
+    const v16f wsb = zk_wsc(w, b);
+    const aie::vector<float, 8> w0 = wsb.extract<8>(0), w1 = wsb.extract<8>(1);
+    const aie::vector<float, 32> wr0 = aie::concat(w0, w0, w0, w0), wr1 = aie::concat(w1, w1, w1, w1);
+    const aie::vector<int32_t, L> i0 = m0.template to_vector<int32_t>(), i1 = m1.template to_vector<int32_t>();
+#if __AIE_ARCH__ != 20 && ZK_FP == 3
+    const zk_bf2 ws0 = zk_split((v32accfloat)(v32float)wr0), ws1 = zk_split((v32accfloat)(v32float)wr1);
+#pragma clang loop unroll(disable)
+    for (int q = 0; q < nq; q++) {
+      const float *av = sa + W * b + 4 * q;
+      const aie::vector<float, 32> ar =
+          aie::concat(aie::broadcast<float, 8>(av[0]), aie::broadcast<float, 8>(av[1]),
+                      aie::broadcast<float, 8>(av[2]), aie::broadcast<float, 8>(av[3]));
+      const zk_bf2 as = zk_split((v32accfloat)(v32float)ar);
+      const aie::vector<float, 32> d0 =
+          aie::sub(aie::add(i0.template extract<32>(q), magic_i).template cast_to<float>(), magic_f);
+      const aie::vector<float, 32> d1 =
+          aie::sub(aie::add(i1.template extract<32>(q), magic_i).template cast_to<float>(), magic_f);
+      sum[0][q] = zk_mac3(zk_split((v32accfloat)(v32float)d0), zk_split(zk_mul3(ws0, as)), sum[0][q]);
+      sum[1][q] = zk_mac3(zk_split((v32accfloat)(v32float)d1), zk_split(zk_mul3(ws1, as)), sum[1][q]);
+    }
+#else
+#pragma clang loop unroll(disable)
+    for (int q = 0; q < nq; q++) {
+      const float *av = sa + W * b + 4 * q;
+      const aie::vector<float, 32> ar =
+          aie::concat(aie::broadcast<float, 8>(av[0]), aie::broadcast<float, 8>(av[1]),
+                      aie::broadcast<float, 8>(av[2]), aie::broadcast<float, 8>(av[3]));
+      const aie::vector<float, 32> sc0 = zk_mulf(wr0, ar);
+      const aie::vector<float, 32> sc1 = zk_mulf(wr1, ar);
+      const aie::vector<float, 32> d0 =
+          aie::sub(aie::add(i0.template extract<32>(q), magic_i).template cast_to<float>(), magic_f);
+      const aie::vector<float, 32> d1 =
+          aie::sub(aie::add(i1.template extract<32>(q), magic_i).template cast_to<float>(), magic_f);
+      sum[0][q] = zk_macf(sum[0][q], d0, sc0);
+      sum[1][q] = zk_macf(sum[1][q], d1, sc1);
+    }
+#endif
+  }
+  for (int h = 0; h < 2; h++)
+    for (int q = 0; q < nq; q++) aie::store_v(acc + off + L * h + 32 * q, sum[h][q].template to_vector<float>());
+}
+
 void zk_gemv4(const int8_t *__restrict w, const int8_t *__restrict qa4,
               const float *__restrict sa4, float *__restrict acc, int32_t kt,
               int32_t off) {
-  qa4 += kt * ZK_K * 4;
-  sa4 += kt * 8 * 4;
-  using MM = aie::mmul<4, 8, 8, int8_t, int8_t>;
-  const aie::vector<int32_t, 32> magic_i = aie::broadcast<int32_t, 32>(0x4B400000);
-  const aie::vector<float, 32> magic_f = aie::broadcast<float, 32>(12582912.0f);
-  // sum0: rows 0-7 x 4 vectors ([vector][row] lanes), sum1: rows 8-15.
-  aie::accum<accfloat, 32> sum0, sum1;
-  sum0.from_vector(aie::load_v<32>(acc + off));
-  sum1.from_vector(aie::load_v<32>(acc + off + 32));
-#pragma clang loop unroll(disable)
-  for (int b = 0; b < 8; b++) {
-    const int8_t *ab = qa4 + 128 * b;
-    MM m0, m1;
-    m0.mul(aie::load_v<32>(ab), zk_wop(w, 8 * b));
-    m1.mul(aie::load_v<32>(ab), zk_wop(w, 8 * b + 4));
-    for (int ks = 1; ks < 4; ks++) {
-      m0.mac(aie::load_v<32>(ab + 32 * ks), zk_wop(w, 8 * b + ks));
-      m1.mac(aie::load_v<32>(ab + 32 * ks), zk_wop(w, 8 * b + 4 + ks));
-    }
-    // scale[v][r] = sa4[b][v] * ws[b][r]
-    const v16f wsb = zk_wsc(w, b);
-    aie::vector<float, 8> w0 = wsb.extract<8>(0), w1 = wsb.extract<8>(1);
-    const float *av = sa4 + 4 * b;
-    aie::vector<float, 32> wr0 = aie::concat(w0, w0, w0, w0), wr1 = aie::concat(w1, w1, w1, w1);
-    aie::vector<float, 32> ar = aie::concat(aie::broadcast<float, 8>(av[0]), aie::broadcast<float, 8>(av[1]),
-                                            aie::broadcast<float, 8>(av[2]), aie::broadcast<float, 8>(av[3]));
-    aie::vector<float, 32> sc0 = aie::mul(wr0, ar).to_vector<float>();
-    aie::vector<float, 32> sc1 = aie::mul(wr1, ar).to_vector<float>();
-    aie::vector<float, 32> d0 = aie::sub(aie::add(m0.to_vector<int32_t>(), magic_i).cast_to<float>(), magic_f);
-    aie::vector<float, 32> d1 = aie::sub(aie::add(m1.to_vector<int32_t>(), magic_i).cast_to<float>(), magic_f);
-    sum0 = aie::mac(sum0, d0, sc0);
-    sum1 = aie::mac(sum1, d1, sc1);
-  }
-  aie::store_v(acc + off, sum0.to_vector<float>());
-  aie::store_v(acc + off + 32, sum1.to_vector<float>());
+  zk_gemvw<4>(w, qa4, sa4, acc, kt, off);
 }
+#if __AIE_ARCH__ != 20
+void zk_gemv8(const int8_t *__restrict w, const int8_t *__restrict qa8,
+              const float *__restrict sa8, float *__restrict acc, int32_t kt,
+              int32_t off, int32_t nq = 2) {
+  zk_gemvw<8>(w, qa8, sa8, acc, kt, off, nq);
+}
+#endif
 
 // st[0] = mean, st[1] = 1 / sqrt(var + eps) of x[0..d).
 void zk_ln_stats(const float *__restrict x, float *__restrict st, int32_t d) {

@@ -27,11 +27,12 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# The fused zenz (GPT-2) decoder on the NPU1 array: one invocation runs up
+# The fused zenz (GPT-2) decoder on the NPU array (XDNA1 npu1, XDNA2 npu2): one invocation runs up
 # to NB tokens (a prompt chunk, or beams) through every layer and the LM
 # head on one pass over the weights.
 #
-# Cores: one per attention head (H = 8, 12 or 16), cpc = H / 4 per column.
+# Cores: one per attention head (H = 8, 12 or 16), cpc = H / NC per column
+# on NC columns (--cols: 4; on XDNA2 also 6 or 8).
 # Core j = c * cpc + k sits in column c, chain position k (0 = top row).
 # Each core owns its head (q, k, v rows, attention), 64 rows of the
 # embedding in runs of 32 (rows s * 32 H + 32 j + r, s < 2, r < 32: the
@@ -43,8 +44,9 @@
 # order: a q8_0 GGUF's blocks are used as they are.
 #
 # Data movement:
-# - weight lanes: two per column (shim MM2S 0 and 1), each split in its
-#   column's memtile to its cores (lane 0: the first ceil(cpc / 2) cores);
+# - weight lanes: two per column (shim MM2S 0 and 1; one for cpc = 1), each
+#   split in its column's memtile to its cores (lane 0: the first
+#   ceil(cpc / 2) cores); a lane of one core may go straight to it;
 #   a lane streams its cores' tiles (4608-byte tiles, zenz/npu_pack.h) in consumption
 #   order: the input (each core's rows of x), then per layer a parameter
 #   tile (biases, layer norms), the head's q, k, v rows, the head's
@@ -52,8 +54,9 @@
 #   and finally the LM head's rows.
 # - on-chip all-gather ("rounds"): every core emits gathered objects as
 #   pieces of 16 floats; a column's pieces are chained through its cores
-#   (shared memory) to the bottom core, the four columns are joined in one
-#   memtile and broadcast back to every core and to the shim, which drains
+#   (shared memory) to the bottom core, the columns are joined in one
+#   memtile (NC > 4: columns 0-3 in one, their part and the others in a
+#   second, for the memtiles' 6 input channels) and broadcast back to every core and to the shim, which drains
 #   them to DDR: the new keys / values into the cache, the logits, and a log
 #   of the other objects. Rounds per layer: LN statistics and int8 rows
 #   (twice), keys / values and attention outputs, up projection outputs.
@@ -85,15 +88,19 @@ GDEPTH = int(os.environ.get("ZN_GDEPTH", "2"))  # gather / chain FIFO depth
 
 
 class Cfg:
-    def __init__(self, L, d, ff, H, ctx=512, nb=4, slots=11, q4=False):
+    def __init__(self, L, d, ff, H, ctx=512, nb=4, slots=11, q4=False, nc=4):
         self.L, self.d, self.ff, self.H, self.ctx = L, d, ff, H, ctx
+        self.NC = nc  # columns (4; XDNA2: up to 8)
         self.Q4 = q4  # 4-bit weight tiles, two a weight object
         self.WOBJ = 2 if q4 else 1
         self.NB, self.NS = nb, slots  # tokens a pass; cache slots
+        assert 1 <= nb <= 8
+        self.W = 8 if nb > 4 else 4  # vectors of the batch GEMV (8: XDNA2 only)
+        self.SCN = self.W // 4  # scale objects of the up projection's round
         self.NXT = 1  # input tiles a core (its rows of x, [NB][64])
-        assert H % 4 == 0 and d == 64 * H and d % 256 == 0 and ff % 256 == 0
-        self.cpc = H // 4
-        self.lanes = [[0], [1]] if self.cpc == 2 else \
+        assert H % nc == 0 and d == 64 * H and d % 256 == 0 and ff % 256 == 0
+        self.cpc = H // nc
+        self.lanes = [[0]] if self.cpc == 1 else [[0], [1]] if self.cpc == 2 else \
             [[0, 1], [2]] if self.cpc == 3 else [[0, 1], [2, 3]]
         self.KT, self.KF = d // 256, ff // 256
         self.STEP = H * 16  # rows of a GEMV step (16 a core)
@@ -112,12 +119,12 @@ class Cfg:
         # LN1 / the final norm)
         # (zenz_design.cc zd_plan: int8 rows of two elements an object)
         self.LOG0 = (nb + 5) // 2
-        self.LOGN = 3 * ((nb + 1) // 2) + 2 * nb + 6
+        self.LOGN = 3 * ((nb + 1) // 2) + 2 * nb + 5 + self.SCN
         self.LOGL = self.LOGN * self.OBJ  # logged floats per layer
 
     @staticmethod
-    def for_model(m, ctx=512, nb=4, slots=11, q4=False):
-        return Cfg(m.n_layer, m.d, m.ff, m.n_head, ctx, nb, slots, q4)
+    def for_model(m, ctx=512, nb=4, slots=11, q4=False, nc=4):
+        return Cfg(m.n_layer, m.d, m.ff, m.n_head, ctx, nb, slots, q4, nc)
 
     def seg_tiles(self, l):
         """Tiles per core of weight segment l (-1: the first part 1)."""
@@ -137,7 +144,7 @@ class Cfg:
     def blob_layout(self):
         """Per lane (column-major): (base offset, segments); blob size."""
         out, base = [], 0
-        for c in range(4):
+        for c in range(self.NC):
             for lane in self.lanes:
                 segs, size = self.lane_segments(len(lane))
                 out.append((c, lane, base, segs))
@@ -199,13 +206,17 @@ def build(cfg, od):
     from aie.iron.controlflow import if_, range_
     from aie.iron.device import Tile, from_name
 
-    from npu_build import compile_design, compile_kernel, link_objects
+    from npu_build import DEVICE, compile_design, compile_kernel, link_objects
 
     L, d, H, cpc, S, NB, P = cfg.L, cfg.d, cfg.H, cfg.cpc, cfg.OBJ, cfg.NB, cfg.P
+    STACK = 0x1040 if DEVICE == "npu2" else 0xC00  # AIE2P code needs up to 4160 bytes
     os.makedirs(f"{od}/work", exist_ok=True)
     here = os.path.dirname(os.path.abspath(__file__))
     defs = [f"ZK_D={d}", f"ZK_FF={cfg.ff}", f"ZK_H={H}", f"ZK_CPC={cpc}", f"ZK_NB={NB}", f"ZK_NHS={cfg.NHS}",
-            f"ZK_L={L}", f"ZK_NXT={cfg.NXT}", f"ZK_Q4={int(cfg.Q4)}"]
+            f"ZK_L={L}", f"ZK_NXT={cfg.NXT}", f"ZK_Q4={int(cfg.Q4)}",
+            f"ZK_FP={os.environ.get('ZN_FP', '3' if DEVICE == 'npu2' else '0')}"]
+    if DEVICE == "npu2":
+        defs.append("ZD_TAKEV")  # vector takes (program memory: not on XDNA1)
     compile_kernel(f"{here}/zenz_design.cc", f"{od}/work/zdc.o",
                    defines=defs + ["ZD_HOT=0"] + os.environ.get("ZN_DEFS", "").split())
     compile_kernel(f"{here}/zenz_design.cc", f"{od}/work/zdh.o",
@@ -214,8 +225,9 @@ def build(cfg, od):
     # one object: the cold kernels (-Oz) call the hot GEMV (-O2)
     link_objects([f"{od}/work/zdc.o", f"{od}/work/zdh.o"], f"{od}/work/zd.o")
     # zenz_design.cc's arena
-    A_SIZE = (NB * 64 + cfg.ff + 768 + 832 + NB * (192 + 160 + 64) + 16 + 16 + 32
-              + d // 8 + cfg.ff // 8 + d + NB * (256 + 64 + 64) + 16 + S)
+    Wv = cfg.W
+    A_SIZE = (NB * 64 + cfg.ff * Wv // 4 + (2 if Wv == 8 else 12) * 16 * Wv + 832 + NB * (192 + 160 + 64) + 16 + 16 + 8 * Wv
+              + d * Wv // 32 + cfg.ff * Wv // 32 + d * Wv // 4 + NB * 64 + 16 + S)
 
     tile_ty = np.ndarray[(TILE,), np.dtype[np.int8]]
     bc_ty = np.ndarray[(S,), np.dtype[np.float32]]
@@ -252,17 +264,42 @@ def build(cfg, od):
     def idx(x):
         return index_cast(IndexType.get(), x)
 
+    NC = cfg.NC
     GCOL = 1
     bc = ObjectFifo(bc_ty, name="bc", depth=GDEPTH)
-    gj = bc.prod().join([c * cpc * P for c in range(4)], obj_types=[ch_ty] * 4,
-                        names=[f"g{c}" for c in range(4)], tile=Tile(GCOL, 1), depths=[GDEPTH] * 4)
+    if NC <= 4:
+        # one memtile joins the columns' pieces (a memtile has 6 input
+        # channels, two of them taken by its column's weight lanes)
+        gj = bc.prod().join([c * cpc * P for c in range(NC)], obj_types=[ch_ty] * NC,
+                            names=[f"g{c}" for c in range(NC)], tile=Tile(GCOL, 1), depths=[GDEPTH] * NC)
+        BCOL = GCOL
+    else:
+        # columns 0-3 are joined in column 1's memtile, their part joined
+        # with the other columns' in column 5's, which broadcasts
+        BCOL = 5
+        top = bc.prod().join([0] + [c * cpc * P for c in range(4, NC)],
+                             obj_types=[np.ndarray[(4 * cpc * P,), np.dtype[np.float32]]] + [ch_ty] * (NC - 4),
+                             names=["g03"] + [f"g{c}" for c in range(4, NC)], tile=Tile(BCOL, 1),
+                             depths=[GDEPTH] * (NC - 3))
+        gj = top[0].prod().join([c * cpc * P for c in range(4)], obj_types=[ch_ty] * 4,
+                                names=[f"g{c}" for c in range(4)], tile=Tile(GCOL, 1),
+                                depths=[GDEPTH] * 4) + top[1:]
+    # A lane of one core goes from the shim straight to it when NC > 4 (the
+    # broadcasting memtile's input channels are taken by the join; on
+    # XDNA2 this is also a little faster), else through its column's
+    # memtile as lanes of two cores do (ZN_DIRECT=1 / 0 to choose)
+    direct = os.environ.get("ZN_DIRECT", "1" if NC > 4 else "0") == "1"
     lane_fifos, workers, rtps, bars = [], [], [], []
-    for c in range(4):
+    for c in range(NC):
         chains = [ObjectFifo(ch_ty, name=f"ch{c}_{k}", depth=GDEPTH) for k in range(cpc - 1)]
         core_w = {}
         for li, lane in enumerate(cfg.lanes):
             n = len(lane)
             lf = ObjectFifo(np.ndarray[(n * TILE,), np.dtype[np.int8]], name=f"w{c}_{li}", depth=2)
+            if direct and n == 1:
+                core_w[lane[0]] = lf
+                lane_fifos.append((c, li, lane, lf))
+                continue
             subs = lf.cons().split([TILE * i for i in range(n)], obj_types=[tile_ty] * n,
                                    names=[f"w{c}_{li}_{i}" for i in range(n)], tile=Tile(c, 1),
                                    depths=[2] * n)
@@ -328,7 +365,7 @@ def build(cfg, od):
 
             row = 2 + cpc - 1 - k
             workers.append(Worker(core_fn, [core_w[k].cons(), bc.cons(depth=LAG + 1), cin, cout, ar, rtp, bar, pl]
-                                  + kernels, tile=Tile(c, row), stack_size=0xC00))
+                                  + kernels, tile=Tile(c, row), stack_size=STACK))
 
     layout, blob_size = cfg.blob_layout()
     W_ty = np.ndarray[(blob_size,), np.dtype[np.int8]]
@@ -384,7 +421,7 @@ def build(cfg, od):
                 (cfg.kv_floats(),), addi(addi(slot0, kvw), c32(cfg.kv_base(l, 0))),
                 [nel, 2, H, P], [bstride, P, TILE_F, 1]), group=g)
             bc_h.drain(IOb, tap=TensorAccessPattern(
-                (cfg.io_floats(),), LOGB + cfg.LOG0 * S + l * cfg.LOGL, [1, 1, addi(addi(muli(half(addi(nel, c32(1))), c32(3)), muli(nel, c32(2))), c32(6)), S],
+                (cfg.io_floats(),), LOGB + cfg.LOG0 * S + l * cfg.LOGL, [1, 1, addi(addi(muli(half(addi(nel, c32(1))), c32(3)), muli(nel, c32(2))), c32(5 + cfg.SCN)), S],
                 [0, 0, S, 1]), group=g, wait=(l < L - 1))
             if l == L - 1:
                 bc_h.drain(IOb, tap=TensorAccessPattern(
@@ -396,8 +433,8 @@ def build(cfg, od):
 
     rt = Runtime(seq, [W_ty, KV_ty, IO_ty] + [np.int32] * 7 +
                  [[lf.prod(tile=Tile(c, 0)) for c, li, lane, lf in lane_fifos],
-                  bc.cons(tile=Tile(GCOL, 0))])
-    module = Program(from_name("npu", n_cols=4), rt, workers=workers).resolve_program()
+                  bc.cons(tile=Tile(BCOL, 0))])
+    module = Program(from_name(DEVICE, n_cols=NC), rt, workers=workers).resolve_program()
     compile_design(module, od, options=os.environ.get("ZN_AIECC", "--dynamic-objFifos").split())
     return module
 
@@ -409,21 +446,22 @@ if __name__ == "__main__":
     p.add_argument("--shape", required=True, help="layers,d,ff,heads")
     p.add_argument("--vocab", type=int, default=6000)
     p.add_argument("--ctx", type=int, default=256)
-    p.add_argument("--nb", type=int, default=4, help="tokens a pass (1..4)")
+    p.add_argument("--nb", type=int, default=4, help="tokens a pass (1..4; XDNA2: 1..8)")
     p.add_argument("--slots", type=int, default=7, help="cache slots (sequences): the prompt, 5 beams, a spare")
+    p.add_argument("--cols", type=int, default=4, help="columns (XDNA2: 4, 6 or 8; heads a multiple)")
     p.add_argument("--no-build", action="store_true")
     o = p.parse_args()
     L, d, ff, H = (int(x) for x in o.shape.split(","))
-    cfg = Cfg(L, d, ff, H, o.ctx, o.nb, o.slots)
+    cfg = Cfg(L, d, ff, H, o.ctx, o.nb, o.slots, False, o.cols)
     os.makedirs(o.out, exist_ok=True)
     layout, size = cfg.blob_layout()
     with open(f"{o.out}/meta.txt", "w") as f:
         # read by the engine (zenz_npu_engine.cc)
-        f.write(f"cpc {cfg.cpc}\nd {cfg.d}\nlayers {cfg.L}\nctx {cfg.ctx}\n"
+        f.write(f"cols {cfg.NC}\ncpc {cfg.cpc}\nd {cfg.d}\nlayers {cfg.L}\nctx {cfg.ctx}\n"
                 f"kv_floats {cfg.kv_floats()}\nkv_ptile_floats {cfg.kv_ptile_floats()}\n"
                 f"kv_layer_floats {cfg.kv_layer_floats()}\nslots {cfg.NS}\nnb {cfg.NB}\nheads {cfg.H}\n"
                 f"nxt {cfg.NXT}\nxf {cfg.xf()}\nlog_floats {cfg.LOG0 * cfg.OBJ + cfg.L * cfg.LOGL}\npiece {cfg.P}\n"
-                f"io_floats {cfg.io_floats()}\nvocab {o.vocab}\nweights_bytes {size}\ncols 4\n")
+                f"io_floats {cfg.io_floats()}\nvocab {o.vocab}\nweights_bytes {size}\n")
     if not o.no_build:
         build(cfg, o.out)
     print("ok", size, cfg.kv_floats(), cfg.io_floats())

@@ -36,10 +36,15 @@ from aie.utils.compile.utils import compile_mlir_module, cxx_core_compile_comman
 
 MLIR_AIE_SRC = os.environ.get("MLIR_AIE_SRC", os.path.expanduser(
     "~/.cache/mozc-zen-build/mlir-aie-src/mlir-aie"))  # for exp_f32.h
+# The NPU generation the designs are built for: "npu" (XDNA1, Phoenix /
+# Hawk Point, AIE2) or "npu2" (XDNA2, Strix / Strix Halo / Krackan, AIE2P).
+DEVICE = os.environ.get("NPU_DEV", "npu")
+ARCH = {"npu": "aie2", "npu2": "aie2p"}[DEVICE]
 
 
-def compile_kernel(src, out, defines=(), arch="aie2", opt="-Oz"):
+def compile_kernel(src, out, defines=(), arch=None, opt="-Oz"):
     """Compiles one AIE C++ kernel source to an object file."""
+    arch = arch or ARCH
     cmd = cxx_core_compile_command(os.path.abspath(src), arch, os.path.abspath(out),
                                    include_dirs=[f"{MLIR_AIE_SRC}/aie_kernels/common",
                                                  os.path.dirname(os.path.abspath(src))],
@@ -49,7 +54,7 @@ def compile_kernel(src, out, defines=(), arch="aie2", opt="-Oz"):
 
 def link_objects(objs, out):
     """Combines AIE objects into one relocatable object (ld.lld -r)."""
-    lld = os.path.join(os.path.dirname(cxx_core_compile_command("x.cc", "aie2", "x.o")[0]), "ld.lld")
+    lld = os.path.join(os.path.dirname(cxx_core_compile_command("x.cc", ARCH, "x.o")[0]), "ld.lld")
     subprocess.run([lld, "-r", "-o", os.path.abspath(out)] + [os.path.abspath(o) for o in objs], check=True)
 
 

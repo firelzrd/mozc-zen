@@ -34,7 +34,8 @@
 // A pass runs n <= ZK_NB tokens ("elements"): either n positions of one
 // sequence (a prompt chunk; causal attention within it), or n sequences
 // one position each (beams, one cache slot each). GEMVs run all elements
-// on one weight tile (aie::mmul<4, 8, 8>, activations [K / 8][4][8]).
+// on one weight tile: W = 4 vectors for ZK_NB <= 4 (aie::mmul<4, 8, 8>),
+// else 8 (aie::mmul<8, 8, 8>, AIE2P only); activations [K / 8][W][8].
 //
 // Ownership: core j owns runs of 32 rows: 64 rows of the embedding (rows
 // s R + 32 j + r, s < 2, r < 32, R = 32 H: the rows its GEMVs produce),
@@ -61,26 +62,40 @@
 #ifndef ZK_NB
 #define ZK_NB 4
 #endif
-static_assert(ZK_NB >= 1 && ZK_NB <= 4, "the batch GEMV takes up to 4 vectors");
+static_assert(ZK_NB >= 1 && ZK_NB <= 8, "the batch GEMV takes up to 8 vectors");
+#define ZK_W (ZK_NB > 4 ? 8 : 4)  // vectors of the batch GEMV
+#if ZK_NB > 4 && __AIE_ARCH__ == 20
+#error "more than 4 tokens a pass need AIE2P's aie::mmul<8, 8, 8>"
+#endif
+#define ZK_SCN (ZK_W / 4)  // scale objects of the up projection's round
 static_assert(ZK_D == 64 * ZK_H && ZK_FF == 256 * ZK_H, "64 / 256 rows a core");
 
 // Arena layout (floats); zenz_npu.py's A_SIZE mirrors it.
 #define A_X 0                               // own rows of x [NB][64]
-#define A_QH (A_X + ZK_NB * 64)             // qh4 int8 [ff / 8][4][8]
-#define A_ACC (A_QH + ZK_FF)                // GEMV accumulators [12][2][4][8]
-#define A_BIAS (A_ACC + 768)                // biases (576), LN1 / final, LN2 (128 each)
+#define A_QH (A_X + ZK_NB * 64)             // qh int8 [ff / 8][W][8]
+// GEMV accumulator groups: the 12 of q, k, v (4 vectors); with 8 vectors
+// (data memory) 2, each q, k, v group finished as it completes
+#define ZK_ACCG (ZK_W == 8 ? 2 : 12)
+#define A_ACC (A_QH + ZK_FF * ZK_W / 4)     // GEMV accumulators [ACCG][2][W][8]
+#define A_BIAS (A_ACC + ZK_ACCG * 16 * ZK_W)                // biases (576), LN1 / final, LN2 (128 each)
 #define A_QKV (A_BIAS + 832)                // q, k, v of the head [NB][192]
 #define A_AST (A_QKV + ZK_NB * 192)         // attention states [NB][160]
 #define A_AOUT (A_AST + ZK_NB * 160)        // attention outputs [NB][64]
 #define A_ZERO (A_AOUT + ZK_NB * 64)        // zeros (16)
 #define A_ST (A_ZERO + 16)                  // layer norm mean, rstd [NB][2]
-#define A_SC (A_ST + 16)                    // own block scales [8][4]
-#define A_SA (A_SC + 32)                    // sa4 [d / 32][4]
-#define A_SH (A_SA + ZK_D / 8)              // sh4 [ff / 32][4]
-#define A_QA (A_SH + ZK_FF / 8)             // qa4 int8 [d / 8][4][8]
-#define A_HL (A_QA + ZK_D)                  // own up projection outputs [NB][256]
-#define A_LN (A_HL + ZK_NB * 256)           // own normalized rows [NB][64]
-#define A_Q8 (A_LN + ZK_NB * 64)            // own int8 rows [NB][256 bytes]
+#define A_SC (A_ST + 16)                    // own block scales [8][W]
+#define A_SA (A_SC + 8 * ZK_W)              // sa [d / 32][W]
+#define A_SH (A_SA + ZK_D * ZK_W / 32)      // sh [ff / 32][W]
+#define A_QA (A_SH + ZK_FF * ZK_W / 32)     // qa int8 [d / 8][W][8]
+// (the up projection's outputs [NB][256] are kept in qh's place: the up
+// projection runs between the down projection's use of qh and the round
+// refilling it, whose first emission quantizes them)
+#define A_HL A_QH
+static_assert(ZK_FF * ZK_W / 4 >= ZK_NB * 256, "the up projection's outputs fit qh");
+// (own normalized rows [NB][64] in the attention outputs' place: each is
+// quantized right after it is computed)
+#define A_LN A_AOUT
+#define A_Q8 (A_QA + ZK_D * ZK_W / 4)      // own int8 rows [NB][256 bytes]
 #define A_PS (A_Q8 + ZK_NB * 64)            // the phase's state (int32, 16)
 // Unused, one gathered object: the object-sized area just below the
 // first buffer of the broadcast's consumer FIFO (allocated right after the
@@ -102,11 +117,11 @@ static_assert(ZK_D == 64 * ZK_H && ZK_FF == 256 * ZK_H, "64 / 256 rows a core");
 #define R_LN1 1  // LN1 / final norm: (n + 1) / 2 int8 objects + 1 scale object
 #define R_LN2 2  // LN2: likewise
 #define R_A 3    // keys / values (2 n, bfloat16), attention outputs (like LN1)
-#define R_C 4    // up projection outputs (2 n int8 + 1 scale object)
+#define R_C 4    // up projection outputs (2 n int8 + ZK_SCN scale objects)
 #define R_LM 5   // LM head, two steps a phase (one object an element)
 // A core's scales in a scale object are in the batch activations' order:
-// [block 2][element 4] (blocks 2 j, 2 j + 1), for the up projection
-// [quarter 4][block 2][element 4].
+// [block 2][element W] (blocks 2 j, 2 j + 1), for the up projection
+// [block 8][element W] in ZK_SCN objects of 8 / ZK_SCN blocks.
 
 // Phase kinds (tiles they take) and the phase state's fields.
 enum { K_NONE, K_PRM, K_QKV, K_LOC, K_LM };
@@ -125,7 +140,7 @@ static inline int8_t *q8(float *ar) { return (int8_t *)(ar + A_Q8); }
 namespace {
 
 // Quantizes nblk 32-float blocks b0 .. of h (nblk <= 16; 2^lb blocks an
-// element) to int8 q (contiguous) and scales s [block of the element][4]
+// element) to int8 q (contiguous) and scales s [block of the element][W]
 // (the order of the scale objects); one vector reciprocal for all.
 __attribute__((noinline)) void quant_blocks(const float *__restrict h, int nblk, int8_t *__restrict q,
                                             float *__restrict s, int b0, int lb) {
@@ -149,7 +164,7 @@ __attribute__((noinline)) void quant_blocks(const float *__restrict h, int nblk,
     acc.from_vector(aie::concat(qa, qb), 0);
     aie::store_v(q + 32 * i, acc.to_vector<int8_t>(0));
     const int b = b0 + i;
-    s[4 * (b & ((1 << lb) - 1)) + (b >> lb)] = sc[i];
+    s[ZK_W * (b & ((1 << lb) - 1)) + (b >> lb)] = sc[i];
   }
 }
 
@@ -157,8 +172,8 @@ __attribute__((noinline)) void quant_blocks(const float *__restrict h, int nblk,
 // core from word o of its piece. Core j's run s is block s H + j of the
 // GEMV input (s0 + s for the later runs of the up projection; attention
 // outputs, head-major: 2 j + s); its pairs of words go to dst + U block +
-// ds g. Int8 runs (np 4) go into a batch activation ([K / 8][4][8]: U 32,
-// ds 8), scales (np 2: [run][element 4]) into [block][4] (U 4, ds 2).
+// ds g. Int8 runs (np 4) go into a batch activation ([K / 8][W][8]: U 8 W,
+// ds 2 W), scales (np W / 2: [run][element W]) into [block][W] (U W, ds 2).
 void take(const float *b, int o, int nr, int32_t *dst, int s0, int head, int np, int ds, int U) {
   for (int j = 0; j < ZK_H; j++)
     for (int s = 0; s < nr; s++) {
@@ -167,13 +182,41 @@ void take(const float *b, int o, int nr, int32_t *dst, int s0, int head, int np,
       for (int g = 0; g < np; g++) d[ds * g] = src[2 * g], d[ds * g + 1] = src[2 * g + 1];
     }
 }
-#define TAKE_RUNS(b, o, nr, q4, e, s0, head) take(b, (o) / 4, nr, (int32_t *)(q4) + 2 * (e), s0, head, 4, 8, 32)
-#define TAKE_SCALES(b, nr, s4, head) take(b, 0, nr, (int32_t *)(s4), 0, head, 2, 2, 4)
+#define TAKE_RUNS(b, o, nr, q, e, s0, head) \
+  take(b, (o) / 4, nr, (int32_t *)(q) + 2 * (e), s0, head, 4, 2 * ZK_W, 8 * ZK_W)
+#define TAKE_SCALES(b, nr, s, s0, head) take(b, 0, nr, (int32_t *)(s), s0, head, ZK_W / 2, 2, ZK_W)
+#ifdef ZD_TAKEV
+// Vector versions (ZD_TAKEV). The two int8 runs of elements e0 = 2 a and
+// e0 + 1 a core has in an object (64 bytes each): per run, the 8-byte
+// pieces g of the two elements side by side, 16 bytes at q + U block + ds g
+// + 2 e0 words (e0 + 1 past the batch: garbage in an unused column).
+void take_pair(const float *b, int32_t *q, int head) {
+  for (int j = 0; j < ZK_H; j++)
+    for (int s = 0; s < 2; s++) {
+      const int32_t *src = (const int32_t *)b + ZK_P * j + 8 * s;
+      const auto z = aie::interleave_zip(aie::load_v<8>(src), aie::load_v<8>(src + 16), 2);
+      int32_t *d = q + 8 * ZK_W * (head ? 2 * j + s : s * ZK_H + j);
+      aie::store_v(d, z.first.extract<4>(0));
+      aie::store_v(d + 2 * ZK_W, z.first.extract<4>(1));
+      aie::store_v(d + 4 * ZK_W, z.second.extract<4>(0));
+      aie::store_v(d + 6 * ZK_W, z.second.extract<4>(1));
+    }
+}
+// Scales: run s of core j (W floats) to block (s0 + s) H + j (or 2 j + s).
+void take_sc(const float *b, int nr, float *dst, int s0, int head) {
+  for (int j = 0; j < ZK_H; j++)
+    for (int s = 0; s < nr; s++)
+      aie::store_v(dst + ZK_W * (head ? 2 * j + s : (s0 + s) * ZK_H + j),
+                   aie::load_v<ZK_W>(b + ZK_P * j + ZK_W * s));
+}
+#undef TAKE_SCALES
+#define TAKE_SCALES(b, nr, s, s0, head) take_sc(b, nr, s, s0, head)
+#endif
 
 // 16 rows of element e of GEMV accumulator group g.
 inline v16f acc_rows(const float *ar, int g, int e) {
-  const float *a = ar + A_ACC + 64 * g + 8 * e;
-  return aie::concat(aie::load_v<8>(a), aie::load_v<8>(a + 32));
+  const float *a = ar + A_ACC + 16 * ZK_W * g + 8 * e;
+  return aie::concat(aie::load_v<8>(a), aie::load_v<8>(a + 8 * ZK_W));
 }
 
 }  // namespace
@@ -253,7 +296,7 @@ void zd_em(arena_t ar, chain_t c, int32_t k, int32_t r, int32_t o, int32_t n) {
     if (o == 0)
       for (int b = 0; b < 8 * n; b += 16)
         quant_blocks(ar + A_HL, 8 * n - b < 16 ? 8 * n - b : 16, q8(ar), ar + A_SC, b, 3);
-    src = o < 2 * n ? (const float *)(q8(ar) + 128 * o) : ar + A_SC;
+    src = o < 2 * n ? (const float *)(q8(ar) + 128 * o) : ar + A_SC + (ZK_SCN > 1 ? 32 * (o - 2 * n) : 0);
   }
   zk_copy(src, dst, 0, 0, ZK_P);
 }
@@ -284,10 +327,13 @@ void zd_plan(int32_t *pl, arena_t ar, int32_t phi, int32_t l, int32_t n, int32_t
   ps[S_NX] = l == 0 ? ZK_NXT : 0, ps[S_NKV] = nkv;
   pl[0] = tiles[phi] + (phi == 0 ? ps[S_NX] : 0) + (phi == 3 ? ng * nkv : 0);
   pl[1] = kd == K_LOC ? -1 : c;
-  pl[2] = (oa[phi] * n + ob[phi]) / 2;
+  pl[2] = (oa[phi] * n + ob[phi]) / 2 + (phi == 9 ? ZK_SCN - 1 : 0);
 }
 
-void zd_gemv(const tile_t t, arena_t ar, int32_t kt, int32_t off, int32_t wide);
+void zd_gemv(const tile_t t, arena_t ar, int32_t kt, int32_t off, int32_t wide, int32_t n);
+#if ZK_ACCG == 2
+static void zd_qkv_group(arena_t ar, int32_t g, int32_t n);
+#endif
 static void zd_qkv_fin(arena_t ar, int32_t n, int32_t ng);
 static void zd_attn_tile(const tile_t t, arena_t ar, int32_t h, int32_t ti, int32_t g, int32_t n, int32_t ng);
 static void zd_fl(arena_t ar, int32_t r, int32_t s, int32_t n);
@@ -312,7 +358,7 @@ void zd_tile(const tile_t t, arena_t ar, int32_t i, int32_t n, int32_t ng, int32
   // of a local phase: S_STEP)
 #pragma clang loop unroll(disable)
   for (int h = 0; h < ZK_WOBJ; h++) {
-    zd_gemv(t + h * ZK_WTILE, ar, ps[S_KT], 64 * ps[S_G], ps[S_WIDE]);
+    zd_gemv(t + h * ZK_WTILE, ar, ps[S_KT], 16 * ZK_W * (ZK_ACCG == 2 ? ps[S_G] & 1 : ps[S_G]), ps[S_WIDE], n);
     if (++ps[S_KT] == ps[S_NK]) {
       ps[S_KT] = 0;
       if (kind == K_LOC) {  // a step: two row groups
@@ -320,10 +366,23 @@ void zd_tile(const tile_t t, arena_t ar, int32_t i, int32_t n, int32_t ng, int32
           ps[S_G] = 0;
           zd_fl(ar, ps[S_CODE], ps[S_STEP]++, n);
         }
-      } else if (++ps[S_G] == 12 && kind == K_QKV) {
+      }
+#if ZK_ACCG == 2
+      else if (kind == K_QKV) {
+        zd_qkv_group(ar, ps[S_G], n);
+        if (++ps[S_G] == 12) {
+          ps[S_G] = 0;  // (the attention's reads count from 0)
+          zd_qkv_fin(ar, n, ng);
+        }
+      } else {
+        ps[S_G]++;
+      }
+#else
+      else if (++ps[S_G] == 12 && kind == K_QKV) {
         ps[S_G] = 0;  // (the attention's reads count from 0)
         zd_qkv_fin(ar, n, ng);
       }
+#endif
     }
   }
 }
@@ -355,15 +414,19 @@ void zd_tk(const bc_t b, arena_t ar, int32_t r, int32_t o, int32_t n) {
   const int head = r == R_A;  // attention outputs: head-major
   if (r != R_C) {
     if (a < (n + 1) / 2) {  // elements 2 a, 2 a + 1
+#ifdef ZD_TAKEV
+      take_pair(b, (int32_t *)qa(ar) + 4 * a, head);
+#else
       TAKE_RUNS(b, 0, 2, qa(ar), 2 * a, 0, head);
       if (2 * a + 1 < n) TAKE_RUNS(b, 64, 2, qa(ar), 2 * a + 1, 0, head);
+#endif
     } else {
-      TAKE_SCALES(b, 2, ar + A_SA, head);
+      TAKE_SCALES(b, 2, ar + A_SA, 0, head);
     }
   } else if (o < 2 * n) {  // element o / 2, runs 4 (o % 2) ..
     TAKE_RUNS(b, 0, 4, qh(ar), o >> 1, 4 * (o & 1), 0);
-  } else {  // runs 0 .. 7
-    TAKE_SCALES(b, 8, ar + A_SH, 0);
+  } else {  // runs 8 / ZK_SCN (o - 2 n) ..
+    TAKE_SCALES(b, 8 / ZK_SCN, ar + A_SH, ZK_SCN > 1 ? 8 / ZK_SCN * (o - 2 * n) : 0, 0);
   }
 }
 
@@ -384,14 +447,18 @@ static void zd_fl(arena_t ar, int32_t r, int32_t s, int32_t n) {
 
 #endif  // !ZD_HOT
 #if ZD_HOT
-// acc group (off / 64) += tile x the elements' activations (qa4, or qh4 if
+// acc group (off / 16 W) += tile x the elements' activations (qa, or qh if
 // wide), K tile kt (the group starts from zero at kt 0).
-void zd_gemv(const tile_t t, arena_t ar, int32_t kt, int32_t off, int32_t wide) {
+void zd_gemv(const tile_t t, arena_t ar, int32_t kt, int32_t off, int32_t wide, int32_t n) {
 #ifdef ZD_NOGEMV
   return;
 #endif
-  if (kt == 0) zk_zero(ar + A_ACC + off, 64);
+  if (kt == 0) zk_zero(ar + A_ACC + off, 16 * ZK_W);
+#if ZK_W == 8
+  zk_gemv8(t, wide ? qh(ar) : qa(ar), ar + (wide ? A_SH : A_SA), ar + A_ACC, kt, off, n > 4 ? 2 : 1);
+#else
   zk_gemv4(t, wide ? qh(ar) : qa(ar), ar + (wide ? A_SH : A_SA), ar + A_ACC, kt, off);
+#endif
 }
 #else  // !ZD_HOT
 
@@ -406,14 +473,27 @@ static void zd_attn_tile(const tile_t t, arena_t ar, int32_t h, int32_t ti, int3
     zk_attn_tile((const bfloat16 *)t, ar + A_AST + 160 * e, h, ti);
 }
 
-// q, k, v of the head of each element = its acc rows + biases, and the
-// attention states from each element's own key / value (a prompt chunk's
-// element, ng == 1, also sees the chunk's earlier elements).
+// Rows 16 g .. of q, k, v of the head of each element = acc group g's rows
+// (accumulator g % 2) + biases (2 accumulator groups).
+#if ZK_ACCG == 2
+static void zd_qkv_group(arena_t ar, int32_t g, int32_t n) {
+  for (int e = 0; e < n; e++)
+    aie::store_v(ar + A_QKV + 192 * e + 16 * g,
+                 addv(acc_rows(ar, g & 1, e), aie::load_v<16>(ar + A_BIAS + 16 * g)));
+}
+#endif
+
+// (12 accumulator groups: q, k, v of the head of each element = its acc
+// rows + biases, then) the attention states from each element's own key /
+// value (a prompt chunk's element, ng == 1, also sees the chunk's earlier
+// elements).
 static void zd_qkv_fin(arena_t ar, int32_t n, int32_t ng) {
   for (int e = 0; e < n; e++) {
     float *qkv = ar + A_QKV + 192 * e, *st = ar + A_AST + 160 * e;
+#if ZK_ACCG == 12
     for (int g = 0; g < 12; g++)
       aie::store_v(qkv + 16 * g, addv(acc_rows(ar, g, e), aie::load_v<16>(ar + A_BIAS + 16 * g)));
+#endif
     zk_attn_init(qkv, st);  // (k, v then bfloat16, for the cache and the chunk)
     if (ng == 1)
       for (int e2 = 0; e2 < e; e2++) zk_attn_tile((const bfloat16 *)(ar + A_QKV + 192 * e2 + 64), st, 1, 0);
