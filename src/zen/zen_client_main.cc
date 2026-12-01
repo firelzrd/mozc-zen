@@ -33,6 +33,7 @@
 //   zen_client_main --profile=DIR [--context=TEXT] [--key_interval_ms=N] INPUT...
 // INPUT: romaji; "[text]" is spoken text; "<" Backspace; {L} {R} Left /
 // Right, {SL} {SR} with Shift, {E} Enter, {SP} Space, {H} Home, {D} Delete,
+// {T} Tab, {ESC} Escape, {CD} Ctrl+Delete ("C" + a name: with Ctrl),
 // {RF} refresh, {W} wait --key_interval_ms and refresh, {X} a new session
 // (context, history and learning reset). With
 // --key_interval_ms, waits that long after each key and
@@ -291,12 +292,18 @@ int main(int argc, char** argv) {
           k->add_modifier_keys(KeyEvent::SHIFT);
           name = name.substr(1);
         }
+        if (name.size() >= 2 && name[0] == 'C') {
+          k->add_modifier_keys(KeyEvent::CTRL);
+          name = name.substr(1);
+        }
         if (name == "L") k->set_special_key(KeyEvent::LEFT);
         else if (name == "R") k->set_special_key(KeyEvent::RIGHT);
         else if (name == "E") k->set_special_key(KeyEvent::ENTER);
         else if (name == "SP") k->set_special_key(KeyEvent::SPACE);
         else if (name == "H") k->set_special_key(KeyEvent::HOME);
         else if (name == "D") k->set_special_key(KeyEvent::DEL);
+        else if (name == "T") k->set_special_key(KeyEvent::TAB);
+        else if (name == "ESC") k->set_special_key(KeyEvent::ESCAPE);
       } else {
         k->set_key_code(ch);
       }
@@ -325,6 +332,10 @@ int main(int argc, char** argv) {
                       << c.value() << " ";
           }
           std::cout << "]";
+        }
+        if (out.candidate_window().footer().has_label()) {
+          std::cout << " footer=[" << out.candidate_window().footer().label()
+                    << "]";
         }
       }
       if (out.has_result()) {
