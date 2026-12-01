@@ -133,7 +133,7 @@ Windows 用のインストーラーは、`.github/workflows/windows.yml`（GitHu
 ライセンス
 ----------
 
-- Mozc Zen 自身の変更は、Mozc と同じ BSD-3-Clause です（Copyright Google LLC、変更部分は Copyright Masahito Suzuki）。
+- Mozc Zen 自身の変更は、Mozc と同じ BSD-3-Clause です。
 - fcitx5 のフロントエンド（`src/unix/fcitx5`）は LGPL-2.1-or-later です。
 - Mozc の辞書データのライセンスは `src/data/dictionary_oss/README.txt` にあります。
 - パッケージには、llama.cpp（MIT）、sherpa-onnx（Apache-2.0）と ONNX Runtime（MIT）およびその依存物を含みます。
