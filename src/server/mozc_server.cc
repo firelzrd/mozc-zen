@@ -47,6 +47,9 @@
 
 #ifdef _WIN32
 #include <windows.h>
+
+#include "zen/zen_migration.h"
+#include "zen/zen_version.h"
 #endif  // _WIN32
 
 ABSL_DECLARE_FLAG(bool, restricted);  // in SessionHandler
@@ -99,6 +102,18 @@ int MozcServer::Run() {
     LOG(INFO) << "Mozc Server is already running";
     return -1;
   }
+
+#ifdef _WIN32
+  // Mozc Zen's version migrations of the profile, and its last_version, as
+  // the fcitx5 addon runs them on Linux (zen/zen_migration.h). Here: the
+  // server owns the profile (the TIPs never write it), only the one holding
+  // the mutex gets here, and its engine (SessionServer) has not loaded
+  // config1.db yet. A failure is tried again on the next start.
+  if (!zen::RunMigrations({.zen_dir = SystemUtil::GetUserProfileDirectory()},
+                          kMozcZenVersion)) {
+    LOG(ERROR) << "Mozc Zen's profile migrations failed";
+  }
+#endif  // _WIN32
 
   {
     std::unique_ptr<mozc::SessionServer> session_server =
