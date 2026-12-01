@@ -51,9 +51,11 @@ double ZenSettingNumber(const ZenSettings& settings, const std::string& name,
                          double default_value);
 
 // The first existing Mozc Zen data file <name> (the models), in
-// $MOZC_ZEN_DATA_DIR, then on Linux <data dir>/mozc-zen/ for $XDG_DATA_HOME
-// (default ~/.local/share), /usr/local/share and /usr/share, on Windows
-// <the server's directory>\mozc-zen\; empty if none.
+// $MOZC_ZEN_DATA_DIR, then on Linux $XDG_DATA_HOME/mozc-zen/ (default
+// ~/.local/share/mozc-zen/), the download directory (ZenDownloadDir:
+// /var/lib/mozc-zen/), /usr/local/share/mozc-zen/ and /usr/share/mozc-zen/,
+// on Windows <the server's directory>\mozc-zen\ and the download directory
+// (<ProgramData>\Mozc Zen\); empty if none.
 std::string FindZenDataFile(const std::string& name);
 
 }  // namespace zen

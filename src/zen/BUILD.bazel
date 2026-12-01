@@ -54,15 +54,38 @@ mozc_cc_library(
     hdrs = ["zen_version.h"],
 )
 
+# The directory of downloaded models (no dependencies: the model helper,
+# which runs with administrator rights, uses it too).
+mozc_cc_library(
+    name = "zen_downloads",
+    srcs = ["zen_downloads.cc"],
+    hdrs = ["zen_downloads.h"],
+)
+
 mozc_cc_library(
     name = "zen_settings",
     srcs = ["zen_settings.cc"],
     hdrs = ["zen_settings.h"],
     deps = [
+        ":zen_downloads",
         "//base:file_util",
         "//base:system_util",
         "//config:config_handler",
         "//protocol:config_cc_proto",
+    ],
+)
+
+mozc_cc_test(
+    name = "zen_settings_test",
+    size = "small",
+    srcs = ["zen_settings_test.cc"],
+    deps = [
+        ":zen_downloads",
+        ":zen_settings",
+        "//base:file_util",
+        "//base/file:temp_dir",
+        "//testing:gunit_main",
+        "//testing:mozctest",
     ],
 )
 
