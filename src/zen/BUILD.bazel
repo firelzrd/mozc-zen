@@ -223,6 +223,24 @@ mozc_cc_test(
     ],
 )
 
+# The settings tool's request to clear the learning, applied by the engine
+# (no dependencies: the settings tool uses it too).
+mozc_cc_library(
+    name = "zen_history",
+    srcs = ["zen_history.cc"],
+    hdrs = ["zen_history.h"],
+    deps = ["@com_google_absl//absl/log"],
+)
+
+mozc_cc_test(
+    name = "zen_history_test",
+    srcs = ["zen_history_test.cc"],
+    deps = [
+        ":zen_history",
+        "//testing:gunit_main",
+    ],
+)
+
 mozc_cc_test(
     name = "peek_test",
     srcs = ["peek_test.cc"],
