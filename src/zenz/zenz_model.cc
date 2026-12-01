@@ -53,6 +53,7 @@
 #include "base/util.h"
 #include "zenz/cpu_variant.h"
 #include "zenz/gpu_device.h"
+#include "zenz/reading_alignment.h"
 #include "zenz/zenz_limits.h"
 
 #ifdef MOZC_HAVE_LLAMA
@@ -699,22 +700,75 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   std::vector<llama_token> out;
   std::vector<double> token_probs;
   bool ended = false;
+  // The output only goes on while it can still align to the reading (the
+  // caller drops a conversion that does not, reading_alignment.h): the model
+  // sometimes goes astray. Punctuation or a bracket that was not typed
+  // stands for nothing (xsmall writes "正意識" and then "/" sixteen times
+  // for "セイイシキ（", "/" at 56% before "（" at 38%): the most probable
+  // one that was typed is taken instead, or the end. Anything else that
+  // does not fit ends the output, which the caller still uses if it covers
+  // the reading (the model runs on past it: "の自社制作のためにの" for
+  // "ノジシャセイサク").
+  constexpr int kMaxRejected = 32;
+  ReadingPrefix aligned(reading);
+  std::string partial;  // the bytes of a character not yet complete
+  // The text `t` completes (empty if a character is still incomplete).
+  auto text_of = [&](llama_token t) {
+    const std::string text = partial + m.Piece(t);
+    return Util::IsValidUtf8(text) ? StripTags(text) : std::string();
+  };
+  auto fits = [&](llama_token t) {
+    return m.IsEnd(t) || aligned.CanAppend(text_of(t));
+  };
+  auto is_symbol = [&](llama_token t) {
+    const std::string text = text_of(t);
+    return !text.empty() && IsPunctuationOrBrackets(text);
+  };
+  // The token to output (-1: none, the end).
   auto pick = [&](const float* lg) {
-    const llama_token t =
+    llama_token t =
         static_cast<llama_token>(std::max_element(lg, lg + m.n_vocab) - lg);
-    const double p = std::exp(lg[t] - LogSumExp(lg, m.n_vocab));
+    if (!fits(t)) {
+      std::vector<llama_token> rejected = {t};
+      const bool symbol = is_symbol(t);
+      t = -1;
+      while (symbol && static_cast<int>(rejected.size()) < kMaxRejected) {
+        llama_token next = -1;
+        for (int i = 0; i < m.n_vocab; ++i) {
+          if ((next < 0 || lg[i] > lg[next]) &&
+              std::find(rejected.begin(), rejected.end(), i) ==
+                  rejected.end()) {
+            next = i;
+          }
+        }
+        if (m.IsEnd(next) || (is_symbol(next) && fits(next))) {
+          t = next;
+          break;
+        }
+        rejected.push_back(next);
+      }
+    }
+    const double p = t < 0 ? 0.0 : std::exp(lg[t] - LogSumExp(lg, m.n_vocab));
     return std::make_pair(t, p);
+  };
+  auto output = [&](llama_token t, double p) {
+    out.push_back(t);
+    token_probs.push_back(p);
+    partial += m.Piece(t);
+    if (Util::IsValidUtf8(partial)) {
+      aligned.Append(StripTags(partial));
+      partial.clear();
+    }
   };
   size_t accepted = 0;
   for (; accepted <= draft.size(); ++accepted) {
     const auto [t, p] =
         pick(llama_get_logits_ith(m.ctx, first_logit + accepted));
-    if (m.IsEnd(t)) {
+    if (t < 0 || m.IsEnd(t)) {
       ended = true;
       break;
     }
-    out.push_back(t);
-    token_probs.push_back(p);
+    output(t, p);
     if (accepted == draft.size() || t != draft[accepted]) {
       ++accepted;  // `t` is new; the cache holds the draft up to here
       break;
@@ -751,9 +805,8 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     }
     m.cached.push_back(last);
     const auto [t, p] = pick(llama_get_logits_ith(m.ctx, -1));
-    if (m.IsEnd(t)) break;
-    out.push_back(t);
-    token_probs.push_back(p);
+    if (t < 0 || m.IsEnd(t)) break;
+    output(t, p);
   }
   m.last_output = out;
 
@@ -780,6 +833,9 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     pending.clear();
     pending_prob = 1.0;
   }
+  // Nothing that aligns to the reading (decoding was not stopped): the
+  // same for this input every time, as an input that is too long.
+  if (result.value.empty()) result.refused = true;
   m.last_result = result;
   return result;
 }

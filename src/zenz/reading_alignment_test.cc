@@ -33,6 +33,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/strings/string_view.h"
 #include "testing/gunit.h"
 
 namespace mozc::zenz {
@@ -108,6 +109,71 @@ TEST(ReadingAlignmentTest, IterationMarkConsumesReading) {
   EXPECT_EQ(Values(spans), (std::vector<std::string>{"ひとびとが=人々が",
                                                      "じょじょに=徐々に"}));
   EXPECT_TRUE(AlignToSpans("しめきり", "〆切", {"しめきり"}).has_value());
+}
+
+TEST(ReadingAlignmentTest, PunctuationOrBrackets) {
+  EXPECT_TRUE(IsPunctuationOrBrackets("/"));
+  EXPECT_TRUE(IsPunctuationOrBrackets("（"));
+  EXPECT_TRUE(IsPunctuationOrBrackets("」。"));
+  EXPECT_FALSE(IsPunctuationOrBrackets(""));
+  EXPECT_FALSE(IsPunctuationOrBrackets("々"));
+  EXPECT_FALSE(IsPunctuationOrBrackets("あ"));
+  EXPECT_FALSE(IsPunctuationOrBrackets("A"));
+  EXPECT_FALSE(IsPunctuationOrBrackets("（あ"));
+}
+
+// Appends `pieces` in turn while they fit; how many did.
+int Fitting(absl::string_view reading, std::vector<std::string> pieces) {
+  ReadingPrefix prefix(reading);
+  int n = 0;
+  for (const std::string& piece : pieces) {
+    if (!prefix.CanAppend(piece)) break;
+    prefix.Append(piece);
+    ++n;
+  }
+  return n;
+}
+
+TEST(ReadingPrefixTest, SymbolsOnlyForThemselves) {
+  // xsmall's greedy output for AJIMEE row 0 ("正意識" and 16 slashes): no
+  // slash is typed, the bracket is.
+  constexpr absl::string_view kReading = "だんせいゆういのせいいしき（";
+  EXPECT_EQ(Fitting(kReading, {"男", "性", "優", "位", "の", "正", "意", "識",
+                               "/", "/"}),
+            8);
+  EXPECT_EQ(Fitting(kReading, {"男", "性", "優", "位", "の", "正", "意", "識",
+                               "（"}),
+            9);
+  // Width does not matter, as in AlignToSpans.
+  EXPECT_EQ(Fitting(kReading, {"男性優位の正意識", "("}), 2);
+  // A second closing bracket where one is typed.
+  EXPECT_EQ(Fitting("あり（こうじゅつ）", {"あり", "（", "後述", "）", "）"}),
+            4);
+}
+
+TEST(ReadingPrefixTest, NothingPastTheReading) {
+  // Katakana stands for the same kana; past the reading, nothing fits.
+  EXPECT_EQ(Fitting("た", {"タ", "ノ"}), 1);
+  EXPECT_EQ(Fitting("た", {"た", "の"}), 1);
+  EXPECT_EQ(Fitting("た", {"た", "多"}), 1);
+  // Kanji consume one to six characters.
+  EXPECT_EQ(Fitting("さん", {"産", "産"}), 2);
+  EXPECT_EQ(Fitting("さん", {"産", "産", "産"}), 2);
+  EXPECT_EQ(Fitting("ばしょ", {"場所"}), 1);
+  // Kana must match.
+  EXPECT_EQ(Fitting("いれた", {"入", "れ", "る"}), 2);
+}
+
+TEST(ReadingPrefixTest, UntypedSentencePunctuationOnlyAtTheEnd) {
+  // Stripped by the caller at the end of the output.
+  EXPECT_EQ(Fitting("たべる", {"食べる", "。"}), 2);
+  EXPECT_EQ(Fitting("たべる", {"食べる", "！", "?"}), 3);
+  // Not before more text.
+  EXPECT_EQ(Fitting("たべる", {"食べ", "、", "る"}), 2);
+  // Typed, anywhere.
+  EXPECT_EQ(Fitting("はい、たべる", {"はい", "、", "食べる"}), 3);
+  // Brackets are not sentence punctuation.
+  EXPECT_EQ(Fitting("たべる", {"食べる", "」"}), 1);
 }
 
 }  // namespace

@@ -98,7 +98,71 @@ std::string ToUtf8(absl::Span<const char32_t> cps) {
   return out;
 }
 
+// Sentence punctuation the model may add at the end (the caller strips it).
+bool IsSentencePunctuation(char32_t c) {
+  c = FoldWidth(c);
+  return c == 0x3002 || c == 0x3001 || c == '!' || c == '?' || c == '.' ||
+         c == ',';  // 。、
+}
+
 }  // namespace
+
+bool IsPunctuationOrBrackets(absl::string_view text) {
+  const std::vector<char32_t> cps = ToCodepoints(text);
+  for (const char32_t c : cps) {
+    if (!IsSymbol(c)) return false;
+  }
+  return !cps.empty();
+}
+
+ReadingPrefix::ReadingPrefix(absl::string_view reading)
+    : reading_(ToCodepoints(reading)) {
+  state_.reach.assign(reading_.size() + 1, false);
+  state_.trail.assign(reading_.size() + 1, false);
+  state_.reach[0] = true;
+}
+
+bool ReadingPrefix::State::Empty() const {
+  for (size_t i = 0; i < reach.size(); ++i) {
+    if (reach[i] || trail[i]) return false;
+  }
+  return true;
+}
+
+ReadingPrefix::State ReadingPrefix::Step(const State& from,
+                                         absl::string_view text) const {
+  const size_t R = reading_.size();
+  State state = from;
+  for (const char32_t c : ToCodepoints(text)) {
+    State next{std::vector<bool>(R + 1, false), std::vector<bool>(R + 1, false)};
+    const bool consuming = !IsKana(c) && !IsSymbol(c);
+    for (size_t i = 0; i <= R; ++i) {
+      if (!state.reach[i]) continue;
+      if (i < R && Matches(c, reading_[i])) next.reach[i + 1] = true;
+      if (consuming) {
+        for (size_t k = 1; k <= kMaxReadingPerChar && i + k <= R; ++k) {
+          next.reach[i + k] = true;
+        }
+      }
+    }
+    // Only more such punctuation may follow punctuation that was not typed.
+    if (IsSentencePunctuation(c)) {
+      for (size_t i = 0; i <= R; ++i) {
+        next.trail[i] = state.reach[i] || state.trail[i];
+      }
+    }
+    state = std::move(next);
+  }
+  return state;
+}
+
+bool ReadingPrefix::CanAppend(absl::string_view text) const {
+  return !Step(state_, text).Empty();
+}
+
+void ReadingPrefix::Append(absl::string_view text) {
+  state_ = Step(state_, text);
+}
 
 std::string MatchSymbolForms(absl::string_view value,
                              absl::string_view reference) {

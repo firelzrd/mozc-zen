@@ -57,6 +57,39 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
     absl::string_view reading, absl::string_view value,
     absl::Span<const std::string> span_keys);
 
+// Whether all of `text` (not empty) is punctuation or brackets, which in
+// AlignToSpans only stand for themselves.
+bool IsPunctuationOrBrackets(absl::string_view text);
+
+// Whether an output written so far can still become a conversion of
+// `reading` that AlignToSpans accepts, for decoding: by its rules kana,
+// punctuation and brackets must match the reading, other characters consume
+// 1 to 6 reading characters. Sentence punctuation that was not typed
+// (。、！？!?.,) is also accepted at the end, where the caller strips it
+// (ZenzSupplementalModel's StripAddedPunctuation). Whether the output covers
+// the whole reading is not checked.
+class ReadingPrefix {
+ public:
+  explicit ReadingPrefix(absl::string_view reading);
+
+  // Whether `text` (whole characters) can be appended.
+  bool CanAppend(absl::string_view text) const;
+  // Appends `text`; afterwards CanAppend("") is false if it could not be.
+  void Append(absl::string_view text);
+
+ private:
+  struct State {
+    std::vector<bool> reach;  // reading positions the output can end at
+    // Positions before trailing punctuation that was not typed.
+    std::vector<bool> trail;
+    bool Empty() const;
+  };
+  State Step(const State& from, absl::string_view text) const;
+
+  std::vector<char32_t> reading_;
+  State state_;
+};
+
 // Returns `value` with each punctuation / bracket character written in the
 // width it has in `reference` (e.g. "か?" with reference "か？" -> "か？").
 // Characters that do not occur in `reference` are kept.

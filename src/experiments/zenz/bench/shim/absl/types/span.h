@@ -31,4 +31,9 @@
 // without Bazel); not the real library.
 #pragma once
 #include <span>
-namespace absl { template <typename T> using Span = std::span<T>; }
+namespace absl {
+template <typename T> using Span = std::span<T>;
+template <typename C> auto MakeConstSpan(const C& c) {
+  return std::span<const typename C::value_type>(c);
+}
+}  // namespace absl
