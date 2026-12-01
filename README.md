@@ -86,7 +86,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 入力方式の一覧に「Mozc Zen」が加わります。
 
 動作環境：Windows 10 1809 以降または Windows 11 の x64 版、AVX2 対応の CPU。
-より正確な変換モデル Medium（約 333 MB）は、設定ツールの「Mozc Zen」タブの「ダウンロード…」で入れられます（UAC で管理者の許可が要ります）。入る場所は C:\ProgramData\Mozc Zen\ で、アンインストールすると一緒に消えます（更新では消えません）。
+より正確な変換モデル Medium（約 333 MB）は、設定ツールの「Mozc Zen」タブで変換モデルに Medium を選ぶと、ダウンロードするかを聞かれ、入れられます（UAC で管理者の許可が要ります）。入る場所は C:\ProgramData\Mozc Zen\ で、アンインストールすると一緒に消えます（更新では消えません）。ネットワークにつながっていない PC では、別の場所でダウンロードしたファイルを、管理者として C:\ProgramData\Mozc Zen\ に zenz-medium.gguf という名前で置いても使えます。
 インストーラーには署名がないので、初回は Windows SmartScreen の警告が出ることがあります。
 
 ### Linux
@@ -114,7 +114,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 
 動作環境：x86-64（AVX2 対応の CPU）、fcitx5。
 古い CPU や低電力の CPU では、設定ツールで変換モデルを軽い方（XSmall）にしてください。
-速い CPU や GPU アクセラレーションでは、より正確な変換モデル Medium（約 333 MB）を、設定ツールの「Mozc Zen」タブの「ダウンロード…」で入れられます（管理者の認証が要ります）。入る場所は /var/lib/mozc-zen/ で、fcitx5-mozc-zen を削除すると一緒に消えます。
+速い CPU や GPU アクセラレーションには、より正確な変換モデル Medium（約 333 MB）が向いています。設定ツールの「Mozc Zen」タブで変換モデルに Medium を選ぶと、ダウンロードするかを聞かれ、入れられます（管理者の認証が要ります）。入る場所は /var/lib/mozc-zen/ で、fcitx5-mozc-zen を削除すると一緒に消えます。ネットワークにつながっていない PC では、別の場所でダウンロードしたファイルを、`sudo install -D -m 644 zenz-medium.gguf /var/lib/mozc-zen/zenz-medium.gguf` のように置いても使えます。
 GPU アクセラレーションには、Vulkan のローダー（Debian / Ubuntu では libvulkan1、Fedora では vulkan-loader、Arch Linux では vulkan-icd-loader）と GPU の Vulkan ドライバー（Mesa など）が必要です。使えないときは、自動で CPU で変換します。
 
 使い方の詳細（キー操作、設定、ユーザーデータの場所など）は [packaging/README](packaging/README) にあります。
