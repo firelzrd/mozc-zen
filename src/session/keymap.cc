@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -174,6 +175,7 @@ void KeyMapManager::Reset() {
   keymap_composition_.Clear();
   keymap_conversion_.Clear();
   conversion_key_names_.clear();
+  prediction_key_names_.clear();
   keymap_zero_query_suggestion_.Clear();
   keymap_suggestion_.Clear();
   keymap_prediction_.Clear();
@@ -232,6 +234,27 @@ std::vector<std::string> KeyMapManager::GetConversionKeyNames(
   }
   for (const auto& [name, bound] : conversion_key_names_) {
     if (bound == command) names.push_back(name);
+  }
+  return names;
+}
+
+std::vector<std::string> KeyMapManager::GetPredictionKeyNames(
+    const absl::string_view command_name) const {
+  std::vector<std::string> names;
+  ConversionState::Commands command;
+  if (!ParseCommandConversion(std::string(command_name), &command)) {
+    return names;
+  }
+  for (const auto& [name, bound] : prediction_key_names_) {
+    if (bound == command) names.push_back(name);
+  }
+  for (const auto& [name, bound] : conversion_key_names_) {
+    commands::KeyEvent key_event;
+    ConversionState::Commands own;
+    if (bound == command && KeyParser::ParseKey(name, &key_event) &&
+        !keymap_prediction_.GetCommand(key_event, &own)) {
+      names.push_back(name);
+    }
   }
   return names;
 }
@@ -417,6 +440,9 @@ bool KeyMapManager::AddCommand(const std::string& state_name,
     }
 
     keymap_prediction_.AddRule(key_event, command);
+    std::erase_if(prediction_key_names_,
+                  [&](const auto& rule) { return rule.first == key_event_name; });
+    prediction_key_names_.emplace_back(key_event_name, command);
     return true;
   }
 

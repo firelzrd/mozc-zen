@@ -43,6 +43,7 @@
 #include "composer/key_parser.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
+#include "testing/gmock.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 #include "testing/test_peer.h"
@@ -327,6 +328,31 @@ TEST_F(KeyMapTest, HenkanAndMuhenkanTurnTheImeOnAndOffOverAnyKeymap) {
   DirectInputState::Commands direct;
   manager.GetCommandDirect(henkan, &direct);
   EXPECT_NE(direct, DirectInputState::Commands::IME_ON);
+}
+
+TEST_F(KeyMapTest, GetPredictionKeyNames) {
+  config::Config config;
+  config.set_session_keymap(config::Config::CUSTOM);
+  config.set_custom_keymap_table(
+      "status\tkey\tcommand\n"
+      "Conversion\tCtrl Delete\tDeleteSelectedCandidate\n"
+      "Conversion\tCtrl x\tDeleteSelectedCandidate\n"
+      "Prediction\tCtrl d\tDeleteSelectedCandidate\n"
+      "Prediction\tCtrl x\tCancel\n");
+  KeyMapManager manager(config);
+  // The prediction's own, then the conversion's it does not override.
+  EXPECT_THAT(manager.GetPredictionKeyNames("DeleteSelectedCandidate"),
+              ::testing::ElementsAre("Ctrl d", "Ctrl Delete"));
+  EXPECT_THAT(manager.GetConversionKeyNames("DeleteSelectedCandidate"),
+              ::testing::ElementsAre("Ctrl Delete", "Ctrl x"));
+  EXPECT_TRUE(manager.GetPredictionKeyNames("NoSuchCommand").empty());
+
+  // The presets bind Ctrl+Delete in the prediction.
+  config::Config preset;
+  preset.set_session_keymap(config::Config::MSIME);
+  EXPECT_THAT(KeyMapManager(preset).GetPredictionKeyNames(
+                  "DeleteSelectedCandidate"),
+              ::testing::ElementsAre("Ctrl Delete"));
 }
 
 TEST_F(KeyMapTest, GetKeyMapFileName) {

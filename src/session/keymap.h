@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -301,6 +302,12 @@ class KeyMapManager {
   std::vector<std::string> GetConversionKeyNames(
       absl::string_view command_name) const;
 
+  // The same while a prediction is shown: the prediction state's rules, then
+  // the conversion state's ones it falls back to (for keys it does not bind
+  // itself).
+  std::vector<std::string> GetPredictionKeyNames(
+      absl::string_view command_name) const;
+
   // Returns true if both `new_config` and `old_config`
   // can use the same KeyMapManager.
   static bool IsSameKeyMapManagerApplicable(const config::Config& old_config,
@@ -388,6 +395,9 @@ class KeyMapManager {
   // enabled only if prediction is shown. Otherwise, inherit from
   // keymap_conversion
   KeyMap<ConversionState> keymap_prediction_;
+  // The prediction state's rules by key name, for GetPredictionKeyNames().
+  std::vector<std::pair<std::string, ConversionState::Commands>>
+      prediction_key_names_;
 };
 
 template <typename T>
