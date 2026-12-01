@@ -39,7 +39,6 @@
 #include "base/system_util.h"
 #include "config/config_handler.h"
 #include "protocol/config.pb.h"
-#include "zen/zen_downloads.h"
 
 namespace mozc {
 namespace zen {
@@ -120,21 +119,20 @@ std::string FindZenDataFile(const std::string& name) {
     dirs.push_back(own);
   }
 #ifdef _WIN32
-  // The installed files first, then the downloaded ones (the download
-  // directory holds only files the installer does not have).
   dirs.push_back(
       FileUtil::JoinPath(SystemUtil::GetServerDirectory(), "mozc-zen"));
-  dirs.push_back(ZenDownloadDir());
 #else   // _WIN32
-  // The user's own files, the downloaded ones, then the system's.
+  std::vector<std::string> roots;
   if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
-    dirs.push_back(FileUtil::JoinPath(xdg, "mozc-zen"));
+    roots.push_back(xdg);
   } else if (const char* home = std::getenv("HOME"); home && *home) {
-    dirs.push_back(FileUtil::JoinPath(home, ".local/share/mozc-zen"));
+    roots.push_back(FileUtil::JoinPath(home, ".local/share"));
   }
-  dirs.push_back(ZenDownloadDir());
-  dirs.push_back("/usr/local/share/mozc-zen");
-  dirs.push_back("/usr/share/mozc-zen");
+  roots.push_back("/usr/local/share");
+  roots.push_back("/usr/share");
+  for (const std::string& root : roots) {
+    dirs.push_back(FileUtil::JoinPath(root, "mozc-zen"));
+  }
 #endif  // _WIN32
   for (const std::string& dir : dirs) {
     const std::string path = FileUtil::JoinPath(dir, name);
