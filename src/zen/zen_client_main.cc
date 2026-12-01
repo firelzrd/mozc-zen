@@ -149,6 +149,11 @@ int main(int argc, char** argv) {
     std::cerr << "creating the engine\n";
     handler = mozc::zen::CreateZenSessionHandler(/*serve_completions=*/true);
     std::cerr << "engine ready\n";
+    // As fcitx5 at the focus: the settings tool's request to clear the
+    // learning.
+    if (mozc::zen::ClearHistoryIfRequested(*handler)) {
+      std::cout << "(history cleared as the settings tool asked)\n";
+    }
   }
   std::mutex mu;
   std::condition_variable cv;
