@@ -38,7 +38,7 @@
 #
 # XDNA_SRC: an xdna-driver checkout (with its xrt submodule) built by its
 # build.sh (build/Release): XRT's libraries are taken from its build, the
-# driver shim patched (below).
+# driver shim rebuilt with the patch (below).
 #
 # Installed layout (packaging/stage.sh): <lib>/mozc-zen/npu/ holds
 # <generation>/<n_embd>x<n_layer>/ (final.xclbin, meta.txt, libzenz_npu.so,
@@ -65,24 +65,28 @@ for shape in "${!SHAPES[@]}"; do
   strip --strip-unneeded "$OUT/xdna1/$shape/libzenz_npu.so"
 done
 
-# XRT: its user-space libraries, the driver shim without MAP_LOCKED:
-# prebuilt/xrt/xdna-no-map-locked.patch, applied here to the built shim
-# (the one instruction it changes, `or $0x2001` -> `or $0x1` in
-# shim_xdna::mmap_ptr's mapping, checked to occur once) so that no build
-# environment for XRT (Boost etc.) is needed.
+# XRT: its user-space libraries, and the driver shim rebuilt with
+# prebuilt/xrt/xdna-no-map-locked.patch (its buffer mappings without
+# MAP_LOCKED): buffer.cpp compiled again with the build's own command in
+# the image of xrt-build.Dockerfile (mozc-zen-xrtbuild:ubuntu22.04: the
+# Boost headers; the libdrm headers come from this machine), the shim
+# linked with its other objects, and the build tree's run path removed as
+# CMake's install does (without the patch, this gives the installed shim
+# byte for byte).
 X="$XS/build/Release/bins/lib"
 mkdir -p "$OUT/xrt/lib"
-for f in libxrt_coreutil.so.2 libxrt_core.so.2 libxrt_driver_xdna.so.2; do
+for f in libxrt_coreutil.so.2 libxrt_core.so.2; do
   install -m 644 "$(readlink -f "$X/$f")" "$OUT/xrt/lib/$f"
 done
-python3 - "$OUT/xrt/lib/libxrt_driver_xdna.so.2" <<'PY'
-import sys
-p = sys.argv[1]
-b = open(p, "rb").read()
-old, new = bytes.fromhex("4181c801200000"), bytes.fromhex("4181c801000000")
-assert b.count(old) == 1, "the MAP_SHARED | MAP_LOCKED instruction is not there once"
-open(p, "wb").write(b.replace(old, new))
-PY
+cp "$OUT/xrt/xdna-no-map-locked.patch" "$HERE/xrt_shim_build.py" "$WORK/"
+(cd "$XS" && git apply "$WORK/xdna-no-map-locked.patch")
+docker run --rm -v "$XS:/src" -v "$WORK:/out" -v /usr/include/libdrm:/usr/include/libdrm:ro \
+  --user "$(id -u):$(id -g)" mozc-zen-xrtbuild:ubuntu22.04 \
+  python3 /out/xrt_shim_build.py /out/libxrt_driver_xdna.so.2 ||
+  { (cd "$XS" && git apply -R "$WORK/xdna-no-map-locked.patch"); exit 1; }
+(cd "$XS" && git apply -R "$WORK/xdna-no-map-locked.patch")
+python3 "$HERE/norunpath.py" "$WORK/libxrt_driver_xdna.so.2"
+install -m 644 "$WORK/libxrt_driver_xdna.so.2" "$OUT/xrt/lib/libxrt_driver_xdna.so.2"
 strip --strip-unneeded "$OUT"/xrt/lib/*.so.2
 
 # The manifest: what made them, and their checksums.
@@ -92,7 +96,7 @@ strip --strip-unneeded "$OUT"/xrt/lib/*.so.2
   echo "llvm-aie (Peano) $(pip show llvm-aie 2>/dev/null | awk '/^Version/ {print $2}')"
   echo "xdna-driver $(git -C "$XS" rev-parse HEAD)"
   echo "xrt $(git -C "$XS/xrt" rev-parse HEAD)"
-  echo "xrt patch xrt/xdna-no-map-locked.patch (applied to the built shim's instruction)"
+  echo "xrt patch xrt/xdna-no-map-locked.patch (driver shim rebuilt: g++ $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 c++ -dumpfullversion), $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 dpkg-query -W -f '${Package} ${Version}' libboost1.74-dev), libdrm headers $(dpkg-query -W -f '${Version}' libdrm-dev 2>/dev/null))"
   echo "design $(cd "$HERE" && cat zenz_npu.py zenz_design.cc zenz_kernels.h zenz_npu_engine.cc ../zenz_npu_api.h | sha256sum | cut -d' ' -f1)"
   echo "# sha256"
   (cd "$OUT" && find xdna1 xrt/lib -type f | sort | xargs sha256sum)

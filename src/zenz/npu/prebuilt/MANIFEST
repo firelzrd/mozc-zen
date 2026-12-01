@@ -3,15 +3,15 @@ mlir-aie 1.4.5
 llvm-aie (Peano) 22.0.0.2026102001+4f5df13d
 xdna-driver 4da34f671d367cdfaea128a0915736bdffe53f28
 xrt 157ff0a5e0904bc78fbebc210d368782a968bc89
-xrt patch xrt/xdna-no-map-locked.patch (applied to the built shim's instruction)
+xrt patch xrt/xdna-no-map-locked.patch (driver shim rebuilt: g++ 11.4.0, libboost1.74-dev 1.74.0-14ubuntu3, libdrm headers 2.4.122-1~kisak1~j)
 design e2e5901057d58b41ebaa81ce4bf36a7d7c841299a160c9a129d18c2ffc230c51
 # sha256
-ce6660308779d7f27c19682265add8f2a4c2e1f6e266b6557159fa6fa2e5c371  xdna1/512x6/final.xclbin
+edf57fe2be16d82281083455316ffaf7ed9e337b623643eed7647172dd0eb786  xdna1/512x6/final.xclbin
 7bfef81527984b75bae60c49fd8c31c6e997bccceadef13467975b376132707e  xdna1/512x6/libzenz_npu.so
 6ae4b37d33c6d764993bfa3102abed6528099ad0a23e9a90f3121463ec750194  xdna1/512x6/meta.txt
-c6f81491ad726a16a8507396b8883feb2242eea39b8fb2369514bb859e122c94  xdna1/768x12/final.xclbin
+bd222e49020192925740f190e219ed0c4db47528d3827dda87ddea717db8e632  xdna1/768x12/final.xclbin
 b2e82925e412b579fbef9c7923d753e935a0db107b49ee3f38ea141bb9e36357  xdna1/768x12/libzenz_npu.so
 7d49e81cc9a49d02de03c4806cd041eeb80f00c9ab5a0257ce782e157c915f0f  xdna1/768x12/meta.txt
 05c9841f7be5d33b8c4219e2758a5d890830d27b62098b92d075e746f76c3166  xrt/lib/libxrt_core.so.2
 6d250d09808d26c55a90c486dfe2ae5002ebd13b8049f9fae1883a618e8f5ea3  xrt/lib/libxrt_coreutil.so.2
-75a015596a419f2a94cc357731f31f18b8ab30fd63a51fe058b4f2a7b49070fe  xrt/lib/libxrt_driver_xdna.so.2
+82cb35fa18bddf9a785e90c80bb1646389bcf0de970732a5bbc4ff84e2783738  xrt/lib/libxrt_driver_xdna.so.2
