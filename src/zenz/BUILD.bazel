@@ -64,11 +64,31 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "gpu_device",
+    srcs = ["gpu_device.cc"],
+    hdrs = ["gpu_device.h"],
+    deps = [
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
+    ],
+)
+
+mozc_cc_test(
+    name = "gpu_device_test",
+    srcs = ["gpu_device_test.cc"],
+    deps = [
+        ":gpu_device",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "zenz_model",
     srcs = ["zenz_model.cc"],
     hdrs = ["zenz_model.h"],
     deps = [
         ":cpu_variant",
+        ":gpu_device",
         ":zenz_limits",
         "//base:util",
         "//base/strings:japanese",

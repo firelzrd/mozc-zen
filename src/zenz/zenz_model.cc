@@ -36,6 +36,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,6 +52,7 @@
 #include "base/strings/japanese.h"
 #include "base/util.h"
 #include "zenz/cpu_variant.h"
+#include "zenz/gpu_device.h"
 #include "zenz/zenz_limits.h"
 
 #ifdef MOZC_HAVE_LLAMA
@@ -260,7 +262,8 @@ bool LoadCpuBackend() {
 }
 
 // Loads the Vulkan backend once; its GPU (a discrete one first, else an
-// integrated one), or null if there is none or Vulkan is missing.
+// integrated one, never a CPU device such as lavapipe: gpu_device.h), or
+// null if there is none or Vulkan is missing.
 ggml_backend_dev_t LoadGpu() {
   static ggml_backend_dev_t const gpu = []() -> ggml_backend_dev_t {
 #ifdef _WIN32
@@ -275,29 +278,34 @@ ggml_backend_dev_t LoadGpu() {
                    << " (no Vulkan loader or driver?): using the CPU";
       return nullptr;
     }
-    ggml_backend_dev_t best = nullptr;
+    std::vector<GpuDevice> devices;
     for (size_t i = 0; i < ggml_backend_reg_dev_count(reg); ++i) {
       ggml_backend_dev_t dev = ggml_backend_reg_dev_get(reg, i);
       const enum ggml_backend_dev_type type = ggml_backend_dev_type(dev);
+      GpuDevice device{.description = ggml_backend_dev_description(dev),
+                       .type = type == GGML_BACKEND_DEVICE_TYPE_GPU
+                                   ? GpuDevice::Type::kDiscrete
+                               : type == GGML_BACKEND_DEVICE_TYPE_IGPU
+                                   ? GpuDevice::Type::kIntegrated
+                                   : GpuDevice::Type::kOther};
       LOG(INFO) << "zenz: Vulkan device " << ggml_backend_dev_name(dev) << ": "
-                << ggml_backend_dev_description(dev) << " ("
-                << (type == GGML_BACKEND_DEVICE_TYPE_GPU    ? "GPU"
-                    : type == GGML_BACKEND_DEVICE_TYPE_IGPU ? "integrated GPU"
-                                                            : "other")
-                << ")";
-      if (type == GGML_BACKEND_DEVICE_TYPE_GPU) {
-        if (best == nullptr ||
-            ggml_backend_dev_type(best) != GGML_BACKEND_DEVICE_TYPE_GPU) {
-          best = dev;
-        }
-      } else if (type == GGML_BACKEND_DEVICE_TYPE_IGPU && best == nullptr) {
-        best = dev;
-      }
+                << device.description << " ("
+                << (device.type == GpuDevice::Type::kDiscrete ? "GPU"
+                    : device.type == GpuDevice::Type::kIntegrated
+                        ? "integrated GPU"
+                        : "other")
+                << ")"
+                << (IsUsableGpu(device)
+                        ? ""
+                        : ": skipped, not a GPU (a CPU or software device)");
+      devices.push_back(std::move(device));
     }
-    if (best == nullptr) {
+    const std::optional<size_t> best = ChooseGpuDevice(devices);
+    if (!best.has_value()) {
       LOG(WARNING) << "zenz: GPU: no Vulkan GPU: using the CPU";
+      return nullptr;
     }
-    return best;
+    return ggml_backend_reg_dev_get(reg, *best);
   }();
   return gpu;
 }

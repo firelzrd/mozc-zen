@@ -61,17 +61,28 @@ get https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-li
   "$C/bin/bazelisk" fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
 chmod +x "$C/bin/bazelisk"
 
-# llama.cpp at a pinned commit, patched for zenz's pre-tokenizer.
+# llama.cpp at a pinned commit, patched (zenz's pre-tokenizer, no CPU Vulkan
+# devices). The applied patch is kept as .mozc-zen.patch: when ours changes,
+# that one is reversed and ours applied (a source without the copy, patched
+# before it was kept, is fetched again). stage.sh rebuilds llama.cpp when
+# the patch changes.
 LLAMA_COMMIT=a4e0ee7dbea56fd58769ba7604a5055f01fa766c
+LLAMA_PATCH="$TOP/src/experiments/zenz/llama_zenz.patch"
 L="$C/src/llama.cpp"
-if [ ! -f "$L/.mozc-zen-$LLAMA_COMMIT" ]; then
+if [ ! -f "$L/.mozc-zen-$LLAMA_COMMIT" ] || [ ! -f "$L/.mozc-zen.patch" ]; then
   rm -rf "$L" "$L.git"
   git clone -q --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$L.git"
   mkdir -p "$L"
   git -C "$L.git" archive "$LLAMA_COMMIT" | tar -x -C "$L"
   rm -rf "$L.git"
-  (cd "$L" && patch -s -p1 < "$TOP/src/experiments/zenz/llama_zenz.patch")
   touch "$L/.mozc-zen-$LLAMA_COMMIT"
+fi
+if ! cmp -s "$LLAMA_PATCH" "$L/.mozc-zen.patch"; then
+  if [ -f "$L/.mozc-zen.patch" ]; then
+    (cd "$L" && patch -s -R -p1 < .mozc-zen.patch && rm .mozc-zen.patch)
+  fi
+  (cd "$L" && patch -s -p1 < "$LLAMA_PATCH")
+  cp "$LLAMA_PATCH" "$L/.mozc-zen.patch"
 fi
 
 # sherpa-onnx static release (linked into one library by stage.sh).

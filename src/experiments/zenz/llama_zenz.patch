@@ -10,6 +10,26 @@ diff -ru a/conversion/base.py b/conversion/base.py
          if res is None:
              logger.warning("\n")
              logger.warning("**************************************************************************************")
+diff -ru a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -8284,6 +8284,16 @@
+             return;
+         }
+     }
++    // Mozc Zen: never a CPU device (lavapipe, SwiftShader), not even one in
++    // GGML_VK_VISIBLE_DEVICES; ggml would report it as a GPU.
++    for (auto it = vk_instance.device_indices.begin(); it != vk_instance.device_indices.end();) {
++        if (devices[*it].getProperties().deviceType == vk::PhysicalDeviceType::eCpu) {
++            GGML_LOG_INFO("ggml_vulkan: device %zu is a CPU device: skipped.\n", *it);
++            it = vk_instance.device_indices.erase(it);
++        } else {
++            ++it;
++        }
++    }
+     GGML_LOG_DEBUG("ggml_vulkan: Found %zu Vulkan devices:\n", vk_instance.device_indices.size());
+
+     for (size_t i = 0; i < vk_instance.device_indices.size(); i++) {
 diff -ru a/src/llama-vocab.cpp b/src/llama-vocab.cpp
 --- a/src/llama-vocab.cpp	2026-11-28 03:42:35.841261451 +0900
 +++ b/src/llama-vocab.cpp	2026-11-28 03:42:35.841261451 +0900

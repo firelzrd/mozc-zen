@@ -70,7 +70,8 @@ LP="$B/llama-dl-prefix"
 VK="$C/src/vulkan-sdk-1.4.363.1"
 LLAMA_LIBS="libllama.so libggml.so libggml-base.so"
 LLAMA_BACKENDS="libggml-cpu-haswell.so libggml-cpu-icelake.so libggml-vulkan.so"
-if [ ! -f "$LP/lib/libggml-vulkan.so" ]; then
+if [ ! -f "$LP/lib/libggml-vulkan.so" ] ||
+   ! cmp -s "$L/.mozc-zen.patch" "$LP/.mozc-zen.patch"; then
   rm -rf "$B/llama-dl"
   VULKAN_SDK="$VK" CC="$CC" CXX="$CXX" cmake -S "$L" -B "$B/llama-dl" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON \
@@ -88,6 +89,7 @@ if [ ! -f "$LP/lib/libggml-vulkan.so" ]; then
   cp "$L/include/llama.h" "$L/ggml/include/"*.h "$LP/include/"
   for f in $LLAMA_LIBS; do cp -a "$B/llama-dl/bin/$f"* "$LP/lib/"; done
   for f in $LLAMA_BACKENDS; do cp "$B/llama-dl/bin/$f" "$LP/lib/"; done
+  cp "$L/.mozc-zen.patch" "$LP/.mozc-zen.patch"  # built with this patch
 fi
 
 # 2. sherpa-onnx as one library exporting only its C API (ONNX Runtime
