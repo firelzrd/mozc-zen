@@ -36,10 +36,7 @@ fcitx5 を再起動し（ログインし直すか、デスクトップのセッ�
 設定ツール（Mozc Zen のメニュー →「設定ツール」、または /usr/lib/mozc-zen/mozc_tool --mode=config_dialog）の「Mozc Zen」タブで、次のものを設定できます。
 
 - ライブ変換
-- 変換モデル（遅い CPU には XSmall。Medium はより正確で約 2 倍遅く、zenz-medium.gguf があるときだけ選べます。ないときは Small で変換します）
-  Medium のモデル（約 333 MB）は、すぐ下の「ダウンロード…」で入れます。入手元の URL、大きさ、ライセンスを確認したあとダウンロードし、SHA-256 を確かめてから、管理者の認証（pkexec）を経て /var/lib/mozc-zen/zenz-medium.gguf に入れます（すべてのユーザー用）。「削除」で消せ、「フォルダーを開く」で /var/lib/mozc-zen を開けます。
-  ネットワークにつながっていない PC では、表示される URL のファイルを別の場所でダウンロードし、`sudo install -D -m 644 zenz-medium.gguf /var/lib/mozc-zen/zenz-medium.gguf` のように置いてください。~/.local/share/mozc-zen/、/usr/local/share/mozc-zen/、/usr/share/mozc-zen/ に置いたものも使えます。
-  ネットワークにアクセスするのは、このダウンロードのときの設定ツールだけです。
+- 変換モデル（遅い CPU には XSmall。Medium はより正確で約 2 倍遅く、別に入れた zenz-medium.gguf が ~/.local/share/mozc-zen/、/usr/local/share/mozc-zen/、/usr/share/mozc-zen/ のどこかにあるときだけ選べます。ないときは Small で変換します）
 - 変換 CPU スレッド数（「自動」は CPU の物理コア数）
 - GPU アクセラレーション（Vulkan。初期設定はオフ）：変換を GPU（内蔵 GPU を含む）で行います。Vulkan のローダー（libvulkan1 / vulkan-loader / vulkan-icd-loader）と GPU の Vulkan ドライバーが要ります。GPU が使えないときは CPU で変換します（理由はログに出ます）。
 - 続きの補完
@@ -112,7 +109,6 @@ Space を長押しして話し、離すと、認識した文が入力の最後�
 ----------------
 
 パッケージ fcitx5-mozc-zen、mozc-zen-lm、mozc-zen-voice を（apt、dnf、pacman で）削除し、fcitx5 を再起動してください。
-fcitx5-mozc-zen を削除すると、ダウンロードした変換モデル（/var/lib/mozc-zen）も消えます（更新では消えません）。
 ユーザーデータは残ります。消すには次を実行します。
 
     rm -rf ~/.config/mozc-zen

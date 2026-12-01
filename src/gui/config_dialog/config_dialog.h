@@ -35,9 +35,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QLabel>
 #include <QObject>
-#include <QPushButton>
 #include <QSpinBox>
 #include <QTimer>
 #include <map>
@@ -106,17 +104,6 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QSpinBox* zen_auto_commit_chars_ = nullptr;
   QCheckBox* zen_cut_guide_ = nullptr;
   QCheckBox* zen_henkan_muhenkan_ = nullptr;
-  // The Medium model, a separate download (zen_model_download.h): its item in
-  // zen_zenz_model_, its buttons and where it is.
-  void UpdateZenMediumState();
-  void DownloadZenMedium();
-  void RemoveZenMedium();
-  void OpenZenDownloadFolder();
-  QPushButton* zen_medium_download_ = nullptr;
-  QPushButton* zen_medium_remove_ = nullptr;
-  QPushButton* zen_medium_folder_ = nullptr;
-  QLabel* zen_medium_status_ = nullptr;
-  QLabel* zen_medium_link_ = nullptr;
 
   bool GetConfig(config::Config* config);
   bool UseLocalConfig() const;

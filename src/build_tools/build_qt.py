@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 # Copyright 2010-2021, Google Inc.
-# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -475,13 +474,7 @@ def make_configure_options(args: argparse.Namespace) -> list[str]:
   if qt_version.major != 6:
     raise ValueError(f'Only Qt6 is supported but specified {qt_version}.')
 
-  # Mozc Zen: Qt Network for the model downloads of mozc_tool (HTTPS through
-  # Schannel on Windows); the host tools stay without it.
-  qt_configure_options = [
-      option
-      for option in QT_CONFIGURE_COMMON
-      if option != '-no-feature-network'
-  ]
+  qt_configure_options = list(QT_CONFIGURE_COMMON)
   cmake_options = []
 
   if is_mac():
@@ -505,7 +498,6 @@ def make_configure_options(args: argparse.Namespace) -> list[str]:
     qt_configure_options += [
         '-platform',
         'win32-msvc',
-        '-schannel',
     ]
     if args.target_arch == 'x64':
       qt_configure_options += ['-intelcet']

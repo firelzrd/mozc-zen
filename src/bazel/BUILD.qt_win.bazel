@@ -1,5 +1,4 @@
 # Copyright 2010-2021, Google Inc.
-# Copyright 2026, Masahito Suzuki.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -48,27 +47,23 @@ cc_library(
         ":debug_build": [
             "lib/Qt6Cored.lib",
             "lib/Qt6Guid.lib",
-            "lib/Qt6Networkd.lib",
             "lib/Qt6Widgetsd.lib",
         ],
         "//conditions:default": [
             "lib/Qt6Core.lib",
             "lib/Qt6Gui.lib",
-            "lib/Qt6Network.lib",
             "lib/Qt6Widgets.lib",
         ],
     }),
     hdrs = glob([
         "include/QtCore/*",
         "include/QtGui/*",
-        "include/QtNetwork/*",
         "include/QtWidgets/*",
     ]),
     includes = [
         "include",
         "include/QtCore",
         "include/QtGui",
-        "include/QtNetwork",
         "include/QtWidgets",
     ],
     target_compatible_with = ["@platforms//os:windows"],

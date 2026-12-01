@@ -272,7 +272,6 @@ pkg_config_repository(
     packages = [
         "Qt6Core",
         "Qt6Gui",
-        "Qt6Network",  # Mozc Zen: model downloads (mozc_tool)
         "Qt6Widgets",
     ],
 )

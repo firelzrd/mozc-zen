@@ -30,7 +30,6 @@
 
 load(
     "//:build_defs.bzl",
-    "mozc_cc_test",
     "mozc_infoplist_strings",
     "mozc_select",
 )
@@ -110,14 +109,6 @@ mozc_qt_moc(
     outs = ["moc_roman_table_editor.cc"],
 )
 
-mozc_qt_moc(
-    name = "moc_zen_model_download",
-    srcs = [
-        "zen_model_download.h",
-    ],
-    outs = ["moc_zen_model_download.cc"],
-)
-
 mozc_qt_uic(
     name = "uic_config_dialog",
     srcs = [
@@ -168,34 +159,6 @@ mozc_cc_qt_library(
     ],
 )
 
-# Mozc Zen: downloading a model (Qt Network) and running the model helper
-# (//zen:mozc_zen_model_helper) with administrator rights.
-mozc_cc_qt_library(
-    name = "zen_model_download",
-    srcs = [
-        "zen_model_download.cc",
-        ":moc_zen_model_download",
-    ],
-    hdrs = ["zen_model_download.h"],
-    deps = ["//zen:zen_model_install"],
-)
-
-mozc_cc_test(
-    name = "zen_model_download_test",
-    size = "medium",
-    srcs = ["zen_model_download_test.cc"],
-    data = ["//zen:mozc_zen_model_helper"],
-    deps = [
-        ":zen_model_download",
-        "//base:file_util",
-        "//base/file:temp_dir",
-        "//testing:gunit_main",
-        "//testing:mozctest",
-        "//zen:zen_model_install",
-        "//zen:zen_settings",
-    ],
-)
-
 mozc_cc_qt_library(
     name = "config_dialog",
     srcs = [
@@ -236,7 +199,6 @@ mozc_cc_qt_library(
     ],
     deps = [
         ":combobox_delegate",
-        ":zen_model_download",
         "//base:config_file_stream",
         "//base:file_stream",
         "//base:file_util",
@@ -252,9 +214,7 @@ mozc_cc_qt_library(
         "//client",
         "//client:client_interface",
         "//composer:key_parser",
-        "//zen:zen_downloads",
         "//zen:zen_history",
-        "//zen:zen_model_install",
         "//zen:zen_settings",
         "//base:environ",
         "//config:config_handler",
