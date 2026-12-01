@@ -84,7 +84,10 @@ mozc_cc_test(
 
 mozc_cc_library(
     name = "zenz_model",
-    srcs = ["zenz_model.cc"],
+    srcs = [
+        "zenz_model.cc",
+        "zenz_npu_api.h",
+    ],
     hdrs = ["zenz_model.h"],
     deps = [
         ":cpu_variant",
