@@ -69,7 +69,7 @@ done
 # prebuilt/xrt/xdna-no-map-locked.patch (its buffer mappings without
 # MAP_LOCKED): buffer.cpp compiled again with the build's own command in
 # the image of xrt-build.Dockerfile (mozc-zen-xrtbuild:ubuntu22.04: the
-# Boost headers; the libdrm headers come from this machine), the shim
+# Boost and libdrm headers), the shim
 # linked with its other objects, and the build tree's run path removed as
 # CMake's install does (without the patch, this gives the installed shim
 # byte for byte).
@@ -80,7 +80,7 @@ for f in libxrt_coreutil.so.2 libxrt_core.so.2; do
 done
 cp "$OUT/xrt/xdna-no-map-locked.patch" "$HERE/xrt_shim_build.py" "$WORK/"
 (cd "$XS" && git apply "$WORK/xdna-no-map-locked.patch")
-docker run --rm -v "$XS:/src" -v "$WORK:/out" -v /usr/include/libdrm:/usr/include/libdrm:ro \
+docker run --rm -v "$XS:/src" -v "$WORK:/out" \
   --user "$(id -u):$(id -g)" mozc-zen-xrtbuild:ubuntu22.04 \
   python3 /out/xrt_shim_build.py /out/libxrt_driver_xdna.so.2 ||
   { (cd "$XS" && git apply -R "$WORK/xdna-no-map-locked.patch"); exit 1; }
@@ -96,7 +96,7 @@ strip --strip-unneeded "$OUT"/xrt/lib/*.so.2
   echo "llvm-aie (Peano) $(pip show llvm-aie 2>/dev/null | awk '/^Version/ {print $2}')"
   echo "xdna-driver $(git -C "$XS" rev-parse HEAD)"
   echo "xrt $(git -C "$XS/xrt" rev-parse HEAD)"
-  echo "xrt patch xrt/xdna-no-map-locked.patch (driver shim rebuilt: g++ $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 c++ -dumpfullversion), $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 dpkg-query -W -f '${Package} ${Version}' libboost1.74-dev), libdrm headers $(dpkg-query -W -f '${Version}' libdrm-dev 2>/dev/null))"
+  echo "xrt patch xrt/xdna-no-map-locked.patch (driver shim rebuilt: g++ $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 c++ -dumpfullversion), $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 dpkg-query -W -f '${Package} ${Version}' libboost1.74-dev), $(docker run --rm mozc-zen-xrtbuild:ubuntu22.04 dpkg-query -W -f '${Package} ${Version}' libdrm-dev))"
   echo "design $(cd "$HERE" && cat zenz_npu.py zenz_design.cc zenz_kernels.h zenz_npu_engine.cc ../zenz_npu_api.h | sha256sum | cut -d' ' -f1)"
   echo "# sha256"
   (cd "$OUT" && find xdna1 xrt/lib -type f | sort | xargs sha256sum)

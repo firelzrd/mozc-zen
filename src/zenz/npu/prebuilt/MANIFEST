@@ -3,7 +3,7 @@ mlir-aie 1.4.5
 llvm-aie (Peano) 22.0.0.2026102001+4f5df13d
 xdna-driver 4da34f671d367cdfaea128a0915736bdffe53f28
 xrt 157ff0a5e0904bc78fbebc210d368782a968bc89
-xrt patch xrt/xdna-no-map-locked.patch (driver shim rebuilt: g++ 11.4.0, libboost1.74-dev 1.74.0-14ubuntu3, libdrm headers 2.4.122-1~kisak1~j)
+xrt patch xrt/xdna-no-map-locked.patch (driver shim rebuilt: g++ 11.4.0, libboost1.74-dev 1.74.0-14ubuntu3, libdrm-dev 2.4.113-2~ubuntu0.22.04.1)
 design 1d074c656fb1953cce355c5d3ab9363334c8de64aeea61e016532acafab93517
 # sha256
 edf57fe2be16d82281083455316ffaf7ed9e337b623643eed7647172dd0eb786  xdna1/512x6/final.xclbin
