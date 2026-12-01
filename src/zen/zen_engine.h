@@ -62,6 +62,14 @@ void ApplyZenRequest(commands::Request& request);
 std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     bool serve_completions = false);
 
+// Applies the settings tool's request to clear the learning (zen_history.h)
+// to `handler`'s engine, if there is one in the user profile: clears the
+// conversion history (CLEAR_USER_HISTORY) and the prediction history
+// (CLEAR_USER_PREDICTION), which are saved at once. For a frontend running
+// the engine itself, before it uses the engine (at the focus); a server is
+// asked over IPC instead. Returns whether the history was cleared.
+bool ClearHistoryIfRequested(SessionHandler& handler);
+
 // The zenz model and the user dictionary of the engine created last (owned
 // by it); null before, or without zenz.
 zenz::ZenzSupplementalModel* Zenz();

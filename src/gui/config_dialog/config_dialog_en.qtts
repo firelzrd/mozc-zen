@@ -867,8 +867,12 @@
         <translation>None</translation>
     </message>
     <message>
-        <source>The input method keeps the history itself: to clear it, quit fcitx5 and remove the history files (segment.db, boundary.db, user_history.db) from ~/.config/mozc-zen.</source>
-        <translation>The input method keeps the history itself: to clear it, quit fcitx5 and remove the history files (segment.db, boundary.db, user_history.db) from ~/.config/mozc-zen.</translation>
+        <source>Failed to clear the history.</source>
+        <translation>Failed to clear the history.</translation>
+    </message>
+    <message>
+        <source>The history will be cleared when the input method next gets the focus (for example, when you switch to a window to type in).</source>
+        <translation>The history will be cleared when the input method next gets the focus (for example, when you switch to a window to type in).</translation>
     </message>
     <message>
         <location filename="config_dialog.cc" line="764"/>

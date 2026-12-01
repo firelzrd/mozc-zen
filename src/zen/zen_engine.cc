@@ -61,6 +61,7 @@
 #include "rewriter/rewriter_interface.h"
 #include "session/session_handler.h"
 #include "zen/zen_completions.h"
+#include "zen/zen_history.h"
 #include "zen/zen_settings.h"
 #include "zenz/zenz_supplemental_model.h"
 
@@ -275,6 +276,21 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
   ApplyZenRequest(*command.mutable_input()->mutable_request());
   handler->EvalCommand(&command);
   return handler;
+}
+
+bool ClearHistoryIfRequested(SessionHandler& handler) {
+  return ApplyClearHistoryRequest(
+      SystemUtil::GetUserProfileDirectory(), [&handler] {
+        bool ok = true;
+        for (const commands::Input::CommandType type :
+             {commands::Input::CLEAR_USER_HISTORY,
+              commands::Input::CLEAR_USER_PREDICTION}) {
+          commands::Command command;
+          command.mutable_input()->set_type(type);
+          ok &= handler.EvalCommand(&command);
+        }
+        return ok;
+      });
 }
 
 zenz::ZenzSupplementalModel* Zenz() { return g_zenz; }

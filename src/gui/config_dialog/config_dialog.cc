@@ -57,6 +57,7 @@
 #include "base/environ.h"
 #include "base/port.h"
 #include "base/run_level.h"
+#include "base/system_util.h"
 #include "client/client.h"
 #include "config/config_handler.h"
 #include "gui/base/stats_config_util.h"
@@ -67,6 +68,7 @@
 #include "protocol/config.pb.h"
 #include "session/keymap.h"
 #include "zen/zen_downloads.h"
+#include "zen/zen_history.h"
 #include "zen/zen_model_install.h"
 #include "zen/zen_settings.h"
 
@@ -1091,11 +1093,18 @@ void ConfigDialog::ClearUserHistory() {
   }
 
   if (UseLocalConfig()) {
+    // The engine runs in the input method, which keeps the history in memory:
+    // it clears it on its next check, when an input field gets the focus
+    // (zen_history.h).
+    if (!zen::RequestClearHistory(SystemUtil::GetUserProfileDirectory())) {
+      QMessageBox::critical(this, windowTitle(),
+                            tr("Failed to clear the history."));
+      return;
+    }
     QMessageBox::information(
         this, windowTitle(),
-        tr("The input method keeps the history itself: to clear it, quit "
-           "fcitx5 and remove the history files (segment.db, boundary.db, "
-           "user_history.db) from ~/.config/mozc-zen."));
+        tr("The history will be cleared when the input method next gets the "
+           "focus (for example, when you switch to a window to type in)."));
     return;
   }
   client_->CheckVersionOrRestartServer();

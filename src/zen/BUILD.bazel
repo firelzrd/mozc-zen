@@ -146,6 +146,7 @@ mozc_cc_library(
     hdrs = ["zen_engine.h"],
     deps = [
         ":zen_completions",
+        ":zen_history",
         ":zen_settings",
         "//base:file_util",
         "//base:system_util",

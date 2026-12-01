@@ -318,6 +318,9 @@ void ReloadUserDictionary() {
   // when its file or the profile's disabled_user_dictionaries (written by the
   // dictionary tool) changed.
   if (auto* dictionary = mozc::zen::UserDictionary()) dictionary->Reload();
+  // The settings tool cannot ask an engine in this process to clear the
+  // history: it leaves a request in the profile, applied here.
+  mozc::zen::ClearHistoryIfRequested(*handler);
 }
 
 void RequestCompletion(

@@ -48,9 +48,10 @@ void SetBackgroundUpdateCallback(std::function<void()> callback);
 
 // Loads the user dictionary and the config (config1.db) again if their files
 // changed (the dictionary tool and the settings dialog edit them, with no
-// server to tell); the checks are stats. Only those: a full RELOAD would
-// also reload the learning history from disk. A no-op for the IPC client
-// (the tools tell the server).
+// server to tell), and clears the learning history if the settings dialog
+// asked for it (zen::ClearHistoryIfRequested); the checks are stats. Only
+// those: a full RELOAD would also reload the learning history from disk. A
+// no-op for the IPC client (the tools tell the server).
 void ReloadUserDictionary();
 
 // Asks for a predicted continuation of the input (see
