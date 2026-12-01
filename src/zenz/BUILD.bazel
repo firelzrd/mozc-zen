@@ -83,6 +83,31 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "npu_pack",
+    srcs = ["npu_pack.cc"],
+    hdrs = ["npu_pack.h"],
+)
+
+mozc_cc_test(
+    name = "npu_pack_test",
+    srcs = ["npu_pack_test.cc"],
+    deps = [
+        ":npu_pack",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
+    name = "npu_weights",
+    srcs = ["npu_weights.cc"],
+    hdrs = ["npu_weights.h"],
+    deps = [
+        ":npu_pack",
+        "@llama",
+    ],
+)
+
+mozc_cc_library(
     name = "zenz_model",
     srcs = [
         "zenz_model.cc",
