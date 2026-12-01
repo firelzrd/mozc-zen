@@ -253,6 +253,10 @@ bool ZenzSupplementalModel::IsBackgroundBusy() const {
 
 void ZenzSupplementalModel::WorkerLoop() {
   Async& a = *async_;
+  // First the model's warm-up, which gives way to the first request: a
+  // keystroke for the worker cancels it, a call from another thread
+  // preempts it.
+  model_->WarmUp(options_.beam_width, &a.cancel);
   while (true) {
     Async::Job job;
     std::optional<CompareJob> compare;

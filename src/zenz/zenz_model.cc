@@ -30,6 +30,7 @@
 #include "zenz/zenz_model.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -387,8 +388,15 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
 std::vector<ZenzModel::Candidate> ZenzModel::Convert(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, int beam_width) {
+  called_ = true;
   absl::MutexLock lock(mutex_);
+  return ConvertLocked(left_context, right_context, reading, beam_width,
+                       [] { return false; });
+}
 
+std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, int beam_width, const Stop& stop) {
   Impl& m = *impl_;
   const int B = std::clamp(beam_width, 1, (m.n_seq_max - 1) / 2);
 
@@ -431,6 +439,7 @@ std::vector<ZenzModel::Candidate> ZenzModel::Convert(
   const int max_len = 2 * static_cast<int>(Util::CharsLen(reading)) + 8;
   int bank = 0;
   for (int step = 0; step < max_len && !beams.empty(); ++step) {
+    if (stop()) return {};
     struct Expansion {
       double lp;
       int parent;
@@ -535,9 +544,17 @@ std::string ZenzModel::Impl::BuildPrompt(absl::string_view left_context,
 ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, const std::atomic<bool>* cancel) {
+  called_ = true;
   absl::MutexLock lock(mutex_);
-  auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
-  if (cancelled()) return {};
+  return ConvertGreedyLocked(left_context, right_context, reading, [cancel] {
+    return cancel != nullptr && cancel->load();
+  });
+}
+
+ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, const Stop& stop) {
+  if (stop()) return {};
 
   Impl& m = *impl_;
   const std::vector<llama_token> pt =
@@ -634,7 +651,7 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
 
   // Continue greedily.
   while (!ended && static_cast<int>(out.size()) < max_len) {
-    if (cancelled()) {
+    if (stop()) {
       // Keep what is cached as the draft; forget the memoized result, whose
       // prompt is no longer the cached one.
       m.last_output = out;
@@ -682,8 +699,16 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
 ZenzModel::Prediction ZenzModel::PredictReading(
     absl::string_view left_context, absl::string_view reading, int max_chars,
     const std::atomic<bool>* cancel) {
+  called_ = true;
   absl::MutexLock lock(mutex_);
-  auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+  return PredictReadingLocked(left_context, reading, max_chars, [cancel] {
+    return cancel != nullptr && cancel->load();
+  });
+}
+
+ZenzModel::Prediction ZenzModel::PredictReadingLocked(
+    absl::string_view left_context, absl::string_view reading, int max_chars,
+    const Stop& stop) {
   Impl& m = *impl_;
   std::string prompt;
   if (!left_context.empty()) {
@@ -719,7 +744,7 @@ ZenzModel::Prediction ZenzModel::PredictReading(
   int chars = 0;
   std::vector<float> logits(m.n_vocab);
   while (chars < max_chars) {
-    if (cancelled()) return {};
+    if (stop()) return {};
     const float* lg = llama_get_logits_ith(m.ctx, -1);
     logits.assign(lg, lg + m.n_vocab);
     const double lse = LogSumExp(logits.data(), m.n_vocab);
@@ -763,7 +788,16 @@ ZenzModel::Prediction ZenzModel::PredictReading(
 std::vector<double> ZenzModel::ScoreTails(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, absl::Span<const std::string> values) {
+  called_ = true;
   absl::MutexLock lock(mutex_);
+  return ScoreTailsLocked(left_context, right_context, reading, values,
+                          [] { return false; });
+}
+
+std::vector<double> ZenzModel::ScoreTailsLocked(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, absl::Span<const std::string> values,
+    const Stop& stop) {
   Impl& m = *impl_;
   if (values.empty()) return {};
   const std::vector<llama_token> pt =
@@ -806,6 +840,7 @@ std::vector<double> ZenzModel::ScoreTails(
   constexpr size_t kMaxBatch = 512;  // n_batch / n_ubatch of the context
   std::vector<double> scores;
   for (const std::vector<llama_token>& out : outs) {
+    if (stop()) return {};
     const size_t tail = out.size() - shared;  // scored tokens, >= 1
     const size_t n = (first - reuse) + (tail - 1);
     if (n > kMaxBatch) return {};
@@ -854,6 +889,94 @@ double ZenzModel::Score(absl::string_view left_context,
                         : scores.front();
 }
 
+bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
+  const Stop stop = [this, cancel] {
+    return called_.load() || (cancel != nullptr && cancel->load());
+  };
+  if (stop()) return false;
+  const auto start = std::chrono::steady_clock::now();
+  LOG(INFO) << "zenz: warm-up started";
+  bool finished = false;
+  {
+    absl::MutexLock lock(mutex_);
+    Impl& m = *impl_;
+    llama_memory_t mem = llama_get_memory(m.ctx);
+    // A decode under way stops too, on the CPU (llama.cpp's CPU backend
+    // checks between two operations; the GPU backend does not).
+    llama_set_abort_callback(
+        m.ctx,
+        [](void* stop) { return (*static_cast<const Stop*>(stop))(); },
+        const_cast<Stop*>(&stop));
+    // Leaves the model as after loading, whether it finished or not.
+    absl::Cleanup clear = [&m, mem] {
+      llama_set_abort_callback(m.ctx, nullptr, nullptr);
+      llama_memory_clear(mem, true);
+      m.cached.clear();
+      m.cached_prompt_len = 0;
+      m.last_output.clear();
+      m.last_result = {};
+    };
+    finished = [&] {
+      // Typing after some text: the prompt with its left context in one
+      // batch, greedy steps; a character more, the last output verified as
+      // a draft in one batch; the user word comparison; Space.
+      constexpr absl::string_view kLeft = "今日はいい天気なので、";
+      constexpr absl::string_view kReading = "こうえんにいく";
+      ConvertGreedyLocked(kLeft, "", "こうえんに", stop);
+      if (stop()) return false;
+      ConvertGreedyLocked(kLeft, "", kReading, stop);
+      if (stop()) return false;
+      const std::string values[] = {"公園に行く", "講演に行く"};
+      ScoreTailsLocked(kLeft, "", kReading, values, stop);
+      if (stop()) return false;
+      ConvertLocked(kLeft, "", kReading, beam_width, stop);
+      if (stop()) return false;
+      PredictReadingLocked(kLeft, "こうえんに", 4, stop);
+      // Batches of every size class, with logits for each token: Vulkan
+      // has small, medium and large matrix tiles for up to 32, 64 and more
+      // tokens (prompts), and a matrix-vector pipeline for each batch size
+      // up to 8 (drafts and beams come in all of them). The small ones
+      // last: the first call after a large batch is slower.
+      const std::vector<llama_token> prompt =
+          m.Tokenize(m.BuildPrompt(kLeft, "", kReading));
+      if (prompt.empty()) return false;
+      std::vector<llama_token> tokens;
+      while (tokens.size() < 96) {
+        tokens.insert(tokens.end(), prompt.begin(), prompt.end());
+      }
+      for (const size_t n : {16, 48, 96, 1, 2, 3, 4, 5, 6, 7, 8}) {
+        if (stop()) return false;
+        llama_memory_clear(mem, true);
+        llama_batch batch = llama_batch_init(n, 0, 1);
+        for (size_t i = 0; i < n; ++i) {
+          batch.token[i] = tokens[i];
+          batch.pos[i] = i;
+          batch.n_seq_id[i] = 1;
+          batch.seq_id[i][0] = 0;
+          batch.logits[i] = 1;
+        }
+        batch.n_tokens = n;
+        const int status = llama_decode(m.ctx, batch);
+        llama_batch_free(batch);
+        if (status != 0) return false;
+      }
+      return true;
+    }();
+  }
+  const double ms = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - start)
+                        .count();
+  if (finished) {
+    LOG(INFO) << "zenz: warm-up finished in " << ms << " ms";
+  } else {
+    const char* why = called_.load() ? "a request came"
+                      : cancel != nullptr && cancel->load() ? "cancelled"
+                                                            : "a decode failed";
+    LOG(INFO) << "zenz: warm-up stopped after " << ms << " ms (" << why << ")";
+  }
+  return finished;
+}
+
 #else  // MOZC_HAVE_LLAMA
 
 struct ZenzModel::Impl {};
@@ -891,6 +1014,10 @@ double ZenzModel::Score(absl::string_view left_context,
                         absl::string_view right_context,
                         absl::string_view reading, absl::string_view value) {
   return std::numeric_limits<double>::quiet_NaN();
+}
+
+bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
+  return false;
 }
 
 #endif  // MOZC_HAVE_LLAMA

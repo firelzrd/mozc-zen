@@ -31,6 +31,7 @@
 #define MOZC_ZENZ_ZENZ_MODEL_H_
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -140,12 +141,52 @@ class ZenzModel {
                absl::string_view reading, absl::string_view value)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Runs each kind of decoding once, as the calls above do (a prompt with
+  // left context in one batch, greedy steps, draft verification, scoring,
+  // a beam search of `beam_width`, reading prediction, and batches of each
+  // size class the GPU kernels are specialised for), so that the first real
+  // calls do not pay for what a first use costs: GPU pipelines compiled
+  // (with an empty shader cache), model pages read from disk. Leaves the
+  // model as after loading. Gives way to any other call at once (on the
+  // GPU, after the decode under way, which may be compiling pipelines), and
+  // stops when `cancel` becomes true; never runs again once another call
+  // has been made. Returns whether it ran to the end. For a background
+  // thread right after loading.
+  bool WarmUp(int beam_width, const std::atomic<bool>* cancel = nullptr)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
  private:
   struct Impl;
   explicit ZenzModel(std::unique_ptr<Impl> impl);
 
+  // Whether to stop between two decodes.
+  using Stop = std::function<bool()>;
+  // The calls with the mutex held.
+  std::vector<Candidate> ConvertLocked(absl::string_view left_context,
+                                       absl::string_view right_context,
+                                       absl::string_view reading,
+                                       int beam_width, const Stop& stop)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  GreedyResult ConvertGreedyLocked(absl::string_view left_context,
+                                   absl::string_view right_context,
+                                   absl::string_view reading, const Stop& stop)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  Prediction PredictReadingLocked(absl::string_view left_context,
+                                  absl::string_view reading, int max_chars,
+                                  const Stop& stop)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  std::vector<double> ScoreTailsLocked(absl::string_view left_context,
+                                       absl::string_view right_context,
+                                       absl::string_view reading,
+                                       absl::Span<const std::string> values,
+                                       const Stop& stop)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+
   absl::Mutex mutex_;
   std::unique_ptr<Impl> impl_ ABSL_GUARDED_BY(mutex_);
+  // Set by every call but WarmUp, before it waits for the mutex: a warm-up
+  // running stops.
+  std::atomic<bool> called_{false};
 };
 
 // Hiragana -> katakana (zenz takes katakana input).
