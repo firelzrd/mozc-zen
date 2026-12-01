@@ -83,7 +83,6 @@ Requires: fcitx5
 Recommends: mozc-zen-lm >= $LV
 Recommends: mozc-zen-voice >= $VV
 Recommends: vulkan-loader
-Recommends: polkit
 
 %description
 Japanese input method for fcitx5 based on Mozc. While typing, the text is
@@ -103,11 +102,6 @@ if [ -x /usr/bin/gtk-update-icon-cache ]; then
 fi
 
 %postun
-# The models downloaded by the settings tool go with the package (not on an
-# upgrade).
-if [ "\$1" -eq 0 ]; then
-  rm -rf /var/lib/mozc-zen
-fi
 if [ -x /usr/bin/gtk-update-icon-cache ]; then
   gtk-update-icon-cache -q -f /usr/share/icons/hicolor > /dev/null 2>&1 || :
 fi

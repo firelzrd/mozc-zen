@@ -99,7 +99,6 @@ genrule(
         # Mozc Zen: the voice process, and the models, DLLs and licenses
         # (bazel/zen_files_repository.bzl).
         "//voice:mozc_voice",
-        "//zen:mozc_zen_model_helper",
         "@mozc_zen_files//:files",
         "@mozc_zen_files//:ZEN_VERSION",
     ] + select({
@@ -130,7 +129,6 @@ genrule(
         "--branding=" + BRANDING,
         "--vs_install_dir=\"$$BAZEL_VC\"",
         "--zen_voice=$(location //voice:mozc_voice)",
-        "--zen_model_helper=$(location //zen:mozc_zen_model_helper)",
         "--zen_files $(locations @mozc_zen_files//:files)",
         "--zen_version_file=$(location @mozc_zen_files//:ZEN_VERSION)",
     ]) + select({

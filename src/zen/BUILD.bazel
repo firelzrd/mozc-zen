@@ -62,41 +62,6 @@ mozc_cc_library(
     hdrs = ["zen_downloads.h"],
 )
 
-# Installing and removing downloaded models (the model helper's work).
-mozc_cc_library(
-    name = "zen_model_install",
-    srcs = ["zen_model_install.cc"],
-    hdrs = ["zen_model_install.h"],
-    deps = [":zen_downloads"],
-)
-
-mozc_cc_test(
-    name = "zen_model_install_test",
-    size = "small",
-    srcs = ["zen_model_install_test.cc"],
-    deps = [
-        ":zen_downloads",
-        ":zen_model_install",
-        "//base/file:temp_dir",
-        "//testing:gunit_main",
-        "//testing:mozctest",
-    ],
-)
-
-# The model helper (zen_model_helper_main.cc): run with administrator rights
-# by the settings tool to install or remove a downloaded model. Installed
-# next to mozc_tool.
-mozc_cc_binary(
-    name = "mozc_zen_model_helper",
-    srcs = ["zen_model_helper_main.cc"],
-    # No console window when it is elevated (Windows).
-    linkopts = mozc_select(windows = [
-        "/SUBSYSTEM:WINDOWS",
-        "/ENTRY:mainCRTStartup",
-    ]),
-    deps = [":zen_model_install"],
-)
-
 mozc_cc_library(
     name = "zen_settings",
     srcs = ["zen_settings.cc"],

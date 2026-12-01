@@ -172,12 +172,6 @@ def run_wix4(args) -> None:
       '-out', args.output,
       '-src', args.wxs_path,
   ]
-  # Mozc Zen: the model helper (installs and removes downloaded models).
-  if args.zen_model_helper:
-    commands += [
-        '-define',
-        f'ZenModelHelperPath={pathlib.Path(args.zen_model_helper).resolve()}',
-    ]
   # Mozc Zen: the voice process and the files of @mozc_zen_files (after its
   # marker ZEN_FILES), when there are any.
   zen_markers = [f for f in args.zen_files if os.path.basename(f) == 'ZEN_FILES']
@@ -222,7 +216,6 @@ def main():
   parser.add_argument('--wix_path', type=str)
   parser.add_argument('--branding', type=str)
   parser.add_argument('--zen_voice', type=str, default='')
-  parser.add_argument('--zen_model_helper', type=str, default='')
   parser.add_argument('--zen_files', type=str, nargs='*', default=[])
   parser.add_argument('--zen_version_file', type=str, default='')
   parser.add_argument(
