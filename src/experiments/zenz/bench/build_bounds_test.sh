@@ -38,5 +38,6 @@ P=${1:?usage: build_bounds_test.sh LLAMA_PREFIX OUT}
 OUT=${2:?usage: build_bounds_test.sh LLAMA_PREFIX OUT}
 g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -DMOZC_LLAMA_BACKEND_DL -I"$HERE/shim" \
   -I"$SRC" -I"$P/include" "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_variant.cc" \
-  "$SRC/zenz/zenz_limits.cc" "$HERE/zenz_bounds_test.cc" -L"$P/lib" -lllama -lggml \
+  "$SRC/zenz/zenz_limits.cc" "$SRC/zenz/gpu_device.cc" \
+  "$SRC/zenz/reading_alignment.cc" "$HERE/zenz_bounds_test.cc" -L"$P/lib" -lllama -lggml \
   -lggml-base -Wl,-rpath,"$P/lib" -lpthread -ldl -lm -o "$OUT"
