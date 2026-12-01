@@ -197,6 +197,9 @@ struct ZenzSupplementalModel::Async {
   double decode_ms ABSL_GUARDED_BY(mutex) = 0;
   std::thread worker;
   std::optional<CompletionJob> completion ABSL_GUARDED_BY(mutex);
+  // The input whose Space conversion is computed ahead (the latest
+  // keystroke decode's), when there is nothing else to do.
+  std::optional<Job> speculation ABSL_GUARDED_BY(mutex);
   // Decodes of readings before a spoken part (not the one being typed).
   std::deque<std::pair<Job, ZenzModel::GreedyResult>> memo
       ABSL_GUARDED_BY(mutex);
@@ -261,16 +264,33 @@ void ZenzSupplementalModel::WorkerLoop() {
     Async::Job job;
     std::optional<CompareJob> compare;
     std::optional<CompletionJob> completion;
+    std::optional<Async::Job> speculation;
     {
       absl::MutexLock lock(a.mutex);
+      auto work = +[](Async* a) ABSL_EXCLUSIVE_LOCKS_REQUIRED(a->mutex) {
+        return a->stop || a->pending.has_value() || !a->compares.empty() ||
+               a->completion.has_value();
+      };
       a.mutex.Await(absl::Condition(
           +[](Async* a) ABSL_EXCLUSIVE_LOCKS_REQUIRED(a->mutex) {
             return a->stop || a->pending.has_value() ||
-                   !a->compares.empty() || a->completion.has_value();
+                   !a->compares.empty() || a->completion.has_value() ||
+                   a->speculation.has_value();
           },
           &a));
       if (a.stop) return;
-      if (!a.pending.has_value()) {
+      // Only a speculation: after the delay, unless other work came.
+      if (!work(&a) && options_.speculate_delay_ms > 0) {
+        a.mutex.AwaitWithTimeout(
+            absl::Condition(work, &a),
+            absl::Milliseconds(options_.speculate_delay_ms));
+        if (a.stop) return;
+      }
+      if (!work(&a)) {
+        speculation = *std::move(a.speculation);
+        a.speculation.reset();
+        a.cancel = false;
+      } else if (!a.pending.has_value()) {
         // Keystrokes first, then comparisons (of what the keystrokes
         // decoded, whose cache they reuse); a completion when there is none.
         if (!a.compares.empty()) {
@@ -297,6 +317,14 @@ void ZenzSupplementalModel::WorkerLoop() {
     if (completion.has_value()) {
       RunCompletion(*std::move(completion));
       completion.reset();
+      continue;
+    }
+    if (speculation.has_value()) {
+      // Gives way to any other model call and to the next keystroke (which
+      // cancels); what it did is kept for Space, or for the next try.
+      model_->SpeculateConvert(speculation->left, speculation->right,
+                               speculation->key,
+                               options_.prediction_beam_width, &a.cancel);
       continue;
     }
     {
@@ -331,6 +359,7 @@ void ZenzSupplementalModel::WorkerLoop() {
       a.done = std::move(result);
       a.recent.emplace_front(*a.done_job, a.done);
       if (a.recent.size() > 8) a.recent.pop_back();
+      if (options_.speculate_space) a.speculation = *a.done_job;
       callback = a.callback;
     }
     if (callback) callback();

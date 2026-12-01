@@ -92,6 +92,7 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QSpinBox* zen_zenz_threads_ = nullptr;
   QCheckBox* zen_gpu_ = nullptr;
   QCheckBox* zen_npu_ = nullptr;
+  QCheckBox* zen_npu_speculate_ = nullptr;
   QCheckBox* zen_completion_ = nullptr;
   QSpinBox* zen_completion_threshold_ = nullptr;
   QComboBox* zen_completion_key_ = nullptr;

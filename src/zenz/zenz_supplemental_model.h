@@ -93,6 +93,11 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     // 0.005 mostly not.
     double completion_threshold = 0.05;
     int completion_max_chars = 16;
+    // Computes Space's beam search ahead (ZenzModel::SpeculateConvert,
+    // which runs only on the NPU) in the background once a keystroke's
+    // decode is done and nothing else waits, after this delay.
+    bool speculate_space = false;
+    int speculate_delay_ms = 0;
   };
 
   // A predicted continuation: its reading and its conversion.

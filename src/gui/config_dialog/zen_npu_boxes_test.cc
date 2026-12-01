@@ -1,0 +1,97 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "gui/config_dialog/zen_npu_boxes.h"
+
+#include "protocol/config.pb.h"
+#include "testing/gunit.h"
+
+namespace mozc::gui {
+namespace {
+
+TEST(ZenNpuBoxesTest, SupportedShowsTheStoredValues) {
+  for (bool speculate : {false, true}) {
+    const ZenNpuBoxes on = ZenNpuBoxesShown(true, true, speculate);
+    EXPECT_TRUE(on.npu_checked);
+    EXPECT_TRUE(on.npu_enabled);
+    EXPECT_EQ(on.speculate_checked, speculate);
+    EXPECT_TRUE(on.speculate_enabled);
+    // NPU off: the second is disabled but keeps showing its value.
+    const ZenNpuBoxes off = ZenNpuBoxesShown(true, false, speculate);
+    EXPECT_FALSE(off.npu_checked);
+    EXPECT_TRUE(off.npu_enabled);
+    EXPECT_EQ(off.speculate_checked, speculate);
+    EXPECT_FALSE(off.speculate_enabled);
+  }
+}
+
+TEST(ZenNpuBoxesTest, UnsupportedShowsBothOffAndDisabled) {
+  for (bool npu : {false, true}) {
+    for (bool speculate : {false, true}) {
+      const ZenNpuBoxes b = ZenNpuBoxesShown(false, npu, speculate);
+      EXPECT_FALSE(b.npu_checked);
+      EXPECT_FALSE(b.npu_enabled);
+      EXPECT_FALSE(b.speculate_checked);
+      EXPECT_FALSE(b.speculate_enabled);
+    }
+  }
+}
+
+TEST(ZenNpuBoxesTest, UnsupportedKeepsTheStoredValues) {
+  for (bool npu : {false, true}) {
+    for (bool speculate : {false, true}) {
+      config::Config::ZenConfig zen;
+      zen.set_npu(npu);
+      zen.set_npu_speculate_space(speculate);
+      // as the dialog shows them (unchecked)
+      ZenNpuBoxesToConfig(false, false, false, &zen);
+      EXPECT_EQ(zen.npu(), npu);
+      EXPECT_EQ(zen.npu_speculate_space(), speculate);
+    }
+  }
+  config::Config::ZenConfig unset;
+  ZenNpuBoxesToConfig(false, false, false, &unset);
+  EXPECT_FALSE(unset.has_npu());
+  EXPECT_FALSE(unset.has_npu_speculate_space());
+  EXPECT_TRUE(unset.npu());  // the defaults
+  EXPECT_TRUE(unset.npu_speculate_space());
+}
+
+TEST(ZenNpuBoxesTest, SupportedSavesWhatIsShown) {
+  config::Config::ZenConfig zen;
+  ZenNpuBoxesToConfig(true, false, true, &zen);
+  EXPECT_FALSE(zen.npu());
+  EXPECT_TRUE(zen.npu_speculate_space());  // kept while disabled
+  ZenNpuBoxesToConfig(true, true, false, &zen);
+  EXPECT_TRUE(zen.npu());
+  EXPECT_FALSE(zen.npu_speculate_space());
+}
+
+}  // namespace
+}  // namespace mozc::gui

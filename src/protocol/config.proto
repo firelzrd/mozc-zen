@@ -412,6 +412,10 @@ message Config {
     // NPU acceleration of the conversion (an AMD XDNA NPU, Linux;
     // experimental), used when the GPU is not; without a usable NPU, the CPU.
     optional bool npu = 20 [default = true];
+    // With the NPU: the conversion of Space is computed ahead while typing
+    // pauses, npu_speculation_delay_ms after a keystroke's conversion.
+    optional bool npu_speculate_space = 21 [default = true];
+    optional int32 npu_speculation_delay_ms = 22 [default = 0];
   }
   optional ZenConfig zen_config = 500;
 

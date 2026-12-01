@@ -715,6 +715,10 @@
         <translation>NPU acceleration (experimental)</translation>
     </message>
     <message>
+        <source>Compute the conversion of Space ahead</source>
+        <translation>Compute the conversion of Space ahead</translation>
+    </message>
+    <message>
         <source>Offer completions from:</source>
         <translation>Offer completions from:</translation>
     </message>

@@ -59,6 +59,7 @@
 #include "gui/base/util.h"
 #include "gui/config_dialog/keymap_editor.h"
 #include "gui/config_dialog/roman_table_editor.h"
+#include "gui/config_dialog/zen_npu_boxes.h"
 #include "protocol/config.pb.h"
 #include "session/keymap.h"
 #include "zen/zen_history.h"
@@ -584,6 +585,14 @@ void ConfigDialog::SetUpZenTab() {
   zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
   zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
+  zen_npu_speculate_ =
+      new QCheckBox(tr("Compute the conversion of Space ahead"));
+  // It needs the NPU: disabled (showing its value) while that is off.
+  connect(zen_npu_, &QCheckBox::toggled, this, [this](bool on) {
+    zen_npu_speculate_->setEnabled(
+        ZenNpuBoxesShown(kNpuSupported, on, zen_npu_speculate_->isChecked())
+            .speculate_enabled);
+  });
   zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
@@ -634,6 +643,16 @@ void ConfigDialog::SetUpZenTab() {
   form->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
   form->addRow(restarts(zen_gpu_));
   form->addRow(restarts(zen_npu_));
+  {
+    auto* row = new QWidget;
+    auto* box = new QHBoxLayout(row);
+    box->setContentsMargins(
+        zen_npu_->style()->pixelMetric(QStyle::PM_IndicatorWidth) +
+            zen_npu_->style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing),
+        0, 0, 0);
+    box->addWidget(restarts(zen_npu_speculate_));
+    form->addRow(row);
+  }
   // Committing and editing.
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
@@ -666,10 +685,14 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
       zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
   zen_zenz_threads_->setValue(zen.zenz_threads());
   zen_gpu_->setChecked(zen.gpu());
-  // Where there is no NPU engine (not Linux), the box is off and disabled,
+  // Where there is no NPU engine (not Linux), both are off and disabled,
   // whatever is stored (kept as it is).
-  zen_npu_->setChecked(kNpuSupported && zen.npu());
-  zen_npu_->setEnabled(kNpuSupported);
+  const ZenNpuBoxes npu =
+      ZenNpuBoxesShown(kNpuSupported, zen.npu(), zen.npu_speculate_space());
+  zen_npu_->setChecked(npu.npu_checked);
+  zen_npu_->setEnabled(npu.npu_enabled);
+  zen_npu_speculate_->setChecked(npu.speculate_checked);
+  zen_npu_speculate_->setEnabled(npu.speculate_enabled);
   zen_completion_->setChecked(zen.completion());
   zen_completion_threshold_->setValue(zen.completion_threshold_percent());
   SelectZenKey(zen_completion_key_, zen.completion_key());
@@ -693,7 +716,8 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
                           : config::Config::ZenConfig::SMALL);
   zen->set_zenz_threads(zen_zenz_threads_->value());
   zen->set_gpu(zen_gpu_->isChecked());
-  if (kNpuSupported) zen->set_npu(zen_npu_->isChecked());
+  ZenNpuBoxesToConfig(kNpuSupported, zen_npu_->isChecked(),
+                      zen_npu_speculate_->isChecked(), zen);
   zen->set_completion(zen_completion_->isChecked());
   zen->set_completion_threshold_percent(zen_completion_threshold_->value());
   zen->set_completion_key(

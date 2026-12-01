@@ -244,6 +244,12 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     options.completion_threshold = ZenSettingNumber(
         ReadZenSettings(), "completion_threshold",
         options.completion_threshold);
+    // Space's conversion computed ahead (on the NPU only).
+    options.speculate_space =
+        model_options.npu &&
+        ZenSettingIsOn(ReadZenSettings(), "zenz_npu_speculate", true);
+    options.speculate_delay_ms = static_cast<int>(ZenSettingNumber(
+        ReadZenSettings(), "zenz_npu_speculation_delay_ms", 0));
     if (auto zenz = zenz::ZenzSupplementalModel::CreateFromFile(
             zenz_path, model_options, options)) {
       g_zenz = zenz.get();

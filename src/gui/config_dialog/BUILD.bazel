@@ -30,6 +30,8 @@
 
 load(
     "//:build_defs.bzl",
+    "mozc_cc_library",
+    "mozc_cc_test",
     "mozc_infoplist_strings",
     "mozc_select",
 )
@@ -159,6 +161,24 @@ mozc_cc_qt_library(
     ],
 )
 
+# Mozc Zen: the NPU check boxes' states (no Qt).
+mozc_cc_library(
+    name = "zen_npu_boxes",
+    srcs = ["zen_npu_boxes.cc"],
+    hdrs = ["zen_npu_boxes.h"],
+    deps = ["//protocol:config_cc_proto"],
+)
+
+mozc_cc_test(
+    name = "zen_npu_boxes_test",
+    srcs = ["zen_npu_boxes_test.cc"],
+    deps = [
+        ":zen_npu_boxes",
+        "//protocol:config_cc_proto",
+        "//testing:gunit_main",
+    ],
+)
+
 mozc_cc_qt_library(
     name = "config_dialog",
     srcs = [
@@ -199,6 +219,7 @@ mozc_cc_qt_library(
     ],
     deps = [
         ":combobox_delegate",
+        ":zen_npu_boxes",
         "//base:config_file_stream",
         "//base:file_stream",
         "//base:file_util",

@@ -61,6 +61,9 @@ void ReadZenConfig(ZenSettings& settings) {
   }
   settings["zenz_gpu"] = flag(zen.gpu());
   settings["zenz_npu"] = flag(zen.npu());
+  settings["zenz_npu_speculate"] = flag(zen.npu_speculate_space());
+  settings["zenz_npu_speculation_delay_ms"] =
+      std::to_string(zen.npu_speculation_delay_ms());
   settings["completion"] = flag(zen.completion());
   settings["completion_threshold"] =
       std::to_string(zen.completion_threshold_percent() / 100.0);

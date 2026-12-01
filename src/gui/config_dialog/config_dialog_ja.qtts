@@ -738,6 +738,10 @@
         <translation>NPU アクセラレーション（実験的）</translation>
     </message>
     <message>
+        <source>Compute the conversion of Space ahead</source>
+        <translation>Space の変換を先回りして計算する</translation>
+    </message>
+    <message>
         <source>Offer completions from:</source>
         <translation>補完を出す確かさの下限:</translation>
     </message>
