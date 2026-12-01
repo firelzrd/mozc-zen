@@ -48,11 +48,28 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "zenz_limits",
+    srcs = ["zenz_limits.cc"],
+    hdrs = ["zenz_limits.h"],
+    deps = ["@com_google_absl//absl/strings"],
+)
+
+mozc_cc_test(
+    name = "zenz_limits_test",
+    srcs = ["zenz_limits_test.cc"],
+    deps = [
+        ":zenz_limits",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "zenz_model",
     srcs = ["zenz_model.cc"],
     hdrs = ["zenz_model.h"],
     deps = [
         ":cpu_variant",
+        ":zenz_limits",
         "//base:util",
         "//base/strings:japanese",
         "@com_google_absl//absl/base:core_headers",

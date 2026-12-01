@@ -46,7 +46,7 @@ P=${1:?usage: build.sh LLAMA_PREFIX OUT [vulkan]}
 OUT=${2:?usage: build.sh LLAMA_PREFIX OUT [vulkan]}
 if [ -f "$P/lib/libllama.so" ]; then
   g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -DMOZC_LLAMA_BACKEND_DL -I"$HERE/shim" \
-    -I"$SRC" -I"$P/include" "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_variant.cc" \
+    -I"$SRC" -I"$P/include" "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_variant.cc" "$SRC/zenz/zenz_limits.cc" \
     "$HERE/zenz_model_bench.cc" -L"$P/lib" -lllama -lggml -lggml-base \
     -Wl,-rpath,"$P/lib" -lpthread -ldl -lm -o "$OUT"
   exit
@@ -55,5 +55,5 @@ LIBS=(-lllama -lggml)
 [ "${3:-}" = vulkan ] && LIBS+=(-lggml-vulkan -lvulkan)
 LIBS+=(-lggml-cpu -lggml-base)
 g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -I"$HERE/shim" -I"$SRC" -I"$P/include" \
-  "$SRC/zenz/zenz_model.cc" "$HERE/zenz_model_bench.cc" \
+  "$SRC/zenz/zenz_model.cc" "$SRC/zenz/zenz_limits.cc" "$HERE/zenz_model_bench.cc" \
   -L"$P/lib" "${LIBS[@]}" -lpthread -ldl -lm -o "$OUT"

@@ -83,6 +83,9 @@ class ZenzModel {
     // byte tokens gets their product; the end-of-output probability is not
     // included).
     std::vector<double> char_probs;
+    // The input is too long for zenz (zenz_limits.h): no result, and none
+    // will come for this input (empty otherwise means stopped or failed).
+    bool refused = false;
   };
 
   // Greedy decoding for live conversion, cheap enough for every keystroke:

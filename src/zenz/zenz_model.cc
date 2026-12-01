@@ -51,6 +51,7 @@
 #include "base/strings/japanese.h"
 #include "base/util.h"
 #include "zenz/cpu_variant.h"
+#include "zenz/zenz_limits.h"
 
 #ifdef MOZC_HAVE_LLAMA
 #include "ggml-backend.h"
@@ -180,6 +181,25 @@ struct ZenzModel::Impl {
   std::string BuildPrompt(absl::string_view left_context,
                           absl::string_view right_context,
                           absl::string_view reading) const;
+  // The contexts as prompts take them: the last (first) characters, at
+  // most max_left_context_chars (max_right_context_chars) and
+  // kMaxLeftContextTokens (kMaxRightContextTokens) tokens (zenz_limits.h).
+  std::string LeftContext(absl::string_view left_context) const {
+    std::string s = Suffix(left_context, options.max_left_context_chars);
+    while (!s.empty() &&
+           static_cast<int>(Tokenize(s, false).size()) > kMaxLeftContextTokens) {
+      s = Suffix(s, static_cast<int>(Util::CharsLen(s)) - 1);
+    }
+    return s;
+  }
+  std::string RightContext(absl::string_view right_context) const {
+    std::string s = Prefix(right_context, options.max_right_context_chars);
+    while (!s.empty() &&
+           static_cast<int>(Tokenize(s, false).size()) > kMaxRightContextTokens) {
+      s = Prefix(s, static_cast<int>(Util::CharsLen(s)) - 1);
+    }
+    return s;
+  }
 };
 
 namespace {
@@ -330,8 +350,16 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
   // Enough sequences for two banks of beams plus the prompt.
   constexpr int kMaxBeam = 8;
   impl->n_seq_max = 2 * kMaxBeam + 1;
+  // The cache (cells shared by the sequences): every request keeps each of
+  // its sequences within kMaxPositions (zenz_limits.h), and at most the
+  // prompt (or greedy cache) and one bank of beams have cells of their own
+  // (a new bank is a copy of the old one, which goes after the decode; the
+  // scoring scratch is used with the greedy cache only), so it never runs
+  // out.
+  constexpr int kMaxCells = (1 + kMaxBeam) * kMaxPositions;
+  static_assert(kMaxCells <= 4096, "the cache of 4096 cells as before");
   llama_context_params cp = llama_context_default_params();
-  cp.n_ctx = 4096;
+  cp.n_ctx = kMaxCells;
   cp.n_batch = 512;
   cp.n_ubatch = 512;
   cp.n_seq_max = impl->n_seq_max;
@@ -376,6 +404,36 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
       break;
     }
   }
+  // The sizes the requests are kept within (zenz_limits.h) hold for this
+  // model: its positions, the cache, and the reading weights (one token for
+  // the characters ReadingWeight counts as one; else only the session's
+  // early commits are less exact, the requests are still checked).
+  if (llama_model_n_ctx_train(impl->model) < kMaxPositions ||
+      static_cast<int>(llama_n_ctx(impl->ctx)) < kMaxCells) {
+    return absl::InternalError(absl::StrCat(
+        "zenz model with ", llama_model_n_ctx_train(impl->model),
+        " positions or a cache of ", llama_n_ctx(impl->ctx), " cells"));
+  }
+  for (char32_t c = 0x20; c <= 0xFF5E; ++c) {
+    if (!IsOneTokenChar(c)) continue;
+    // (c < 0x10000: one to three bytes)
+    std::string utf8;
+    if (c < 0x80) {
+      utf8 += static_cast<char>(c);
+    } else if (c < 0x800) {
+      utf8 += static_cast<char>(0xC0 | (c >> 6));
+      utf8 += static_cast<char>(0x80 | (c & 0x3F));
+    } else {
+      utf8 += static_cast<char>(0xE0 | (c >> 12));
+      utf8 += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+      utf8 += static_cast<char>(0x80 | (c & 0x3F));
+    }
+    if (impl->Tokenize(utf8, false).size() != 1) {
+      LOG(WARNING) << "zenz: character " << static_cast<uint32_t>(c)
+                   << " is not one token: reading weights are not exact";
+      break;
+    }
+  }
   LOG(INFO) << "zenz model loaded: " << gguf_path << " vocab=" << impl->n_vocab
             << " on "
             << (gpu != nullptr ? absl::StrCat("GPU (Vulkan) ",
@@ -402,7 +460,12 @@ std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
 
   const std::vector<llama_token> pt =
       m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
-  if (pt.empty() || pt.size() >= 400) return {};
+  // Outputs are rarely longer than the input in characters.
+  const int max_len = MaxOutputTokens(Util::CharsLen(reading));
+  // Every beam within the positions the cache is sized for (zenz_limits.h).
+  if (pt.empty() || static_cast<int>(pt.size()) + max_len > kMaxPositions) {
+    return {};
+  }
 
   llama_memory_t mem = llama_get_memory(m.ctx);
   llama_memory_clear(mem, true);
@@ -435,8 +498,6 @@ std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
   logits[0].assign(l0, l0 + m.n_vocab);
   std::vector<Beam> done;
 
-  // Outputs are rarely longer than the input in characters.
-  const int max_len = 2 * static_cast<int>(Util::CharsLen(reading)) + 8;
   int bank = 0;
   for (int step = 0; step < max_len && !beams.empty(); ++step) {
     if (stop()) return {};
@@ -530,12 +591,10 @@ std::string ZenzModel::Impl::BuildPrompt(absl::string_view left_context,
                                          absl::string_view reading) const {
   std::string prompt;
   if (!left_context.empty()) {
-    absl::StrAppend(&prompt, kContextTag,
-                    Suffix(left_context, options.max_left_context_chars));
+    absl::StrAppend(&prompt, kContextTag, LeftContext(left_context));
   }
   if (!right_context.empty()) {
-    absl::StrAppend(&prompt, kRightContextTag,
-                    Prefix(right_context, options.max_right_context_chars));
+    absl::StrAppend(&prompt, kRightContextTag, RightContext(right_context));
   }
   absl::StrAppend(&prompt, kInputTag, HiraganaToKatakana(reading), kOutputTag);
   return prompt;
@@ -559,7 +618,15 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   Impl& m = *impl_;
   const std::vector<llama_token> pt =
       m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
-  if (pt.empty() || pt.size() >= 400) return {};
+  if (pt.empty()) return {};
+  const int max_len = MaxOutputTokens(Util::CharsLen(reading));
+  // Within the positions the cache is sized for (zenz_limits.h): else the
+  // request is refused (the caller shows Mozc's conversion).
+  if (static_cast<int>(pt.size()) + max_len > kMaxPositions) {
+    GreedyResult refused;
+    refused.refused = true;
+    return refused;
+  }
   // The same input again (one keystroke may ask more than once).
   if (m.cached_prompt_len == pt.size() &&
       std::equal(pt.begin(), pt.end(), m.cached.begin()) &&
@@ -581,7 +648,6 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
 
   // The previous output as a draft.
   std::vector<llama_token> draft = m.last_output;
-  const int max_len = 2 * static_cast<int>(Util::CharsLen(reading)) + 8;
   if (static_cast<int>(draft.size()) > max_len) draft.resize(max_len);
 
   // Decode the rest of the prompt followed by the draft in one batch, with
@@ -712,12 +778,18 @@ ZenzModel::Prediction ZenzModel::PredictReadingLocked(
   Impl& m = *impl_;
   std::string prompt;
   if (!left_context.empty()) {
-    absl::StrAppend(&prompt, kContextTag,
-                    Suffix(left_context, m.options.max_left_context_chars));
+    absl::StrAppend(&prompt, kContextTag, m.LeftContext(left_context));
   }
   absl::StrAppend(&prompt, kInputTag, HiraganaToKatakana(reading));
   std::vector<llama_token> tokens = m.Tokenize(prompt);
-  if (tokens.empty() || tokens.size() >= 400) return {};
+  // Positions for the prompt and the prediction, at most max_chars
+  // characters of up to 4 tokens each (fewer if a character never ends),
+  // within those the cache is sized for (zenz_limits.h).
+  const int max_steps = 4 * std::max(max_chars, 0) + 4;
+  if (tokens.empty() ||
+      static_cast<int>(tokens.size()) + max_steps > kMaxPositions) {
+    return {};
+  }
 
   llama_memory_t mem = llama_get_memory(m.ctx);
   llama_memory_clear(mem, true);
@@ -742,8 +814,9 @@ ZenzModel::Prediction ZenzModel::PredictReadingLocked(
   std::string pending;
   double pending_prob = 1.0;
   int chars = 0;
+  int steps = 0;
   std::vector<float> logits(m.n_vocab);
-  while (chars < max_chars) {
+  while (chars < max_chars && steps++ < max_steps) {
     if (stop()) return {};
     const float* lg = llama_get_logits_ith(m.ctx, -1);
     logits.assign(lg, lg + m.n_vocab);
@@ -802,12 +875,14 @@ std::vector<double> ZenzModel::ScoreTailsLocked(
   if (values.empty()) return {};
   const std::vector<llama_token> pt =
       m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
-  if (pt.empty() || pt.size() >= 400) return {};
+  if (pt.empty()) return {};
   std::vector<std::vector<llama_token>> outs;
   for (const std::string& value : values) {
     std::vector<llama_token> out = m.Tokenize(value, /*add_special=*/false);
     if (out.empty()) return {};
     out.push_back(m.end_token);
+    // Within the positions the cache is sized for (zenz_limits.h).
+    if (pt.size() + out.size() > static_cast<size_t>(kMaxPositions)) return {};
     outs.push_back(std::move(out));
   }
   // The output tokens all values share, short of the last token of each.
