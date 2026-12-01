@@ -110,6 +110,20 @@ FCITX_CONFIGURATION(
     ExternalOption aboutTool{this, "About Mozc", _("About Mozc Zen"),
                              toolCommand("--mode=about_dialog")};);
 
+// The menu of the composition modes; its icon and long text are the
+// current mode's.
+class MozcModeAction : public Action {
+ public:
+  explicit MozcModeAction(MozcEngine* engine) : engine_(engine) {}
+
+  std::string shortText(fcitx::InputContext* ic) const override;
+  std::string longText(fcitx::InputContext* ic) const override;
+  std::string icon(fcitx::InputContext* ic) const override;
+
+ private:
+  MozcEngine* engine_;
+};
+
 class MozcModeSubAction : public SimpleAction {
  public:
   MozcModeSubAction(MozcEngine* engine, mozc::commands::CompositionMode mode);
@@ -180,6 +194,7 @@ class MozcEngine final : public InputMethodEngineV2 {
   std::unique_ptr<MozcClientInterface> client_;
   std::unique_ptr<MozcClientPool> pool_;
   FactoryFor<MozcState> factory_;
+  MozcModeAction modeAction_;
   SimpleAction toolAction_;
   std::vector<std::unique_ptr<MozcModeSubAction>> modeActions_;
   std::unique_ptr<HandlerTableEntry<EventHandler>> globalConfigReloadHandle_;
@@ -193,7 +208,7 @@ class MozcEngine final : public InputMethodEngineV2 {
 
   SimpleAction configToolAction_, dictionaryToolAction_, addWordAction_,
       aboutAction_;
-  SimpleAction separatorAction_;
+  Menu modeMenu_;
   Menu toolMenu_;
   MozcEngineConfig config_;
   bool deactivating_ = false;

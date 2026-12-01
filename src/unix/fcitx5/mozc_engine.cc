@@ -23,7 +23,6 @@
 #include <fcitx-config/rawconfig.h>
 #include <fcitx-utils/log.h>
 #include <fcitx-utils/macros.h>
-#include <fcitx-utils/semver.h>
 #include <fcitx-utils/stringutils.h>
 #include <fcitx/action.h>
 #include <fcitx/addoninstance.h>
@@ -131,6 +130,20 @@ const struct CompositionModeInfo {
 };
 const size_t kNumCompositionModes = FCITX_ARRAY_SIZE(kPropCompositionModes);
 
+std::string MozcModeAction::shortText(InputContext* /*ic*/) const {
+  return _("Composition Mode");
+}
+
+std::string MozcModeAction::longText(InputContext* ic) const {
+  auto* mozc_state = engine_->mozcState(ic);
+  return _(kPropCompositionModes[mozc_state->GetCompositionMode()].description);
+}
+
+std::string MozcModeAction::icon(InputContext* ic) const {
+  auto* mozc_state = engine_->mozcState(ic);
+  return kPropCompositionModes[mozc_state->GetCompositionMode()].icon;
+}
+
 MozcModeSubAction::MozcModeSubAction(MozcEngine* engine,
                                      mozc::commands::CompositionMode mode)
     : engine_(engine), mode_(mode) {
@@ -182,7 +195,8 @@ MozcEngine::MozcEngine(Instance* instance)
     : instance_(Init(instance)),
       parser_(std::make_unique<MozcResponseParser>(this)),
       client_(createClient()),
-      factory_([this](InputContext& ic) { return new MozcState(&ic, this); }) {
+      factory_([this](InputContext& ic) { return new MozcState(&ic, this); }),
+      modeAction_(this) {
   pool_ = std::make_unique<MozcClientPool>(GetSharedStatePolicy());
   for (auto command :
        {mozc::commands::DIRECT, mozc::commands::HIRAGANA,
@@ -193,31 +207,22 @@ MozcEngine::MozcEngine(Instance* instance)
 
   instance_->inputContextManager().registerProperty(MOZC_FCITX5_NAME "State",
                                                     &factory_);
+  // Two menus in the status area, as in fcitx5-mozc 2.26: the composition
+  // modes (its icon is the current mode's) and the tools.
   instance_->userInterfaceManager().registerAction(
-      MOZC_FCITX5_NAME "-tool", &toolAction_);
-  toolAction_.setShortText(_("Mozc Zen Settings"));
-  toolAction_.setLongText(_("Mozc Zen Settings"));
-  toolAction_.setIcon("fcitx-mozc-zen-tool");
-
+      MOZC_FCITX5_NAME "-mode", &modeAction_);
   for (auto& modeAction : modeActions_) {
     instance_->userInterfaceManager().registerAction(
         kPropCompositionModes[modeAction->mode()].name, modeAction.get());
-    toolMenu_.addAction(modeAction.get());
+    modeMenu_.addAction(modeAction.get());
   }
+  modeAction_.setMenu(&modeMenu_);
 
-  separatorAction_.setSeparator(true);
   instance_->userInterfaceManager().registerAction(
-      MOZC_FCITX5_NAME "-separator", &separatorAction_);
-
-  SemanticVersion version;
-  version.setMajor(5);
-  version.setMinor(0);
-  version.setPatch(22);
-  // Where we fix the support for separator
-  if (auto fcitxVersion = SemanticVersion::parse(Instance::version());
-      fcitxVersion && *fcitxVersion >= version) {
-    toolMenu_.addAction(&separatorAction_);
-  }
+      MOZC_FCITX5_NAME "-tool", &toolAction_);
+  toolAction_.setShortText(_("Tool"));
+  toolAction_.setLongText(_("Tool"));
+  toolAction_.setIcon("fcitx-mozc-zen-tool");
 
   instance_->userInterfaceManager().registerAction(
       MOZC_FCITX5_NAME "-tool-config", &configToolAction_);
@@ -245,6 +250,7 @@ MozcEngine::MozcEngine(Instance* instance)
   instance_->userInterfaceManager().registerAction(
       MOZC_FCITX5_NAME "-tool-about", &aboutAction_);
   aboutAction_.setShortText(_("About Mozc Zen"));
+  aboutAction_.setIcon("fcitx-mozc-zen");
   aboutAction_.connect<SimpleAction::Activated>([](InputContext*) {
     mozc::Process::SpawnMozcProcess("mozc_tool", "--mode=about_dialog");
   });
@@ -335,6 +341,7 @@ void MozcEngine::activate(const fcitx::InputMethodEntry& /*entry*/,
   auto* ic = event.inputContext();
   auto* mozc_state = mozcState(ic);
   mozc_state->FocusIn();
+  ic->statusArea().addAction(StatusGroup::InputMethod, &modeAction_);
   ic->statusArea().addAction(StatusGroup::InputMethod, &toolAction_);
 }
 void MozcEngine::deactivate(const fcitx::InputMethodEntry& /*entry*/,
@@ -393,6 +400,7 @@ MozcState* MozcEngine::mozcState(InputContext* ic) {
 }
 
 void MozcEngine::compositionModeUpdated(InputContext* ic) {
+  modeAction_.update(ic);
   for (const auto& modeAction : modeActions_) {
     modeAction->update(ic);
   }

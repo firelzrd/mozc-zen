@@ -31,6 +31,10 @@ msgstr ""
 msgid "Always"
 msgstr ""
 
+#: mozc_engine.cc
+msgid "Composition Mode"
+msgstr ""
+
 #: mozc_engine.h:88 mozc_engine.cc:175
 msgid "Configuration Tool"
 msgstr ""
@@ -95,10 +99,6 @@ msgstr ""
 msgid "Japanese input method based on Mozc"
 msgstr ""
 
-#: mozc_engine.cc:147 mozc_engine.cc:148
-msgid "Mozc Zen Settings"
-msgstr ""
-
 #: org.fcitx.Fcitx5.Addon.Mozc.metainfo.xml.in:7
 msgid "Mozc for Fcitx 5"
 msgstr ""
@@ -128,6 +128,10 @@ msgstr ""
 
 #: mozc_engine.h:73
 msgid "Shared Input State"
+msgstr ""
+
+#: mozc_engine.cc
+msgid "Tool"
 msgstr ""
 
 #: mozc_engine.h:75

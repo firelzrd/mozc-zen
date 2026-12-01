@@ -40,6 +40,10 @@ msgstr "所有"
 msgid "Always"
 msgstr "總是"
 
+#: mozc_engine.cc
+msgid "Composition Mode"
+msgstr "編輯模式"
+
 #: mozc_engine.h:101 mozc_engine.cc:186
 msgid "Configuration Tool"
 msgstr "設定工具"
@@ -104,10 +108,6 @@ msgstr "初始模式"
 msgid "Japanese input method based on Mozc"
 msgstr "基於 Mozc 的日語輸入法"
 
-#: mozc_engine.cc:158 mozc_engine.cc:159
-msgid "Mozc Zen Settings"
-msgstr "Mozc Zen 設定"
-
 #: org.fcitx.Fcitx5.Addon.Mozc.metainfo.xml.in:7
 msgid "Mozc for Fcitx 5"
 msgstr "Fcitx 5 的 Mozc 支援"
@@ -138,6 +138,10 @@ msgstr "程式"
 #: mozc_engine.h:86
 msgid "Shared Input State"
 msgstr "共享輸入狀態"
+
+#: mozc_engine.cc
+msgid "Tool"
+msgstr "工具"
 
 #: mozc_engine.h:88
 msgid "Vertical candidate list"

@@ -83,6 +83,10 @@ msgstr ""
 msgid "Shared Input State"
 msgstr ""
 
+#: mozc_engine.cc
+msgid "Tool"
+msgstr ""
+
 #: mozc_engine.h:87
 msgid "Vertical candidate list"
 msgstr ""
@@ -97,6 +101,10 @@ msgstr ""
 
 #: mozc_engine.h:97
 msgid "Hotkey to expand usage"
+msgstr ""
+
+#: mozc_engine.cc
+msgid "Composition Mode"
 msgstr ""
 
 #: mozc_engine.h:100 mozc_engine.cc:184
@@ -120,10 +128,6 @@ msgstr ""
 #: mozc_response_parser.cc:189
 #, c-format
 msgid "Press %s to show usages."
-msgstr ""
-
-#: mozc_engine.cc:156 mozc_engine.cc:157
-msgid "Mozc Zen Settings"
 msgstr ""
 
 #: mozc_state.cc:460

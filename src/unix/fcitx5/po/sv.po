@@ -83,6 +83,10 @@ msgstr "Startläge"
 msgid "Shared Input State"
 msgstr "Delat inmatningstillstånd"
 
+#: mozc_engine.cc
+msgid "Tool"
+msgstr ""
+
 #: mozc_engine.h:87
 msgid "Vertical candidate list"
 msgstr "Vertikal kandidatlista"
@@ -99,6 +103,10 @@ msgstr ""
 #: mozc_engine.h:97
 msgid "Hotkey to expand usage"
 msgstr "Snabbtangent för att visa användningsinformation"
+
+#: mozc_engine.cc
+msgid "Composition Mode"
+msgstr ""
 
 #: mozc_engine.h:100 mozc_engine.cc:184
 msgid "Configuration Tool"
@@ -122,10 +130,6 @@ msgstr "Om Mozc Zen"
 #, c-format
 msgid "Press %s to show usages."
 msgstr "Tryck på %s för att visa användningsinformation."
-
-#: mozc_engine.cc:156 mozc_engine.cc:157
-msgid "Mozc Zen Settings"
-msgstr "Mozc Zen-inställningar"
 
 #: mozc_state.cc:460
 msgid "Press Escape to go back"

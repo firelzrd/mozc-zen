@@ -26,7 +26,7 @@ msgstr "Mozc Zen について"
 
 #: mozc_engine.h:92 mozc_engine.cc:191
 msgid "Add Word"
-msgstr "単語を追加"
+msgstr "単語登録"
 
 #: mozc_engine.h:52
 msgid "All"
@@ -35,6 +35,10 @@ msgstr "すべて"
 #: mozc_engine.h:55
 msgid "Always"
 msgstr "常に"
+
+#: mozc_engine.cc
+msgid "Composition Mode"
+msgstr "文字種"
 
 #: mozc_engine.h:88 mozc_engine.cc:175
 msgid "Configuration Tool"
@@ -100,10 +104,6 @@ msgstr "初期モード"
 msgid "Japanese input method based on Mozc"
 msgstr "Mozc をベースとした日本語入力メソッド"
 
-#: mozc_engine.cc:147 mozc_engine.cc:148
-msgid "Mozc Zen Settings"
-msgstr "Mozc Zen の設定"
-
 #: org.fcitx.Fcitx5.Addon.Mozc.metainfo.xml.in:7
 msgid "Mozc for Fcitx 5"
 msgstr "Fcitx 5 用の Mozc"
@@ -134,6 +134,10 @@ msgstr "プログラム"
 #: mozc_engine.h:73
 msgid "Shared Input State"
 msgstr "入力状態の共有"
+
+#: mozc_engine.cc
+msgid "Tool"
+msgstr "ツール"
 
 #: mozc_engine.h:75
 msgid "Vertical candidate list"

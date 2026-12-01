@@ -83,6 +83,10 @@ msgstr "საწყისი რეჟიმი"
 msgid "Shared Input State"
 msgstr "გაზიარებული შეყვანის მდგომარეობა"
 
+#: mozc_engine.cc
+msgid "Tool"
+msgstr ""
+
 #: mozc_engine.h:87
 msgid "Vertical candidate list"
 msgstr "ვერტიკალური კანდიდატების სია"
@@ -100,6 +104,10 @@ msgstr ""
 #: mozc_engine.h:97
 msgid "Hotkey to expand usage"
 msgstr "კლავიატურის მალსახმობი გამოყენების გასაფართოებალად"
+
+#: mozc_engine.cc
+msgid "Composition Mode"
+msgstr ""
 
 #: mozc_engine.h:100 mozc_engine.cc:184
 msgid "Configuration Tool"
@@ -123,10 +131,6 @@ msgstr "Mozc Zen-ის შესახებ"
 #, c-format
 msgid "Press %s to show usages."
 msgstr "გამოყენების საჩვენებლად დააწექით %s."
-
-#: mozc_engine.cc:156 mozc_engine.cc:157
-msgid "Mozc Zen Settings"
-msgstr "Mozc Zen-ის მორგება"
 
 #: mozc_state.cc:460
 msgid "Press Escape to go back"
