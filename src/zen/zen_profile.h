@@ -37,23 +37,18 @@ namespace mozc {
 namespace zen {
 
 // Prepares Mozc Zen's profile `zen_dir` next to Mozc's `mozc_dir`, whose
-// files are never touched:
-// - first run: config1.db and user_dictionary.db start as copies of Mozc's;
-// - after 1.0.0, which linked the profile's user_dictionary.db to Mozc's on
-//   every start, that link becomes a copy of the file it points to; any
-//   other link is the user's (e.g. to share Mozc's) and is kept;
-// - after 1.0.0 and 1.1.0 (unless `version` is the recorded one), the
-//   profile's config1.db with auto_commit_chars at their default, 80, gets
-//   the current default (any other value is the user's and is kept);
-// - `zen_dir`/last_version records the version (`version`) that ran, once
-//   the migrations have succeeded (a failed one is tried again next time).
-// Returns false if a migration failed.
+// files are never touched (Linux, where the fcitx5 addon calls it on start):
+// - the version migrations (zen_migration.h) run, then record `version`;
+// - then, on the first run, config1.db and user_dictionary.db start as
+//   copies of Mozc's. These are not version migrations: they depend on
+//   whether the profile has the files, not on the version that last ran,
+//   are tried on every start, and come after the migrations so that Mozc's
+//   files are taken as they are (no migration is meant for them).
+// Windows has no Mozc profile beside Mozc Zen's: its server runs the
+// migrations alone (RunMigrations()).
+// Returns false if a step failed.
 bool PrepareProfile(const std::string& mozc_dir, const std::string& zen_dir,
                     const std::string& version);
-
-// The version recorded by PrepareProfile(); empty before (1.0.0 recorded
-// nothing).
-std::string LastVersion(const std::string& zen_dir);
 
 }  // namespace zen
 }  // namespace mozc

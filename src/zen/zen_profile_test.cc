@@ -36,6 +36,7 @@
 
 #include "protocol/config.pb.h"
 #include "testing/gunit.h"
+#include "zen/zen_migration.h"
 
 namespace mozc {
 namespace zen {
