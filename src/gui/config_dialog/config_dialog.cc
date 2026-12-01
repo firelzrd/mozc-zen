@@ -620,7 +620,7 @@ void ConfigDialog::SetUpZenTab() {
   form->addRow(zen_live_conversion_);
   form->addRow(zen_zenz_);
   form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
-  form->addRow(tr("Conversion threads:"), restarts(zen_zenz_threads_));
+  form->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
   // Committing and editing.
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);

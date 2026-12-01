@@ -375,7 +375,9 @@ message Config {
       XSMALL = 1;  // lighter, for slow CPUs
     }
     optional ZenzModel zenz_model = 3 [default = SMALL];
-    optional int32 zenz_threads = 4 [default = 0];  // 0: automatic
+    // CPU threads of the conversion; 0: automatic, the number of physical
+    // cores.
+    optional int32 zenz_threads = 4 [default = 0];
     // Next-phrase completion, offered from this probability (percent).
     optional bool completion = 5 [default = true];
     optional int32 completion_threshold_percent = 6 [default = 5];

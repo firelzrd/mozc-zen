@@ -31,15 +31,26 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#else  // _WIN32
+#include <dirent.h>
+#endif  // _WIN32
+
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "base/file_util.h"
 #include "base/system_util.h"
 #include "data_manager/oss/oss_data_manager.h"
@@ -76,9 +87,59 @@ std::string ZenzModelPath() {
   return FindZenDataFile(name);
 }
 
-// zenz threads: the "zenz_threads" setting or $MOZC_ZENZ_THREADS, default
-// min(4, hardware threads - 1): one is left for the keys (background decodes
-// run while the cut moves).
+// The number of physical CPU cores (hardware threads sharing a core count
+// once); 0 if unknown.
+int PhysicalCores() {
+#ifdef _WIN32
+  DWORD size = 0;
+  GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &size);
+  if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size == 0) return 0;
+  std::vector<char> buffer(size);
+  auto* info =
+      reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data());
+  if (!GetLogicalProcessorInformationEx(RelationProcessorCore, info, &size)) {
+    return 0;
+  }
+  // One record per physical core.
+  int cores = 0;
+  for (DWORD offset = 0; offset < size;) {
+    const auto* record =
+        reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(
+            buffer.data() + offset);
+    if (record->Size == 0) break;
+    if (record->Relationship == RelationProcessorCore) ++cores;
+    offset += record->Size;
+  }
+  return cores;
+#else   // _WIN32
+  // The online CPUs' (package, core) ids in sysfs.
+  std::set<std::pair<int, int>> cores;
+  DIR* sys = opendir("/sys/devices/system/cpu");
+  if (sys == nullptr) return 0;
+  while (const dirent* entry = readdir(sys)) {
+    const absl::string_view name = entry->d_name;
+    if (!absl::StartsWith(name, "cpu") || name.size() == 3 ||
+        !std::all_of(name.begin() + 3, name.end(), absl::ascii_isdigit)) {
+      continue;
+    }
+    const std::string dir =
+        absl::StrCat("/sys/devices/system/cpu/", name, "/topology/");
+    std::ifstream core(dir + "core_id");
+    std::ifstream package(dir + "physical_package_id");
+    int core_id = -1, package_id = -1;
+    if (!(core >> core_id) || core_id < 0) continue;  // offline
+    if (!(package >> package_id)) package_id = 0;
+    cores.emplace(package_id, core_id);
+  }
+  closedir(sys);
+  return static_cast<int>(cores.size());
+#endif  // _WIN32
+}
+
+// zenz threads (CPU inference): the "zenz_threads" setting or
+// $MOZC_ZENZ_THREADS, default the number of physical cores (more threads
+// than cores share their arithmetic units and make decoding slower and
+// erratic).
 int ZenzThreads() {
   const auto settings = ReadZenSettings();
   if (const auto it = settings.find("zenz_threads"); it != settings.end()) {
@@ -87,8 +148,9 @@ int ZenzThreads() {
   if (const char* t = std::getenv("MOZC_ZENZ_THREADS"); t && std::atoi(t) > 0) {
     return std::atoi(t);
   }
+  if (const int cores = PhysicalCores(); cores > 0) return cores;
   const unsigned hw = std::thread::hardware_concurrency();
-  return hw == 0 ? 4 : static_cast<int>(std::max(1u, std::min(4u, hw - 1)));
+  return hw == 0 ? 4 : static_cast<int>(hw);
 }
 
 // The zenz model and the user dictionary of the engine, owned by its
@@ -148,6 +210,8 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
       ZenSettingIsOn(ReadZenSettings(), "zenz", /*default_value=*/true)) {
     zenz::ZenzModel::Options model_options;
     model_options.n_threads = ZenzThreads();
+    LOG(INFO) << "zenz CPU threads: " << model_options.n_threads
+              << " (physical cores: " << PhysicalCores() << ")";
     // completion_threshold: probability from which a next-phrase completion
     // is offered (default 0.05).
     zenz::ZenzSupplementalModel::Options options;

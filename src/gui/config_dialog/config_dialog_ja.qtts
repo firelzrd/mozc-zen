@@ -726,8 +726,8 @@
         <translation>変換モデル:</translation>
     </message>
     <message>
-        <source>Conversion threads:</source>
-        <translation>変換のスレッド数:</translation>
+        <source>Conversion CPU threads:</source>
+        <translation>変換 CPU スレッド数:</translation>
     </message>
     <message>
         <source>Offer completions from:</source>

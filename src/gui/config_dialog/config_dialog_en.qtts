@@ -703,8 +703,8 @@
         <translation>Conversion model:</translation>
     </message>
     <message>
-        <source>Conversion threads:</source>
-        <translation>Conversion threads:</translation>
+        <source>Conversion CPU threads:</source>
+        <translation>Conversion CPU threads:</translation>
     </message>
     <message>
         <source>Offer completions from:</source>
