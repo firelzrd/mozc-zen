@@ -236,7 +236,7 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
                         absl::string_view left_context,
                         absl::string_view preedit, bool use_async,
                         Aligned& top, Aligned& gated, bool no_wait = false,
-                        bool peek = false) const;
+                        bool peek = false, bool* refused = nullptr) const;
   bool AppendTypedPiece(ZenzModel::GreedyResult g, const std::string& key,
                         const std::vector<std::string>& span_keys,
                         absl::string_view preedit, Aligned& top,

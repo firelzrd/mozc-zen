@@ -316,11 +316,15 @@ void ZenzSupplementalModel::WorkerLoop() {
     {
       absl::MutexLock lock(a.mutex);
       a.running = false;
-      if (result.value.empty()) continue;  // cancelled
+      // Cancelled (an input zenz refuses is remembered: asked again, it
+      // gives the same answer at once).
+      if (result.value.empty() && !result.refused) continue;
       const double ms = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - a.running_since)
                             .count();
-      a.decode_ms = a.decode_ms == 0 ? ms : 0.7 * a.decode_ms + 0.3 * ms;
+      if (!result.refused) {
+        a.decode_ms = a.decode_ms == 0 ? ms : 0.7 * a.decode_ms + 0.3 * ms;
+      }
       // Kept even if a newer job waits: a recent result (e.g. for the cut a
       // little before) still helps until the newer one is done.
       a.done_job = std::move(job);
@@ -480,7 +484,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
   ZenzModel::GreedyResult result =
       model_->ConvertGreedy(left_context, right_context, key);
   absl::MutexLock lock(a.mutex);
-  if (a.callback && !result.value.empty()) {
+  if (a.callback && (!result.value.empty() || result.refused)) {
     a.done_job = std::move(job);
     a.done = result;
   }
@@ -516,7 +520,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
   ZenzModel::GreedyResult result =
       model_->ConvertGreedy(left_context, right_context, key);
   absl::MutexLock lock(a.mutex);
-  if (!result.value.empty()) {
+  if (!result.value.empty() || result.refused) {
     a.memo.emplace_back(std::move(job), result);
     if (a.memo.size() > 32) a.memo.pop_front();
   }
@@ -1066,7 +1070,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     const prediction::Result& base,
     const std::vector<std::string>& span_keys, absl::string_view left_context,
     absl::string_view preedit, bool use_async, Aligned& top, Aligned& gated,
-    bool no_wait, bool peek) const {
+    bool no_wait, bool peek, bool* refused) const {
   top = Aligned{.prob = 1.0};
   gated = Aligned{.prob = 1.0};
   const std::string& right = request.context().following_text();
@@ -1084,6 +1088,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
         use_async ? KeystrokeGreedy(left_context, right, key, nullptr, no_wait,
                                     peek)
                   : CachedGreedy(left_context, right, key);
+    if (g.refused && refused != nullptr) *refused = true;
     if (!AppendTypedPiece(std::move(g), key, span_keys, preedit, top, gated)) {
       return false;
     }
@@ -1120,6 +1125,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
             ? KeystrokeGreedy(left, right, piece_key,
                               HasSpoken(pieces) ? nullptr : &piece_of)
             : CachedGreedy(left, right, piece_key);
+    if (g.refused && refused != nullptr) *refused = true;
     const size_t top_size = top.value.size();
     if (!AppendTypedPiece(
             std::move(g), piece_key,
@@ -1182,11 +1188,14 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
   }
   if (span_keys.empty()) span_keys.push_back(base.key);
   Aligned top, gated;
+  bool refused = false;
   // The greedy decode, remembered, in the background only.
   if (!ConvertKeystroke(request, base.key, base, span_keys,
                         LeftContext(request), "",
                         /*use_async=*/true, top, gated, /*no_wait=*/true,
-                        /*peek=*/!start)) {
+                        /*peek=*/!start, &refused)) {
+    // Too long for zenz: Mozc's conversion (else it is not decoded yet).
+    if (refused) return base;
     return std::nullopt;
   }
   // Not gated: the context is cut short at the cut, where the model is
