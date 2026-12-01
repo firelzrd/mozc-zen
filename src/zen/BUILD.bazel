@@ -212,7 +212,10 @@ mozc_cc_library(
     name = "zen_profile",
     srcs = ["zen_profile.cc"],
     hdrs = ["zen_profile.h"],
-    deps = ["@com_google_absl//absl/log"],
+    deps = [
+        "//protocol:config_cc_proto",
+        "@com_google_absl//absl/log",
+    ],
 )
 
 mozc_cc_test(
@@ -220,6 +223,7 @@ mozc_cc_test(
     srcs = ["zen_profile_test.cc"],
     deps = [
         ":zen_profile",
+        "//protocol:config_cc_proto",
         "//testing:gunit_main",
     ],
 )

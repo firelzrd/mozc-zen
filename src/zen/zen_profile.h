@@ -42,6 +42,9 @@ namespace zen {
 // - after 1.0.0, which linked the profile's user_dictionary.db to Mozc's on
 //   every start, that link becomes a copy of the file it points to; any
 //   other link is the user's (e.g. to share Mozc's) and is kept;
+// - after 1.0.0 and 1.1.0 (unless `version` is the recorded one), the
+//   profile's config1.db with auto_commit_chars at their default, 80, gets
+//   the current default (any other value is the user's and is kept);
 // - `zen_dir`/last_version records the version (`version`) that ran, once
 //   the migrations have succeeded (a failed one is tried again next time).
 // Returns false if a migration failed.
