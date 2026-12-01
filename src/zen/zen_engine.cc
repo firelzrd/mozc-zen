@@ -153,6 +153,15 @@ int ZenzThreads() {
   return hw == 0 ? 4 : static_cast<int>(hw);
 }
 
+// GPU acceleration of zenz: $MOZC_ZENZ_GPU (1 or 0) when set, else the
+// "zenz_gpu" setting (default off).
+bool ZenzGpu() {
+  if (const char* g = std::getenv("MOZC_ZENZ_GPU"); g && *g) {
+    return std::string(g) == "1";
+  }
+  return ZenSettingIsOn(ReadZenSettings(), "zenz_gpu", false);
+}
+
 // The zenz model and the user dictionary of the engine, owned by its
 // modules (the session handler is a process-wide singleton).
 zenz::ZenzSupplementalModel* g_zenz = nullptr;
@@ -210,8 +219,10 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
       ZenSettingIsOn(ReadZenSettings(), "zenz", /*default_value=*/true)) {
     zenz::ZenzModel::Options model_options;
     model_options.n_threads = ZenzThreads();
+    model_options.gpu = ZenzGpu();
     LOG(INFO) << "zenz CPU threads: " << model_options.n_threads
-              << " (physical cores: " << PhysicalCores() << ")";
+              << " (physical cores: " << PhysicalCores()
+              << "), GPU acceleration: " << (model_options.gpu ? "on" : "off");
     // completion_threshold: probability from which a next-phrase completion
     // is offered (default 0.05).
     zenz::ZenzSupplementalModel::Options options;

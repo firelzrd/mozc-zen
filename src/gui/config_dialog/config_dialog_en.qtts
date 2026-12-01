@@ -707,6 +707,10 @@
         <translation>Conversion CPU threads:</translation>
     </message>
     <message>
+        <source>GPU acceleration (Vulkan)</source>
+        <translation>GPU acceleration (Vulkan)</translation>
+    </message>
+    <message>
         <source>Offer completions from:</source>
         <translation>Offer completions from:</translation>
     </message>

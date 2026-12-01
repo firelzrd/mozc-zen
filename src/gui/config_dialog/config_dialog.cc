@@ -573,6 +573,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_zenz_model_->addItem(tr("XSmall (for slow CPUs)"));
   zen_zenz_threads_ = ZenSpinBox(0, 32, QString());
   zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
+  zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
   zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
@@ -621,6 +622,7 @@ void ConfigDialog::SetUpZenTab() {
   form->addRow(zen_zenz_);
   form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
   form->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
+  form->addRow(restarts(zen_gpu_));
   // Committing and editing.
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
@@ -652,6 +654,7 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_zenz_model_->setCurrentIndex(
       zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
   zen_zenz_threads_->setValue(zen.zenz_threads());
+  zen_gpu_->setChecked(zen.gpu());
   zen_completion_->setChecked(zen.completion());
   zen_completion_threshold_->setValue(zen.completion_threshold_percent());
   SelectZenKey(zen_completion_key_, zen.completion_key());
@@ -674,6 +677,7 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
                           ? config::Config::ZenConfig::XSMALL
                           : config::Config::ZenConfig::SMALL);
   zen->set_zenz_threads(zen_zenz_threads_->value());
+  zen->set_gpu(zen_gpu_->isChecked());
   zen->set_completion(zen_completion_->isChecked());
   zen->set_completion_threshold_percent(zen_completion_threshold_->value());
   zen->set_completion_key(

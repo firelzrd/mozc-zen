@@ -83,11 +83,27 @@ jobs:
           path: ${{ runner.temp }}\llama-prefix
           key: llama-${{ runner.os }}-${{ hashFiles('packaging/fetch.sh', 'src/experiments/zenz/llama_zenz.patch', '.github/workflows/windows.yml') }}
 
+      # The Vulkan SDK (glslc, headers, vulkan-1.lib) for llama.cpp's Vulkan
+      # backend, at the version packaging/fetch.sh pins for Linux, installed
+      # as llama.cpp's own CI does. The installed program needs only the
+      # driver's vulkan-1.dll (without it, the backend does not load and
+      # zenz runs on the CPU).
+      - name: Install the Vulkan SDK
+        if: steps.llama.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path packaging\fetch.sh -Pattern '^VULKAN_V=(.*)$').Matches[0].Groups[1].Value
+          curl.exe -fsSL -o "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          "VULKAN_SDK=C:\VulkanSDK\$v" >> $env:GITHUB_ENV
+          "C:\VulkanSDK\$v\bin" >> $env:GITHUB_PATH
+
       # llama.cpp at the commit packaging/fetch.sh pins, patched for zenz's
-      # pre-tokenizer: DLLs with the dynamic CRT as mozc_server, and CPU
-      # backends loaded at run time (as packaging/stage.sh): AVX2 ("haswell")
-      # and AVX-512 ("icelake"), chosen by src/zenz/cpu_variant.h. The import
-      # libraries in lib\, the DLLs in bin\.
+      # pre-tokenizer: DLLs with the dynamic CRT as mozc_server, and
+      # backends loaded at run time (as packaging/stage.sh): the CPU's, AVX2
+      # ("haswell") and AVX-512 ("icelake"), chosen by
+      # src/zenz/cpu_variant.h, and Vulkan's (GPU acceleration, when it is
+      # on). The import libraries in lib\, the DLLs in bin\.
       - name: Build llama.cpp
         if: steps.llama.outputs.cache-hit != 'true'
         shell: pwsh
@@ -99,6 +115,7 @@ jobs:
           git -C $src apply "$env:GITHUB_WORKSPACE\src\experiments\zenz\llama_zenz.patch"
           cmake -S $src -B "$src\build" -A x64 `
             -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
+            -DGGML_VULKAN=ON `
             -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF `
             -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_EXAMPLES=OFF `
             -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_COMMON=OFF
@@ -109,7 +126,7 @@ jobs:
           foreach ($n in 'llama', 'ggml', 'ggml-base') {
             Get-ChildItem "$src\build" -Recurse -Filter "$n.lib" | Select-Object -First 1 | Copy-Item -Destination "$prefix\lib"
           }
-          foreach ($n in 'llama', 'ggml', 'ggml-base', 'ggml-cpu-haswell', 'ggml-cpu-icelake') {
+          foreach ($n in 'llama', 'ggml', 'ggml-base', 'ggml-cpu-haswell', 'ggml-cpu-icelake', 'ggml-vulkan') {
             Copy-Item "$src\build\bin\Release\$n.dll" "$prefix\bin"
           }
           Get-ChildItem "$prefix\lib", "$prefix\bin"

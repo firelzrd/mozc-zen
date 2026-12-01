@@ -29,9 +29,9 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Fetch what a Mozc Zen package is built from into a cache directory, pinned
-# and checked: bazelisk, the patched llama.cpp source, the sherpa-onnx static
-# release and its C API header, and the models; with "models", the models
-# only (the Windows installer).
+# and checked: bazelisk, the patched llama.cpp source, the Vulkan SDK, the
+# sherpa-onnx static release and its C API header, and the models; with
+# "models", the models only (the Windows installer).
 #
 #   packaging/fetch.sh CACHE_DIR [models]
 set -euo pipefail
@@ -85,6 +85,21 @@ if [ ! -d "$S/lib" ]; then
 fi
 get "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v$SHERPA_V/sherpa-onnx/c-api/c-api.h" \
   "$S/include/sherpa-onnx/c-api/c-api.h" 1f738de63a206328253ff471edda96b011fa1bd6f2a028f82967a7761abc2edd
+
+# The Vulkan SDK, for llama.cpp's Vulkan backend (glslc, the Vulkan and
+# SPIR-V headers, the loader to link with); only what the build uses is
+# unpacked.
+VULKAN_V=1.4.363.1
+VK="$C/src/vulkan-sdk-$VULKAN_V"
+get "https://sdk.lunarg.com/sdk/download/$VULKAN_V/linux/vulkan_sdk.tar.xz" \
+  "$C/src/vulkan_sdk-$VULKAN_V.tar.xz" b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8
+if [ ! -x "$VK/bin/glslc" ]; then
+  rm -rf "$VK" && mkdir -p "$VK"
+  tar -xJf "$C/src/vulkan_sdk-$VULKAN_V.tar.xz" -C "$VK" --strip-components=2 \
+    "$VULKAN_V/x86_64/bin/glslc" "$VULKAN_V/x86_64/include/vulkan" \
+    "$VULKAN_V/x86_64/include/vk_video" "$VULKAN_V/x86_64/include/spirv" \
+    "$VULKAN_V/x86_64/lib/VulkanLoader" "$VULKAN_V/x86_64/share/cmake/SPIRV-Headers"
+fi
 
 fi
 

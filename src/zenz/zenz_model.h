@@ -53,7 +53,10 @@ namespace mozc::zenz {
 class ZenzModel {
  public:
   struct Options {
-    int n_threads = 4;
+    int n_threads = 4;  // CPU threads
+    // GPU acceleration (Vulkan): the whole model on the GPU, if there is one
+    // and llama.cpp's Vulkan backend loads; else (logged) the CPU.
+    bool gpu = false;
     // Context characters kept from the left / right context.
     int max_left_context_chars = 40;
     int max_right_context_chars = 40;

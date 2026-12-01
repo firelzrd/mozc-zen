@@ -32,14 +32,15 @@
 // (ConvertGreedy per character, with left context) and Space (beam search).
 //
 //   zenz_model_bench MODEL TSV [--threads=N] [--items=N] [--beam=N]
-//                    [--passes=N] [--out=FILE]
+//                    [--passes=N] [--out=FILE] [--gpu]
 //
 // Each pass runs all items; statistics are printed per pass (the first pass
 // includes llama.cpp's lazy GPU pipeline creation), outputs of the last pass
 // go to FILE.
 // TSV rows: left context, reading (katakana), ... (tools/ajimee.tsv).
-// llama.cpp's default n_gpu_layers offloads everything when a GPU backend
-// is built in; GGML_VK_VISIBLE_DEVICES= hides the GPU.
+// --gpu is the product's GPU acceleration: with run-time loaded backends
+// (build.sh), the Vulkan backend next to libllama is loaded and the model
+// runs on its GPU; a static llama.cpp runs on the CPU only.
 
 #include <sys/resource.h>
 
@@ -111,11 +112,12 @@ std::string FirstChars(const std::string& s, size_t n) {
 
 int main(int argc, char** argv) {
   if (argc < 3) {
-    std::fprintf(stderr, "usage: %s MODEL TSV [--threads=N] [--items=N] [--beam=N] [--out=FILE]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s MODEL TSV [--threads=N] [--items=N] [--beam=N] [--out=FILE] [--gpu]\n", argv[0]);
     return 2;
   }
   const std::string model_path = argv[1];
   int threads = 4, items = 1000, beam = 5, passes = 1;
+  bool gpu = false;
   std::string out_path;
   for (int i = 3; i < argc; ++i) {
     const std::string a = argv[i];
@@ -124,6 +126,7 @@ int main(int argc, char** argv) {
     else if (a.rfind("--beam=", 0) == 0) beam = std::atoi(a.c_str() + 7);
     else if (a.rfind("--passes=", 0) == 0) passes = std::atoi(a.c_str() + 9);
     else if (a.rfind("--out=", 0) == 0) out_path = a.substr(6);
+    else if (a == "--gpu") gpu = true;
   }
   struct Row { std::string left, reading; };
   std::vector<Row> rows;
@@ -144,6 +147,7 @@ int main(int argc, char** argv) {
   const auto t0 = Clock::now();
   mozc::zenz::ZenzModel::Options opt;
   opt.n_threads = threads;
+  opt.gpu = gpu;
   auto model = mozc::zenz::ZenzModel::Create(model_path, opt);
   const auto t1 = Clock::now();
   if (!model.ok()) {

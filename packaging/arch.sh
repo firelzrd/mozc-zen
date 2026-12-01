@@ -53,7 +53,8 @@ url=https://github.com/firelzrd/mozc-zen
 license=(BSD-3-Clause LGPL-2.1-or-later MIT Apache-2.0)
 depends=(fcitx5 libpulse qt6-base gcc-libs glibc)
 optdepends=(\"mozc-zen-lm>=$LV: neural conversion (zenz), much more accurate\"
-            \"mozc-zen-voice>=$VV: voice input\")
+            \"mozc-zen-voice>=$VV: voice input\"
+            \"vulkan-icd-loader: GPU acceleration of the conversion (Vulkan)\")
 options=(!strip !debug)"
 LM_FIELDS="pkgdesc=\"Mozc Zen: conversion models (zenz)\"
 url=https://github.com/firelzrd/mozc-zen

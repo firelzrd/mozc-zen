@@ -375,8 +375,8 @@ message Config {
       XSMALL = 1;  // lighter, for slow CPUs
     }
     optional ZenzModel zenz_model = 3 [default = SMALL];
-    // CPU threads of the conversion; 0: automatic, the number of physical
-    // cores.
+    // CPU threads of the conversion (on the CPU; see gpu); 0: automatic,
+    // the number of physical cores.
     optional int32 zenz_threads = 4 [default = 0];
     // Next-phrase completion, offered from this probability (percent).
     optional bool completion = 5 [default = true];
@@ -406,6 +406,9 @@ message Config {
     // or a custom one): the overlay keymap, always applied.
     optional bool henkan_muhenkan_on_off = 17 [default = true];
     reserved 18;  // was disabled_user_dictionary_ids (now <profile>/disabled_user_dictionaries)
+    // GPU acceleration of the conversion (Vulkan); without a usable GPU,
+    // the CPU.
+    optional bool gpu = 19 [default = false];
   }
   optional ZenConfig zen_config = 500;
 

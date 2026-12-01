@@ -52,8 +52,11 @@ cp -a "$ST/main" "$T/main"
 mkdir -p "$T/shlibs/debian"
 printf 'Source: mozc-zen\n\nPackage: fcitx5-mozc-zen\nArchitecture: amd64\n' \
   > "$T/shlibs/debian/control"
-# llama.cpp's libraries are the package's own (in /usr/lib/mozc-zen).
-mapfile -t ELFS < <(find "$T/main" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \))
+# llama.cpp's libraries are the package's own (in /usr/lib/mozc-zen); its
+# Vulkan backend (GPU acceleration, off by default, loaded only then) needs
+# libvulkan1, which is only recommended.
+mapfile -t ELFS < <(find "$T/main" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) \
+                      ! -name libggml-vulkan.so)
 SHLIBS=$(cd "$T/shlibs" && dpkg-shlibdeps -O --ignore-missing-info \
            -l"$T/main/usr/lib/mozc-zen" "${ELFS[@]/#/-e}" 2> /dev/null |
          sed -n 's/^shlibs:Depends=//p')
@@ -75,12 +78,13 @@ control() {  # control ROOT FIELDS...
 control "$T/main" \
   "Package: fcitx5-mozc-zen" "Version: $V-1+$DISTRO" "Architecture: amd64" \
   "Depends: fcitx5, qt6-qpa-plugins, $SHLIBS" \
-  "Recommends: mozc-zen-lm (>= $LV), mozc-zen-voice (>= $VV)" \
-  "Suggests: fcitx5-mozc" \
+  "Recommends: mozc-zen-lm (>= $LV), mozc-zen-voice (>= $VV), libvulkan1" \
+  "Suggests: fcitx5-mozc, mesa-vulkan-drivers" \
   "Description: Mozc Zen: live, neural kana-kanji conversion and voice input
  Japanese input method for fcitx5 based on Mozc. While typing, the text is
  shown converted (spans the model is unsure about stay in kana) and Enter
- commits it. Conversion uses the zenz model on llama.cpp (CPU, AVX2).
+ commits it. Conversion uses the zenz model on llama.cpp (CPU: AVX2 or
+ AVX-512; optionally the GPU through Vulkan).
  Holding Space records speech, recognized on the CPU by ReazonSpeech
  (sherpa-onnx), which is added to the input.
  Installs as \"Mozc Zen\" next to the distribution's Mozc."

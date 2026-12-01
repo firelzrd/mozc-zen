@@ -42,6 +42,7 @@ class Status {
   bool ok_ = true;
   std::string msg_;
 };
+inline Status OkStatus() { return Status(); }
 inline Status NotFoundError(std::string m) { return Status(std::move(m)); }
 inline Status InternalError(std::string m) { return Status(std::move(m)); }
 inline Status UnimplementedError(std::string m) { return Status(std::move(m)); }

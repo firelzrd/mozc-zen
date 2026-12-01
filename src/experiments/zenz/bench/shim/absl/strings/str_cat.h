@@ -32,9 +32,20 @@
 #pragma once
 #include <string>
 #include <string_view>
+#include <type_traits>
 namespace absl {
+namespace internal_shim {
+template <typename T>
+std::string Piece(const T& a) {
+  if constexpr (std::is_arithmetic_v<T>) {
+    return std::to_string(a);
+  } else {
+    return std::string(std::string_view(a));
+  }
+}
+}  // namespace internal_shim
 template <typename... A>
-void StrAppend(std::string* out, const A&... a) { ((*out += std::string_view(a)), ...); }
+void StrAppend(std::string* out, const A&... a) { ((*out += internal_shim::Piece(a)), ...); }
 template <typename... A>
 std::string StrCat(const A&... a) { std::string s; StrAppend(&s, a...); return s; }
 }  // namespace absl

@@ -32,6 +32,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 
 - 変換には、日本語の変換のために学習された言語モデル [zenz](https://huggingface.co/Miwa-Keita)（zenz-v3.2、GPT-2 系）を使います。
   [llama.cpp](https://github.com/ggml-org/llama.cpp) により、CPU だけで動きます。
+  設定で GPU アクセラレーション（Vulkan）を有効にすると、GPU（内蔵 GPU を含む）で変換し、さらに速くなります（初期設定はオフ）。
 - 入力中の文の前にある文章（アプリ側の文章や、直前に確定した文）を文脈として読むので、「高い精度／高い制度」「完了する／官僚する」のような取り違えに強くなっています。
 - 公開の評価データ [AJIMEE-Bench](https://github.com/azooKey/AJIMEE-Bench)（200 問）では、文全体が一度で正しく変換された割合が、Mozc 単体の 52.5% に対して **85.5%** でした。
   評価データと学習データが一部重なっている可能性があり、実際の文章では差が縮まることもあります。
@@ -101,7 +102,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 
 | パッケージ | 内容 | 大きさ |
 |---|---|---|
-| `fcitx5-mozc-zen` | 本体。これだけでも、Mozc の変換でライブ変換などが使えます。 | 約 23 MB |
+| `fcitx5-mozc-zen` | 本体。これだけでも、Mozc の変換でライブ変換などが使えます。 | 約 30 MB |
 | `mozc-zen-lm` | 変換モデル（zenz）。入れると変換の精度が大きく上がり、続きの補完が使えます。 | 約 86 MB |
 | `mozc-zen-voice` | 音声認識のモデル。入れると音声入力が使えます。 | 約 119 MB |
 
@@ -112,6 +113,7 @@ Mozc Zen は非公式のフォークで、Google とは関係がありません�
 
 動作環境：x86-64（AVX2 対応の CPU）、fcitx5。
 古い CPU や低電力の CPU では、設定ツールで変換モデルを軽い方（XSmall）にしてください。
+GPU アクセラレーションには、Vulkan のローダー（Debian / Ubuntu では libvulkan1、Fedora では vulkan-loader、Arch Linux では vulkan-icd-loader）と GPU の Vulkan ドライバー（Mesa など）が必要です。使えないときは、自動で CPU で変換します。
 
 使い方の詳細（キー操作、設定、ユーザーデータの場所など）は [packaging/README](packaging/README) にあります。
 Windows でもキー操作と設定は同じで、設定ツールは入力モードの表示（タスクバーの「あ」など）を右クリックしたメニューから開けます。

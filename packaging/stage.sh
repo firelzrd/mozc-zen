@@ -62,21 +62,28 @@ B="$C/build-$(. /etc/os-release && echo "$ID$VERSION_ID")-$(basename "$CXX")"
 # (from /usr/lib/mozc-zen, next to libllama): ggml builds a CPU backend for
 # each x86-64 level; two are shipped, AVX2 ("haswell", the minimum) and
 # AVX-512 ("icelake"), and zenz picks one by its own list of CPUs
-# (src/zenz/cpu_variant.h). Every library finds the others in its own
+# (src/zenz/cpu_variant.h). The Vulkan backend (GPU acceleration, off by
+# default) is loaded only when that is on; it needs libvulkan.so.1, which
+# the package recommends. Every library finds the others in its own
 # directory ($ORIGIN).
 LP="$B/llama-dl-prefix"
+VK="$C/src/vulkan-sdk-1.4.363.1"
 LLAMA_LIBS="libllama.so libggml.so libggml-base.so"
-LLAMA_BACKENDS="libggml-cpu-haswell.so libggml-cpu-icelake.so"
-if [ ! -f "$LP/lib/libggml-cpu-icelake.so" ]; then
+LLAMA_BACKENDS="libggml-cpu-haswell.so libggml-cpu-icelake.so libggml-vulkan.so"
+if [ ! -f "$LP/lib/libggml-vulkan.so" ]; then
   rm -rf "$B/llama-dl"
-  CC="$CC" CXX="$CXX" cmake -S "$L" -B "$B/llama-dl" \
+  VULKAN_SDK="$VK" CC="$CC" CXX="$CXX" cmake -S "$L" -B "$B/llama-dl" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON \
     -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+    -DGGML_VULKAN=ON -DVulkan_INCLUDE_DIR="$VK/include" \
+    -DVulkan_LIBRARY="$VK/lib/VulkanLoader/lib/libvulkan.so" \
+    -DVulkan_GLSLC_EXECUTABLE="$VK/bin/glslc" \
+    -DSPIRV-Headers_DIR="$VK/share/cmake/SPIRV-Headers" \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' \
     -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF \
     -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF \
     -DLLAMA_BUILD_COMMON=OFF > /dev/null
-  cmake --build "$B/llama-dl" -j"$(nproc)" --target llama > /dev/null
+  VULKAN_SDK="$VK" cmake --build "$B/llama-dl" -j"$(nproc)" --target llama > /dev/null
   rm -rf "$LP" && mkdir -p "$LP/include" "$LP/lib"
   cp "$L/include/llama.h" "$L/ggml/include/"*.h "$LP/include/"
   for f in $LLAMA_LIBS; do cp -a "$B/llama-dl/bin/$f"* "$LP/lib/"; done

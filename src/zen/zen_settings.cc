@@ -59,6 +59,7 @@ void ReadZenConfig(ZenSettings& settings) {
   if (zen.zenz_threads() > 0) {
     settings["zenz_threads"] = std::to_string(zen.zenz_threads());
   }
+  settings["zenz_gpu"] = flag(zen.gpu());
   settings["completion"] = flag(zen.completion());
   settings["completion_threshold"] =
       std::to_string(zen.completion_threshold_percent() / 100.0);

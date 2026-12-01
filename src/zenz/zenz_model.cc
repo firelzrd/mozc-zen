@@ -237,6 +237,49 @@ bool LoadCpuBackend() {
   }();
   return loaded;
 }
+
+// Loads the Vulkan backend once; its GPU (a discrete one first, else an
+// integrated one), or null if there is none or Vulkan is missing.
+ggml_backend_dev_t LoadGpu() {
+  static ggml_backend_dev_t const gpu = []() -> ggml_backend_dev_t {
+#ifdef _WIN32
+    constexpr absl::string_view kLibrary = "ggml-vulkan.dll";
+#else   // _WIN32
+    constexpr absl::string_view kLibrary = "libggml-vulkan.so";
+#endif  // _WIN32
+    const std::string path = absl::StrCat(LlamaLibraryDir(), "/", kLibrary);
+    ggml_backend_reg_t reg = ggml_backend_load(path.c_str());
+    if (reg == nullptr) {
+      LOG(WARNING) << "zenz: GPU: cannot load " << path
+                   << " (no Vulkan loader or driver?): using the CPU";
+      return nullptr;
+    }
+    ggml_backend_dev_t best = nullptr;
+    for (size_t i = 0; i < ggml_backend_reg_dev_count(reg); ++i) {
+      ggml_backend_dev_t dev = ggml_backend_reg_dev_get(reg, i);
+      const enum ggml_backend_dev_type type = ggml_backend_dev_type(dev);
+      LOG(INFO) << "zenz: Vulkan device " << ggml_backend_dev_name(dev) << ": "
+                << ggml_backend_dev_description(dev) << " ("
+                << (type == GGML_BACKEND_DEVICE_TYPE_GPU    ? "GPU"
+                    : type == GGML_BACKEND_DEVICE_TYPE_IGPU ? "integrated GPU"
+                                                            : "other")
+                << ")";
+      if (type == GGML_BACKEND_DEVICE_TYPE_GPU) {
+        if (best == nullptr ||
+            ggml_backend_dev_type(best) != GGML_BACKEND_DEVICE_TYPE_GPU) {
+          best = dev;
+        }
+      } else if (type == GGML_BACKEND_DEVICE_TYPE_IGPU && best == nullptr) {
+        best = dev;
+      }
+    }
+    if (best == nullptr) {
+      LOG(WARNING) << "zenz: GPU: no Vulkan GPU: using the CPU";
+    }
+    return best;
+  }();
+  return gpu;
+}
 #endif  // MOZC_LLAMA_BACKEND_DL
 
 // log-sum-exp over the logits.
@@ -271,13 +314,18 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
     return absl::InternalError("no llama.cpp CPU backend");
   }
 
+  // GPU acceleration: all layers on the GPU (Vulkan), else none.
+  ggml_backend_dev_t gpu = nullptr;
+  if (options.gpu) {
+#ifdef MOZC_LLAMA_BACKEND_DL
+    gpu = LoadGpu();
+#else   // MOZC_LLAMA_BACKEND_DL
+    LOG(WARNING) << "zenz: GPU: llama.cpp without run-time backends: "
+                    "using the CPU";
+#endif  // MOZC_LLAMA_BACKEND_DL
+  }
   auto impl = std::make_unique<Impl>();
   impl->options = options;
-  llama_model_params mp = llama_model_default_params();
-  impl->model = llama_model_load_from_file(gguf_path.c_str(), mp);
-  if (!impl->model) {
-    return absl::NotFoundError(absl::StrCat("cannot load zenz model: ", gguf_path));
-  }
   // Enough sequences for two banks of beams plus the prompt.
   constexpr int kMaxBeam = 8;
   impl->n_seq_max = 2 * kMaxBeam + 1;
@@ -289,10 +337,36 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
   cp.n_threads = options.n_threads;
   cp.n_threads_batch = options.n_threads;
   cp.kv_unified = true;
-  impl->ctx = llama_init_from_model(impl->model, cp);
-  if (!impl->ctx) {
-    return absl::InternalError("cannot create llama context");
+  // Loads the model and its context on `device` (null: the CPU).
+  auto load = [&](ggml_backend_dev_t device) -> absl::Status {
+    if (impl->ctx) llama_free(impl->ctx);
+    if (impl->model) llama_model_free(impl->model);
+    impl->ctx = nullptr;
+    impl->model = nullptr;
+    ggml_backend_dev_t devices[] = {device, nullptr};
+    llama_model_params mp = llama_model_default_params();
+    mp.devices = devices;  // only `device`, or none
+    mp.n_gpu_layers = device != nullptr ? 999 : 0;
+    mp.split_mode = LLAMA_SPLIT_MODE_NONE;
+    mp.main_gpu = 0;
+    impl->model = llama_model_load_from_file(gguf_path.c_str(), mp);
+    if (!impl->model) {
+      return absl::NotFoundError(
+          absl::StrCat("cannot load zenz model: ", gguf_path));
+    }
+    impl->ctx = llama_init_from_model(impl->model, cp);
+    if (!impl->ctx) {
+      return absl::InternalError("cannot create llama context");
+    }
+    return absl::OkStatus();
+  };
+  absl::Status status = load(gpu);
+  if (!status.ok() && gpu != nullptr) {
+    LOG(WARNING) << "zenz: GPU: " << status.message() << ": using the CPU";
+    gpu = nullptr;
+    status = load(nullptr);
   }
+  if (!status.ok()) return status;
   impl->vocab = llama_model_get_vocab(impl->model);
   impl->n_vocab = llama_vocab_n_tokens(impl->vocab);
   for (int i = 0; i < impl->n_vocab; ++i) {
@@ -301,7 +375,12 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
       break;
     }
   }
-  LOG(INFO) << "zenz model loaded: " << gguf_path << " vocab=" << impl->n_vocab;
+  LOG(INFO) << "zenz model loaded: " << gguf_path << " vocab=" << impl->n_vocab
+            << " on "
+            << (gpu != nullptr ? absl::StrCat("GPU (Vulkan) ",
+                                              ggml_backend_dev_description(gpu))
+                               : absl::StrCat("CPU, ", options.n_threads,
+                                              " threads"));
   return std::unique_ptr<ZenzModel>(new ZenzModel(std::move(impl)));
 }
 

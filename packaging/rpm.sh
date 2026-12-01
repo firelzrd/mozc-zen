@@ -68,9 +68,10 @@ cat > "$T/mozc-zen.spec" <<SPEC
 $COMMON
 
 # llama.cpp's libraries in /usr/lib/mozc-zen are private: not provided to
-# other packages, and required only from this one.
+# other packages, and required only from this one. Its Vulkan backend (GPU
+# acceleration, off by default) needs the Vulkan loader, only recommended.
 %global __provides_exclude_from ^/usr/lib/mozc-zen/.*\$
-%global __requires_exclude ^lib(llama|ggml).*\$
+%global __requires_exclude ^lib(llama|ggml|vulkan).*\$
 
 Name: fcitx5-mozc-zen
 Version: $V
@@ -81,12 +82,14 @@ URL: https://github.com/firelzrd/mozc-zen
 Requires: fcitx5
 Recommends: mozc-zen-lm >= $LV
 Recommends: mozc-zen-voice >= $VV
+Recommends: vulkan-loader
 
 %description
 Japanese input method for fcitx5 based on Mozc. While typing, the text is
 shown converted and Enter commits it. Conversion uses the zenz model on
-llama.cpp (CPU, AVX2). Holding Space records speech, recognized on the CPU by
-ReazonSpeech (sherpa-onnx), which is added to the input.
+llama.cpp (CPU: AVX2 or AVX-512; optionally the GPU through Vulkan). Holding
+Space records speech, recognized on the CPU by ReazonSpeech (sherpa-onnx),
+which is added to the input.
 
 %install
 cp -a $ST/main/. %{buildroot}/

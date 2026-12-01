@@ -730,6 +730,10 @@
         <translation>変換 CPU スレッド数:</translation>
     </message>
     <message>
+        <source>GPU acceleration (Vulkan)</source>
+        <translation>GPU アクセラレーション（Vulkan）</translation>
+    </message>
+    <message>
         <source>Offer completions from:</source>
         <translation>補完を出す確かさの下限:</translation>
     </message>
