@@ -197,12 +197,10 @@ MozcEngine::MozcEngine(Instance* instance)
   toolAction_.setLongText(_("Mozc Zen Settings"));
   toolAction_.setIcon("fcitx_mozc_tool");
 
-  int i = 0;
   for (auto& modeAction : modeActions_) {
     instance_->userInterfaceManager().registerAction(
-        kPropCompositionModes[i].name, modeAction.get());
+        kPropCompositionModes[modeAction->mode()].name, modeAction.get());
     toolMenu_.addAction(modeAction.get());
-    i++;
   }
 
   separatorAction_.setSeparator(true);

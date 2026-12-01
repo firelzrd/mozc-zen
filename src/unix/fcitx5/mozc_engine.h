@@ -115,6 +115,7 @@ class MozcModeSubAction : public SimpleAction {
   MozcModeSubAction(MozcEngine* engine, mozc::commands::CompositionMode mode);
   bool isChecked(fcitx::InputContext* ic) const override;
   void activate(fcitx::InputContext* ic) override;
+  mozc::commands::CompositionMode mode() const { return mode_; }
 
  private:
   MozcEngine* engine_;
