@@ -582,7 +582,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_zenz_model_ = new QComboBox;
   zen_zenz_model_->addItem(tr("Small (standard)"));
   zen_zenz_model_->addItem(tr("XSmall (for slow CPUs)"));
-  zen_zenz_model_->addItem(tr("Medium (for the GPU)"));
+  zen_zenz_model_->addItem(tr("Medium (more accurate; a fast CPU or the GPU)"));
   // Medium is a separate download: choosing it without its file offers to
   // download it (only when the user chooses it, not when settings load).
   connect(zen_zenz_model_, &QComboBox::activated, this,

@@ -706,8 +706,8 @@
         <translation>XSmall（遅いCPU向け）</translation>
     </message>
     <message>
-        <source>Medium (for the GPU)</source>
-        <translation>Medium（GPU向け）</translation>
+        <source>Medium (more accurate; a fast CPU or the GPU)</source>
+        <translation>Medium（高精度。速い CPU か GPU 向け）</translation>
     </message>
     <message>
         <source>Administrator authorization was cancelled or refused.</source>
