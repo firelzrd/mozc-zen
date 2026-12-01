@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -9880,6 +9881,76 @@ TEST_F(SessionTest, DeleteHistory) {
   EXPECT_TRUE(SendKey("Ctrl Delete", &session, &command));
   EXPECT_EQ(session.context().state(), ImeContext::COMPOSITION);
   EXPECT_PREEDIT("でｌ", command);
+}
+
+// Mozc Zen: the footer names the key that deletes a history prediction in
+// the current keymap, and is not shown when no key does.
+TEST_F(SessionTest, DeleteHistoryFooterFollowsTheKeymap) {
+  constexpr absl::string_view kTable =
+      "status\tkey\tcommand\n"
+      "Precomposition\tA\tInsertCharacter\n"
+      "Composition\tA\tInsertCharacter\n";
+  struct Case {
+    absl::string_view rules;
+    absl::string_view label;  // empty: none
+    absl::string_view key;    // the key that deletes
+  };
+  for (const Case& c : {
+           // A custom keymap without the rule: nothing deletes, no footer.
+           Case{"", "", ""},
+           // The key gives way to the prediction's own use of it.
+           Case{"Conversion\tCtrl Delete\tDeleteSelectedCandidate\n"
+                "Prediction\tCtrl Delete\tCancel\n",
+                "", ""},
+           Case{"Prediction\tCtrl Delete\tDeleteSelectedCandidate\n",
+                "Ctrl+Delで履歴から削除", "Ctrl Delete"},
+           // The conversion's rule, which the prediction falls back to.
+           Case{"Conversion\tCtrl Delete\tDeleteSelectedCandidate\n",
+                "Ctrl+Delで履歴から削除", "Ctrl Delete"},
+           // Another key is named.
+           Case{"Prediction\tCtrl d\tDeleteSelectedCandidate\n",
+                "Ctrl+Dで履歴から削除", "Ctrl d"},
+       }) {
+    SCOPED_TRACE(c.rules);
+    MockEngine engine;
+    std::shared_ptr<MockConverter> converter =
+        CreateEngineConverterMock(&engine);
+    config::Config config;
+    config.set_session_keymap(config::Config::CUSTOM);
+    config.set_custom_keymap_table(absl::StrCat(kTable, c.rules));
+    Session session(engine);
+    session.SetConfig(config);
+    session.SetKeyMapManager(std::make_shared<keymap::KeyMapManager>(config));
+    InitSessionToPrecomposition(&session);
+
+    Segments segments;
+    Segment* segment = segments.add_segment();
+    segment->set_key("delete");
+    converter::Candidate* candidate = segment->add_candidate();
+    candidate->value = "DeleteHistory";
+    candidate->attributes = converter::Attribute::USER_HISTORY_PREDICTION;
+    EXPECT_CALL(*converter, StartPredictionWithPreviousSuggestion(_, _, _))
+        .WillRepeatedly(DoAll(SetArgPointee<2>(segments), Return(true)));
+
+    commands::Command command;
+    EXPECT_TRUE(SendKey("A", &session, &command));
+    command.Clear();
+    EXPECT_TRUE(session.PredictAndConvert(&command));
+    ASSERT_TRUE(command.output().has_candidate_window());
+    const commands::CandidateWindow& window =
+        command.output().candidate_window();
+    ASSERT_TRUE(window.candidate(0).annotation().deletable());
+    const commands::Footer& footer = window.footer();
+    if (c.label.empty()) {
+      EXPECT_FALSE(footer.has_label());
+      continue;
+    }
+    EXPECT_EQ(footer.label(), c.label);
+    EXPECT_CALL(*converter, DeleteCandidateFromHistory(_, 0, 0))
+        .WillOnce(Return(true));
+    EXPECT_TRUE(SendKey(c.key, &session, &command));
+    EXPECT_EQ(session.context().state(), ImeContext::COMPOSITION);
+  }
 }
 
 TEST_F(SessionTest, SendKeyWithKeyStringDirect) {

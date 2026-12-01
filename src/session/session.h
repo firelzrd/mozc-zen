@@ -383,6 +383,9 @@ class Session {
   // Fill command's output according to the current state.
   void OutputFromState(mozc::commands::Command* command);
   void Output(mozc::commands::Command* command);
+  // Names in the footer the key that deletes the chosen candidate from the
+  // history in the current keymap, or drops that line if no key does.
+  void ShowDeleteKeyOfKeymap(mozc::commands::Command* command) const;
   void OutputMode(mozc::commands::Command* command) const;
   void OutputComposition(mozc::commands::Command* command) const;
   void OutputKey(mozc::commands::Command* command) const;

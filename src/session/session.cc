@@ -48,6 +48,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
@@ -60,6 +61,7 @@
 #include "composer/table.h"
 #include "engine/engine_converter_interface.h"
 #include "engine/engine_interface.h"
+#include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "session/ime_context.h"
@@ -2975,6 +2977,58 @@ void Session::Output(commands::Command* command) {
   OutputMode(command);
   context_->mutable_converter()->PopOutput(context_->composer(),
                                            command->mutable_output());
+  ShowDeleteKeyOfKeymap(command);
+}
+
+// The footer's "Ctrl+Delで履歴から削除" (engine_output.cc) as the keymap of
+// the current state has it: the key bound to DeleteSelectedCandidate there,
+// or no such line if none is.
+void Session::ShowDeleteKeyOfKeymap(commands::Command* command) const {
+  commands::Output* output = command->mutable_output();
+  if (!output->has_candidate_window() ||
+      !output->candidate_window().footer().has_label()) {
+    return;
+  }
+  const commands::CandidateWindow& window = output->candidate_window();
+  bool deletable = false;
+  for (const commands::CandidateWindow::Candidate& candidate :
+       window.candidate()) {
+    if (candidate.index() == window.focused_index()) {
+      deletable = candidate.annotation().deletable();
+      break;
+    }
+  }
+  if (!deletable) return;
+  const keymap::KeyMapManager& keymap = context_->GetKeyMapManager();
+  constexpr absl::string_view kCommand = "DeleteSelectedCandidate";
+  const std::vector<std::string> names =
+      context_->converter().CheckState(EngineConverterInterface::PREDICTION)
+          ? keymap.GetPredictionKeyNames(kCommand)
+          : keymap.GetConversionKeyNames(kCommand);
+  commands::Footer* footer =
+      output->mutable_candidate_window()->mutable_footer();
+  if (names.empty()) {
+    footer->clear_label();
+    return;
+  }
+  // Ctrl+Delete keeps the engine's wording (which names it as the platform's
+  // keyboard does).
+  for (const std::string& name : names) {
+    if (absl::AsciiStrToLower(name) == "ctrl delete") return;
+  }
+  std::vector<std::string> parts;
+  for (absl::string_view part :
+       absl::StrSplit(names.front(), ' ', absl::SkipEmpty())) {
+    const std::string lower = absl::AsciiStrToLower(part);
+    if (lower == "delete") {
+      parts.push_back("Del");
+    } else if (part.size() == 1) {
+      parts.push_back(absl::AsciiStrToUpper(part));
+    } else {
+      parts.push_back(std::string(part));
+    }
+  }
+  footer->set_label(absl::StrCat(absl::StrJoin(parts, "+"), "で履歴から削除"));
 }
 
 
