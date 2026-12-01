@@ -402,7 +402,7 @@ message Config {
     // Live conversion: when the input grows past this many characters, the
     // finished sentences before the last two are committed by themselves.
     optional bool auto_commit = 14 [default = true];
-    optional int32 auto_commit_chars = 15 [default = 80];
+    optional int32 auto_commit_chars = 15 [default = 40];
     // Live conversion: while the cut point is placed, the key that cancels
     // it is shown ("Esc 解除").
     optional bool cut_guide = 16 [default = true];
