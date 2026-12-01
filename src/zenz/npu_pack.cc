@@ -97,13 +97,16 @@ float HalfToFloat(uint16_t h) {
 }  // namespace
 
 bool Shape::Valid() const {
-  return (heads == 8 || heads == 12 || heads == 16) && d == 64 * heads && d % kTileInputs == 0 &&
+  return (heads == 8 || heads == 12 || heads == 16) && columns >= 1 && columns <= 8 &&
+         heads % columns == 0 && heads / columns <= 4 && d == 64 * heads && d % kTileInputs == 0 &&
          ff == 4 * d && layers > 0 && vocab > 0 && vocab <= kPaddedVocab &&
          kPaddedVocab % (2 * Step()) == 0;
 }
 
 std::vector<std::vector<int>> Shape::Lanes() const {
   switch (CoresPerColumn()) {
+    case 1:
+      return {{0}};
     case 2:
       return {{0}, {1}};
     case 3:
@@ -124,8 +127,8 @@ int Shape::SegmentTiles(int seg) const {
 size_t Shape::BlobBytes() const {
   size_t lane_tiles = 0;  // per core
   for (int seg = -1; seg < layers; ++seg) lane_tiles += SegmentTiles(seg);
-  // all cores: 4 columns x cores per column
-  return lane_tiles * 4 * CoresPerColumn() * kTileBytes;
+  // all cores: columns x cores per column
+  return lane_tiles * columns * CoresPerColumn() * kTileBytes;
 }
 
 Q8Matrix QuantizeQ8(const float* w, int rows, int cols) {
@@ -311,7 +314,7 @@ bool Pack(const Shape& shape, const Source& source, uint8_t* blob, float* embed,
     lane_bytes_per_core += static_cast<size_t>(shape.SegmentTiles(seg)) * kTileBytes;
   }
   uint8_t* base = blob;
-  for (int c = 0; c < 4; ++c) {
+  for (int c = 0; c < shape.columns; ++c) {
     for (const auto& cores : shape.Lanes()) {
       lanes.push_back({c, cores, base});
       base += lane_bytes_per_core * cores.size();

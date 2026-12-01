@@ -423,7 +423,7 @@ if __name__ == "__main__":
                 f"kv_floats {cfg.kv_floats()}\nkv_ptile_floats {cfg.kv_ptile_floats()}\n"
                 f"kv_layer_floats {cfg.kv_layer_floats()}\nslots {cfg.NS}\nnb {cfg.NB}\nheads {cfg.H}\n"
                 f"nxt {cfg.NXT}\nxf {cfg.xf()}\nlog_floats {cfg.LOG0 * cfg.OBJ + cfg.L * cfg.LOGL}\npiece {cfg.P}\n"
-                f"io_floats {cfg.io_floats()}\nvocab {o.vocab}\nweights_bytes {size}\n")
+                f"io_floats {cfg.io_floats()}\nvocab {o.vocab}\nweights_bytes {size}\ncols 4\n")
     if not o.no_build:
         build(cfg, o.out)
     print("ok", size, cfg.kv_floats(), cfg.io_floats())

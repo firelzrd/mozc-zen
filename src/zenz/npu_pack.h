@@ -56,20 +56,23 @@ inline constexpr size_t kTileFloats = kTileBytes / 4;
 // H = 8, 12 and 16 heads).
 inline constexpr int kPaddedVocab = 6144;
 
-// A GPT-2 model's shape (the engine's design has one per shape).
+// A GPT-2 model's shape (the engine's design has one per shape), and the
+// array columns the design uses (4 on XDNA1; XDNA2 designs may use up to 8).
 struct Shape {
   int layers = 0;
   int d = 0;       // embedding width, 64 per head
   int ff = 0;      // feed-forward width
   int heads = 0;
   int vocab = 0;
+  int columns = 4;
 
   bool Valid() const;
-  int CoresPerColumn() const { return heads / 4; }
+  int CoresPerColumn() const { return heads / columns; }
   int Kt() const { return d / kTileInputs; }   // input tiles of d
   int Kf() const { return ff / kTileInputs; }  // input tiles of ff
   int Step() const { return heads * 16; }      // rows of a GEMV step
-  // The weight lanes of a column (two), as its cores (chain positions).
+  // The weight lanes of a column (one or two), as its cores (chain
+  // positions).
   std::vector<std::vector<int>> Lanes() const;
   // Tiles a core streams in weight segment seg (-1: the first layer's
   // first part; l: layer l's rest, the next layer's first part or the

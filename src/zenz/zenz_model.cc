@@ -190,6 +190,7 @@ struct ZenzModel::Impl {
     decltype(&zenz_npu_load) load = nullptr;
     int n_slots = 0;
     int n_ctx = 0;  // positions of a slot
+    int columns = 4;  // of the array its design uses (meta.txt "cols")
     // Per slot: the tokens whose entries it holds (positions 0 ..), kept
     // after a removal for later copies, and the sequence's length.
     std::vector<std::vector<llama_token>> tokens;
@@ -643,6 +644,7 @@ std::string NpuGeneration() {
 bool ZenzModel::Impl::LoadNpuWeights(Npu* n, const std::string& gguf_path,
                                      std::string* error) {
   npu::Shape shape;
+  shape.columns = n->columns;
   if (!npu::ReadShape(gguf_path, &shape, error)) return false;
   size_t bytes = 0, floats = 0;
   auto* blob = static_cast<uint8_t*>(n->weights(n->npu, &bytes));
@@ -684,6 +686,14 @@ void ZenzModel::Impl::OpenNpu(const std::string& gguf_path,
     if (exists(d + "/meta.txt")) dir = d;
   }
   auto n = std::make_unique<Npu>();
+  if (std::FILE* f = std::fopen((dir + "/meta.txt").c_str(), "r")) {
+    char key[64];
+    long long value;
+    while (std::fscanf(f, "%63s %lld", key, &value) == 2) {
+      if (std::strcmp(key, "cols") == 0) n->columns = static_cast<int>(value);
+    }
+    std::fclose(f);
+  }
   std::string error;
   if (!exists(dir + "/meta.txt")) {
     error = "no engine for this model";

@@ -32,11 +32,12 @@
 // (experiments/npu/zenz_npu.py --pack on the npu branch) writes them, to
 // compare them byte for byte.
 //
-//   npu_pack_main MODEL.gguf OUT_DIR
+//   npu_pack_main MODEL.gguf OUT_DIR [COLUMNS (4)]
 //   (build: build.sh LLAMA_PREFIX OUT)
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -45,14 +46,15 @@
 #include "zenz/npu_weights.h"
 
 int main(int argc, char** argv) {
-  if (argc != 3) {
-    std::fprintf(stderr, "usage: %s MODEL.gguf OUT_DIR\n", argv[0]);
+  if (argc != 3 && argc != 4) {
+    std::fprintf(stderr, "usage: %s MODEL.gguf OUT_DIR [COLUMNS]\n", argv[0]);
     return 2;
   }
   namespace npu = mozc::zenz::npu;
   const auto t0 = std::chrono::steady_clock::now();
   npu::Shape shape;
   std::string error;
+  if (argc == 4) shape.columns = std::atoi(argv[3]);
   if (!npu::ReadShape(argv[1], &shape, &error)) {
     std::fprintf(stderr, "%s\n", error.c_str());
     return 1;

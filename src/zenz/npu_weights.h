@@ -42,6 +42,8 @@ namespace mozc::zenz::npu {
 // they are packed, a layer at a time.
 // Returns false (and *error) if the file cannot be read or the model has
 // another architecture or shape than the engine's designs support.
+// ReadShape sets the model's part of *shape (its columns are the design's,
+// as the caller set them).
 bool ReadShape(const std::string& gguf_path, Shape* shape, std::string* error);
 bool PackFromGguf(const std::string& gguf_path, const Shape& shape,
                   uint8_t* blob, float* embed, std::string* error);

@@ -15,3 +15,4 @@ piece 32
 io_floats 132096
 vocab 6000
 weights_bytes 101578752
+cols 4

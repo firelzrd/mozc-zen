@@ -48,6 +48,18 @@ TEST(NpuPackTest, BlobSizesOfTheShippedShapes) {
   EXPECT_EQ((Shape{6, 512, 2048, 8, 6000}).EmbedFloats() * 4, 14385152u);
 }
 
+TEST(NpuPackTest, WiderDesigns) {
+  // XDNA2: 8 columns of one core (xsmall), 6 of two (small); blobs of the
+  // same size as on 4 columns, laid out per column.
+  EXPECT_TRUE((Shape{6, 512, 2048, 8, 6000, 8}).Valid());
+  EXPECT_TRUE((Shape{12, 768, 3072, 12, 6000, 6}).Valid());
+  EXPECT_FALSE((Shape{12, 768, 3072, 12, 6000, 8}).Valid());  // 12 % 8
+  EXPECT_FALSE((Shape{6, 512, 2048, 8, 6000, 1}).Valid());    // 8 cores a column
+  EXPECT_EQ((Shape{6, 512, 2048, 8, 6000, 8}).BlobBytes(), 25030656u);
+  EXPECT_EQ((Shape{12, 768, 3072, 12, 6000, 6}).BlobBytes(), 101578752u);
+  EXPECT_EQ((Shape{6, 512, 2048, 8, 6000, 8}).Lanes().size(), 1u);
+}
+
 TEST(NpuPackTest, OnlyTheDesignsShapes) {
   EXPECT_TRUE((Shape{6, 512, 2048, 8, 6000}).Valid());
   EXPECT_FALSE((Shape{6, 256, 1024, 4, 6000}).Valid());   // 4 heads
