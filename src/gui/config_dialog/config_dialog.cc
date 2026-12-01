@@ -32,16 +32,20 @@
 #include "gui/config_dialog/config_dialog.h"
 
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDir>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QStandardItemModel>
 #include <QStyle>
 #include <QUrl>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <cstdint>
 #include <istream>
@@ -55,6 +59,7 @@
 #include "absl/strings/string_view.h"
 #include "base/config_file_stream.h"
 #include "base/environ.h"
+#include "base/file_util.h"
 #include "base/port.h"
 #include "base/run_level.h"
 #include "base/system_util.h"
@@ -583,10 +588,24 @@ void ConfigDialog::SetUpZenTab() {
   zen_zenz_model_->addItem(tr("Small (standard)"));
   zen_zenz_model_->addItem(tr("XSmall (for slow CPUs)"));
   zen_zenz_model_->addItem(tr("Medium (more accurate; a fast CPU or the GPU)"));
-  // Medium is a separate download: choosing it without its file offers to
-  // download it (only when the user chooses it, not when settings load).
-  connect(zen_zenz_model_, &QComboBox::activated, this,
-          &ConfigDialog::SelectZenModel);
+  // Medium is a separate download: without its file, it cannot be chosen.
+  zen_medium_download_ = new QPushButton(tr("Download..."));
+  zen_medium_remove_ = new QPushButton(tr("Delete"));
+  zen_medium_folder_ = new QPushButton(tr("Open Folder"));
+  zen_medium_status_ = new QLabel;
+  zen_medium_status_->setTextFormat(Qt::PlainText);
+  zen_medium_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  zen_medium_link_ = new QLabel;
+  zen_medium_link_->setTextFormat(Qt::RichText);
+  zen_medium_link_->setTextInteractionFlags(Qt::TextBrowserInteraction);
+  zen_medium_link_->setOpenExternalLinks(true);
+  connect(zen_medium_download_, &QPushButton::clicked, this,
+          &ConfigDialog::DownloadZenMedium);
+  connect(zen_medium_remove_, &QPushButton::clicked, this,
+          &ConfigDialog::RemoveZenMedium);
+  connect(zen_medium_folder_, &QPushButton::clicked, this,
+          &ConfigDialog::OpenZenDownloadFolder);
+  UpdateZenMediumState();
   zen_zenz_threads_ = ZenSpinBox(0, 32, QString());
   zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
@@ -637,6 +656,20 @@ void ConfigDialog::SetUpZenTab() {
   form->addRow(zen_live_conversion_);
   form->addRow(zen_zenz_);
   form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
+  {
+    auto* medium = new QWidget;
+    auto* rows = new QVBoxLayout(medium);
+    rows->setContentsMargins(0, 0, 0, 0);
+    auto* buttons = new QHBoxLayout;
+    buttons->addWidget(zen_medium_download_);
+    buttons->addWidget(zen_medium_remove_);
+    buttons->addWidget(zen_medium_folder_);
+    buttons->addStretch(1);
+    rows->addLayout(buttons);
+    rows->addWidget(zen_medium_status_);
+    rows->addWidget(zen_medium_link_);
+    form->addRow(tr("Medium model:"), medium);
+  }
   form->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
   form->addRow(restarts(zen_gpu_));
   // Committing and editing.
@@ -674,10 +707,64 @@ QString ZenDownloadDirForDisplay() {
       QString::fromStdString(zen::ZenDownloadDir()));
 }
 
+QString ZenMediumUrl() {
+  return ZenModelDownload::Url(zen::kZenzMediumModel).toString();
+}
+
 // "about 333 MB"
 QString ZenMediumMegabytes() {
   return QString::number((zen::kZenzMediumModel.size + 500000) / 1000000);
 }
+
+}  // namespace
+
+void ConfigDialog::UpdateZenMediumState() {
+  const zen::ZenModelFile& medium = zen::kZenzMediumModel;
+  const std::string found = zen::FindZenDataFile(medium.name);
+  const bool downloaded =
+      !found.empty() &&
+      found == FileUtil::JoinPath(zen::ZenDownloadDir(), medium.name);
+  if (auto* model =
+          qobject_cast<QStandardItemModel*>(zen_zenz_model_->model())) {
+    QStandardItem* item = model->item(kZenMediumIndex);
+    item->setEnabled(!found.empty());
+    if (found.empty()) {
+      item->setText(tr("Medium (not installed: zenz-medium.gguf)"));
+      item->setToolTip(tr("The Medium model is not installed with Mozc Zen. "
+                          "Without its file zenz-medium.gguf among the "
+                          "conversion models, Small is used."));
+    } else {
+      item->setText(tr("Medium (more accurate; a fast CPU or the GPU)"));
+      item->setToolTip(QString());
+    }
+  }
+  zen_medium_download_->setVisible(found.empty());
+  zen_medium_remove_->setVisible(downloaded);
+  if (found.empty()) {
+    zen_medium_status_->setText(tr("Not installed (about %1 MB). Folder: %2")
+                                    .arg(ZenMediumMegabytes(),
+                                         ZenDownloadDirForDisplay()));
+  } else {
+    zen_medium_status_->setText(
+        tr("Installed: %1")
+            .arg(QDir::toNativeSeparators(QString::fromStdString(found))));
+  }
+  // Where the file comes from, for downloading it elsewhere (no network
+  // here): the URL is the link's (and its tooltip).
+  const QUrl url = ZenModelDownload::Url(zen::kZenzMediumModel);
+  zen_medium_link_->setVisible(found.empty());
+  zen_medium_link_->setText(
+      tr("Source: <a href=\"%1\">%2</a>")
+          .arg(url.toString().toHtmlEscaped(),
+               (url.host() + url.path().section('/', 0, 2)).toHtmlEscaped()));
+  zen_medium_link_->setToolTip(
+      url.toString() + "\n" +
+      tr("Without a network connection here, download the file elsewhere "
+         "and, as an administrator, put it in the folder as "
+         "zenz-medium.gguf."));
+}
+
+namespace {
 
 // Why the model helper did not succeed.
 QString ZenModelHelperError(int code) {
@@ -711,41 +798,25 @@ QString ZenModelHelperError(int code) {
 
 }  // namespace
 
-void ConfigDialog::SelectZenModel(int index) {
-  // Medium without its file: offered for download; when it is not installed
-  // after all, the previous choice comes back.
-  if (index == kZenMediumIndex &&
-      zen::FindZenDataFile(zen::kZenzMediumModel.name).empty() &&
-      !DownloadZenMedium()) {
-    zen_zenz_model_->setCurrentIndex(zen_zenz_model_index_);
-    return;
-  }
-  zen_zenz_model_index_ = index;
-}
-
-bool ConfigDialog::DownloadZenMedium() {
+void ConfigDialog::DownloadZenMedium() {
   const zen::ZenModelFile& medium = zen::kZenzMediumModel;
   const QUrl url = ZenModelDownload::Url(medium);
-  QMessageBox confirm(
-      QMessageBox::Question, windowTitle(),
-      tr("The Medium model is not installed. Download it (about %1 MB)?")
-          .arg(ZenMediumMegabytes()),
-      QMessageBox::Ok | QMessageBox::Cancel, this);
-  // The license line, its name linked to the GGUF repository (whose model
-  // card credits the original and states the license).
+  QMessageBox confirm(QMessageBox::Question, windowTitle(),
+                      tr("Download the Medium conversion model?"),
+                      QMessageBox::Ok | QMessageBox::Cancel, this);
   confirm.setInformativeText(
-      tr("<a href=\"%1\">zenz-v2.5-medium</a> by Keita Miwa, CC BY-SA 4.0")
-          .arg(QStringLiteral(
-              "https://huggingface.co/firelzrd/zenz-v2.5-medium-GGUF")));
-  if (auto* license = confirm.findChild<QLabel*>(
-          QStringLiteral("qt_msgbox_informativelabel"))) {
-    license->setTextFormat(Qt::RichText);
-    license->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    license->setOpenExternalLinks(true);
-  }
+      tr("From: %1\n"
+         "Size: about %2 MB\n"
+         "License: zenz-v2.5-medium by Keita Miwa, CC BY-SA 4.0 (converted "
+         "to GGUF q8_0 in the repository above)\n"
+         "Installed in: %3, for all users (administrator rights are "
+         "needed)")
+          .arg(url.toString(), ZenMediumMegabytes(),
+               ZenDownloadDirForDisplay()));
+  confirm.setTextInteractionFlags(Qt::TextSelectableByMouse);
   confirm.button(QMessageBox::Ok)->setText(tr("Download"));
   confirm.button(QMessageBox::Cancel)->setText(tr("Cancel"));
-  if (confirm.exec() != QMessageBox::Ok) return false;
+  if (confirm.exec() != QMessageBox::Ok) return;
 
   const int megabytes = static_cast<int>(medium.size / 1000000);
   QProgressDialog progress(tr("Downloading the Medium model..."),
@@ -781,7 +852,7 @@ bool ConfigDialog::DownloadZenMedium() {
     QString why;
     switch (result) {
       case ZenModelDownload::kCancelled:
-        return false;
+        return;
       case ZenModelDownload::kVerificationFailed:
         why = ZenModelHelperError(zen::kModelHelperVerificationFailed);
         break;
@@ -794,7 +865,7 @@ bool ConfigDialog::DownloadZenMedium() {
     }
     QMessageBox::warning(this, windowTitle(),
                          tr("Nothing was installed. %1").arg(why));
-    return false;
+    return;
   }
 
   // The privileged step: the helper checks the file again and installs it.
@@ -805,18 +876,67 @@ bool ConfigDialog::DownloadZenMedium() {
       {QStringLiteral("install"), QDir::toNativeSeparators(download->path())});
   download.reset();
   progress.close();
+  UpdateZenMediumState();
   if (code != zen::kModelHelperOk) {
     QMessageBox::warning(
         this, windowTitle(),
         tr("Nothing was installed. %1").arg(ZenModelHelperError(code)));
-    return false;
+    return;
   }
+  zen_zenz_model_->setCurrentIndex(kZenMediumIndex);
   QMessageBox::information(
       this, windowTitle(),
       tr("The Medium model is installed and chosen. Like the other "
          "conversion model settings, it changes when the input method "
          "restarts (e.g. after logging in again)."));
-  return true;
+}
+
+void ConfigDialog::RemoveZenMedium() {
+  QMessageBox confirm(QMessageBox::Question, windowTitle(),
+                      tr("Delete the Medium model from %1? Conversion uses "
+                         "Small instead (when the input method restarts).")
+                          .arg(ZenDownloadDirForDisplay()),
+                      QMessageBox::Ok | QMessageBox::Cancel, this);
+  confirm.button(QMessageBox::Ok)->setText(tr("Delete"));
+  confirm.button(QMessageBox::Cancel)->setText(tr("Cancel"));
+  if (confirm.exec() != QMessageBox::Ok) return;
+  const int code = RunZenModelHelper({QStringLiteral("remove")});
+  UpdateZenMediumState();
+  if (code == zen::kModelHelperRemovedAtRestart) {
+    QMessageBox::information(
+        this, windowTitle(),
+        tr("The input method is using the Medium model: it is deleted when "
+           "Windows restarts."));
+    return;
+  }
+  if (code != zen::kModelHelperOk) {
+    QMessageBox::warning(
+        this, windowTitle(),
+        tr("Nothing was deleted. %1").arg(ZenModelHelperError(code)));
+    return;
+  }
+  if (zen_zenz_model_->currentIndex() == kZenMediumIndex) {
+    zen_zenz_model_->setCurrentIndex(0);
+  }
+}
+
+void ConfigDialog::OpenZenDownloadFolder() {
+  const QString dir = QString::fromStdString(zen::ZenDownloadDir());
+  if (QFileInfo(dir).isDir()) {
+    QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    return;
+  }
+  QMessageBox box(QMessageBox::Information, windowTitle(),
+                  tr("%1 does not exist yet: Download creates it.")
+                      .arg(QDir::toNativeSeparators(dir)),
+                  QMessageBox::Ok, this);
+  box.setInformativeText(
+      tr("To install the Medium model yourself (e.g. without a network "
+         "connection here), download\n%1\nand, as an administrator, put it "
+         "in that folder as zenz-medium.gguf.")
+          .arg(ZenMediumUrl()));
+  box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+  box.exec();
 }
 
 void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
@@ -833,9 +953,6 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
       zen_zenz_model_->setCurrentIndex(0);
       break;
   }
-  // Without the Medium file, Medium stays shown (conversion uses Small and
-  // logs it); only choosing it offers the download.
-  zen_zenz_model_index_ = zen_zenz_model_->currentIndex();
   zen_zenz_threads_->setValue(zen.zenz_threads());
   zen_gpu_->setChecked(zen.gpu());
   zen_completion_->setChecked(zen.completion());
