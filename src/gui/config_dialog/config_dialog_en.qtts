@@ -867,12 +867,8 @@
         <translation>None</translation>
     </message>
     <message>
-        <source>Failed to clear the history.</source>
-        <translation>Failed to clear the history.</translation>
-    </message>
-    <message>
-        <source>The history will be cleared when the input method next gets the focus (for example, when you switch to a window to type in).</source>
-        <translation>The history will be cleared when the input method next gets the focus (for example, when you switch to a window to type in).</translation>
+        <source>Could not ask the input method to clear the history. To clear it by hand, quit fcitx5 and delete segment.db, boundary.db and .history.db in %1.</source>
+        <translation>Could not ask the input method to clear the history. To clear it by hand, quit fcitx5 and delete segment.db, boundary.db and .history.db in %1.</translation>
     </message>
     <message>
         <location filename="config_dialog.cc" line="764"/>

@@ -1096,15 +1096,16 @@ void ConfigDialog::ClearUserHistory() {
     // The engine runs in the input method, which keeps the history in memory:
     // it clears it on its next check, when an input field gets the focus
     // (zen_history.h).
-    if (!zen::RequestClearHistory(SystemUtil::GetUserProfileDirectory())) {
-      QMessageBox::critical(this, windowTitle(),
-                            tr("Failed to clear the history."));
-      return;
+    // Nothing is shown when the request is made, as with a server.
+    const std::string profile = SystemUtil::GetUserProfileDirectory();
+    if (!zen::RequestClearHistory(profile)) {
+      QMessageBox::critical(
+          this, windowTitle(),
+          tr("Could not ask the input method to clear the history. To clear "
+             "it by hand, quit fcitx5 and delete segment.db, boundary.db and "
+             ".history.db in %1.")
+              .arg(QString::fromStdString(profile)));
     }
-    QMessageBox::information(
-        this, windowTitle(),
-        tr("The history will be cleared when the input method next gets the "
-           "focus (for example, when you switch to a window to type in)."));
     return;
   }
   client_->CheckVersionOrRestartServer();

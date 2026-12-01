@@ -890,12 +890,8 @@
         <translation>なし</translation>
     </message>
     <message>
-        <source>Failed to clear the history.</source>
-        <translation>入力履歴の削除に失敗しました。</translation>
-    </message>
-    <message>
-        <source>The history will be cleared when the input method next gets the focus (for example, when you switch to a window to type in).</source>
-        <translation>入力履歴は、次に入力メソッドがフォーカスを受け取ったとき（文字を入力するウィンドウに切り替えたときなど）に削除されます。</translation>
+        <source>Could not ask the input method to clear the history. To clear it by hand, quit fcitx5 and delete segment.db, boundary.db and .history.db in %1.</source>
+        <translation>入力メソッドに学習履歴の消去を依頼できませんでした。手動で消去するには、fcitx5 を終了してから %1 にある segment.db、boundary.db、.history.db を削除してください。</translation>
     </message>
     <message>
         <location filename="config_dialog.cc" line="764"/>
