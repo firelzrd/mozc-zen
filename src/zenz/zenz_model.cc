@@ -499,6 +499,11 @@ std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
   std::vector<Beam> done;
 
   int bank = 0;
+  // The beams' sequences go when the search ends, however it ends: only
+  // the prompt (sequence 0) stays.
+  auto remove_beams = absl::Cleanup([&] {
+    for (int s = 1; s <= 2 * B; ++s) llama_memory_seq_rm(mem, s, -1, -1);
+  });
   for (int step = 0; step < max_len && !beams.empty(); ++step) {
     if (stop()) return {};
     struct Expansion {
