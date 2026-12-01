@@ -186,6 +186,18 @@ for f in $LLAMA_BACKENDS; do
   strip --strip-unneeded "$M/usr/lib/mozc-zen/$f"
 done
 
+# NPU acceleration (AMD XDNA, experimental): the prebuilt engines, per NPU
+# generation and model shape, and XRT's user-space libraries (its driver
+# shim without MAP_LOCKED), src/zenz/npu/prebuilt; the engines find XRT in
+# npu/xrt/lib (their run path). And the udev rule giving the active
+# session's user the NPU (applied by the package scripts).
+NPU="$TOP/src/zenz/npu/prebuilt"
+(cd "$NPU" && find xdna* xrt/lib -type f ! -name '*.patch') | while read -r f; do
+  install -D -m 644 "$NPU/$f" "$M/usr/lib/mozc-zen/npu/$f"
+done
+install -D -m 644 "$TOP/packaging/70-mozc-zen-npu.rules" \
+  "$M/usr/lib/udev/rules.d/70-mozc-zen-npu.rules"
+
 DOC="$M/usr/share/doc/fcitx5-mozc-zen"
 LIC="$DOC/licenses"
 install -d "$LIC"
@@ -193,6 +205,8 @@ install -m 644 "$TOP/LICENSE" "$LIC/mozc-LICENSE"
 install -m 644 "$TOP/src/data/dictionary_oss/README.txt" \
   "$LIC/mozc-dictionary_oss-README.txt"
 install -m 644 "$L/LICENSE" "$LIC/llama.cpp-LICENSE"
+install -m 644 "$TOP/packaging/licenses/xrt-LICENSE" "$LIC/"
+install -m 644 "$TOP/src/zenz/npu/prebuilt/MANIFEST" "$DOC/npu-MANIFEST"
 install -m 644 "$TOP/packaging/licenses/sherpa-onnx-LICENSE" \
   "$TOP/packaging/licenses/onnxruntime-LICENSE" \
   "$TOP/packaging/licenses/onnxruntime-ThirdPartyNotices.txt" "$LIC/"

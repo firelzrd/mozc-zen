@@ -65,6 +65,20 @@ url=https://github.com/firelzrd/mozc-zen
 license=(Apache-2.0 MIT)
 options=(!strip !debug)"
 
+# The main package's install script: the NPU's udev rule
+# (70-mozc-zen-npu.rules) applies at once, and its access goes with it.
+cat > "$T/fcitx5-mozc-zen.install" <<'SH'
+_udev() {
+  if command -v udevadm > /dev/null 2>&1; then
+    udevadm control --reload-rules > /dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=accel --action=change > /dev/null 2>&1 || true
+  fi
+}
+post_install() { _udev; }
+post_upgrade() { _udev; }
+post_remove() { _udev; }
+SH
+
 # pkgbuild DIR NAME VERSION ARCH FIELDS TREE: a PKGBUILD packaging a staged tree.
 pkgbuild() {
   mkdir -p "$1"
@@ -83,7 +97,9 @@ package() {
 }
 PKG
 }
-pkgbuild "$T/main" fcitx5-mozc-zen "$V" x86_64 "$MAIN_FIELDS" "$ST/main"
+pkgbuild "$T/main" fcitx5-mozc-zen "$V" x86_64 "$MAIN_FIELDS
+install=fcitx5-mozc-zen.install" "$ST/main"
+cp "$T/fcitx5-mozc-zen.install" "$T/main/"
 pkgbuild "$T/lm" mozc-zen-lm "$LV" any "$LM_FIELDS" "$ST/lm"
 pkgbuild "$T/voice" mozc-zen-voice "$VV" any "$VOICE_FIELDS" "$ST/voice"
 chmod -R a+rX "$ST" "$T"
@@ -121,7 +137,9 @@ package() {
 }
 PKG
 }
-userpkgbuild PKGBUILD fcitx5-mozc-zen "$V" x86_64 "$MAIN_FIELDS" "$MAIN"
+userpkgbuild PKGBUILD fcitx5-mozc-zen "$V" x86_64 "$MAIN_FIELDS
+install=fcitx5-mozc-zen.install" "$MAIN"
+cp "$T/fcitx5-mozc-zen.install" "$OUT/"
 userpkgbuild PKGBUILD-lm mozc-zen-lm "$LV" any "$LM_FIELDS" "$LM"
 userpkgbuild PKGBUILD-voice mozc-zen-voice "$VV" any "$VOICE_FIELDS" "$VOICE"
 ls "$OUT"/*.pkg.tar.zst "$OUT"/PKGBUILD*

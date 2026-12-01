@@ -100,10 +100,19 @@ cp -a $ST/main/. %{buildroot}/
 if [ -x /usr/bin/gtk-update-icon-cache ]; then
   gtk-update-icon-cache -q -f /usr/share/icons/hicolor > /dev/null 2>&1 || :
 fi
+# The NPU's udev rule (70-mozc-zen-npu.rules) applies at once.
+if command -v udevadm > /dev/null 2>&1; then
+  udevadm control --reload-rules > /dev/null 2>&1 || true
+  udevadm trigger --subsystem-match=accel --action=change > /dev/null 2>&1 || true
+fi
 
 %postun
 if [ -x /usr/bin/gtk-update-icon-cache ]; then
   gtk-update-icon-cache -q -f /usr/share/icons/hicolor > /dev/null 2>&1 || :
+fi
+if command -v udevadm > /dev/null 2>&1; then
+  udevadm control --reload-rules > /dev/null 2>&1 || true
+  udevadm trigger --subsystem-match=accel --action=change > /dev/null 2>&1 || true
 fi
 
 %files -f $T/main.files

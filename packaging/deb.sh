@@ -58,7 +58,8 @@ printf 'Source: mozc-zen\n\nPackage: fcitx5-mozc-zen\nArchitecture: amd64\n' \
 mapfile -t ELFS < <(find "$T/main" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) \
                       ! -name libggml-vulkan.so)
 SHLIBS=$(cd "$T/shlibs" && dpkg-shlibdeps -O --ignore-missing-info \
-           -l"$T/main/usr/lib/mozc-zen" "${ELFS[@]/#/-e}" 2> /dev/null |
+           -l"$T/main/usr/lib/mozc-zen" -l"$T/main/usr/lib/mozc-zen/npu/xrt/lib" \
+           "${ELFS[@]/#/-e}" 2> /dev/null |
          sed -n 's/^shlibs:Depends=//p')
 
 control() {  # control ROOT FIELDS...
@@ -88,6 +89,20 @@ control "$T/main" \
  Holding Space records speech, recognized on the CPU by ReazonSpeech
  (sherpa-onnx), which is added to the input.
  Installs as \"Mozc Zen\" next to the distribution's Mozc."
+# The NPU's udev rule (70-mozc-zen-npu.rules) applies at once, and its
+# access goes with the package.
+for script in postinst postrm; do
+  cat > "$T/main/DEBIAN/$script" <<'SH'
+#!/bin/sh
+set -e
+if command -v udevadm > /dev/null 2>&1; then
+  udevadm control --reload-rules > /dev/null 2>&1 || true
+  udevadm trigger --subsystem-match=accel --action=change > /dev/null 2>&1 || true
+fi
+exit 0
+SH
+  chmod 755 "$T/main/DEBIAN/$script"
+done
 dpkg-deb -Zxz --root-owner-group --build "$T/main" \
   "$OUT/fcitx5-mozc-zen_${V}-1+${DISTRO}_amd64.deb" > /dev/null
 

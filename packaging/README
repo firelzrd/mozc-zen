@@ -39,6 +39,8 @@ fcitx5 を再起動し（ログインし直すか、デスクトップのセッ�
 - 変換モデル（遅い CPU には XSmall）
 - 変換 CPU スレッド数（「自動」は CPU の物理コア数）
 - GPU アクセラレーション（Vulkan。初期設定はオフ）：変換を GPU（内蔵 GPU を含む）で行います。Vulkan のローダー（libvulkan1 / vulkan-loader / vulkan-icd-loader）と GPU の Vulkan ドライバーが要ります。GPU が使えないときは CPU で変換します（理由はログに出ます）。
+- NPU アクセラレーション（実験的。初期設定はオン）：GPU アクセラレーションがオフのとき、変換を AMD Ryzen の NPU（XDNA1）で行い、CPU を空けます。Linux 6.14 以降のカーネル（amdxdna ドライバーとファームウェア）が要ります。ログインしているユーザーが NPU を使えるように、パッケージは udev のルール（/usr/lib/udev/rules.d/70-mozc-zen-npu.rules）を入れます。NPU が使えないときは CPU で変換します（理由はログに出ます）。
+- Space の変換を先回りして計算する（初期設定はオン、NPU を使っているときだけ）：入力の合間に Space の変換を NPU で計算しておきます。
 - 続きの補完
 - 音声入力
 - 長押しするキー（話す、補完を入れる、読みを表示する）と長押しの時間
@@ -46,7 +48,7 @@ fcitx5 を再起動し（ログインし直すか、デスクトップのセッ�
 - 区切りを置いている間の、取り消しのキー（「Esc 解除」）の表示
 
 設定はほかの設定と一緒に ~/.config/mozc-zen/config1.db に保存されます。
-モデル、スレッド数、GPU アクセラレーション、音声入力の変更は、fcitx5 を再起動したときに反映されます。
+モデル、スレッド数、GPU と NPU のアクセラレーション、音声入力の変更は、fcitx5 を再起動したときに反映されます。
 ~/.config/mozc-zen/request_flags（1 行に「名前=値」、fcitx5 の起動時に読みます）には、試験的な設定（mixed_conversion、auto_partial_suggestion、zero_query_suggestion、candidate_page_size）を書けます。
 
 ライブ変換のキー
