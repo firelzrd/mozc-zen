@@ -27,8 +27,8 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-// C interface of the zenz NPU engine (libzenz_npu.so, built per model by
-// build_engine.sh), for loading at run time.
+// C interface of the zenz NPU engine (libzenz_npu.so, built per model shape
+// by npu/build_engine.sh), for loading at run time.
 //
 // The engine runs up to n_batch tokens a pass through the fused decoder on
 // the NPU: positions of one sequence (a prompt chunk), or one position of
@@ -43,17 +43,26 @@
 extern "C" {
 #endif
 
-#define ZENZ_NPU_API_VERSION 2
+#define ZENZ_NPU_API_VERSION 3
 
 typedef struct ZenzNpu ZenzNpu;
 
 // ZENZ_NPU_API_VERSION of the library.
 int zenz_npu_api_version(void);
 
-// Opens the NPU and the model in dir (final.xclbin, weights.bin, embed.bin,
-// meta.txt). NULL on failure, with a message in err.
+// Opens the NPU with the design in dir (final.xclbin, meta.txt). NULL on
+// failure, with a message in err. The weights are then written (packed:
+// zenz/npu_pack.h) to zenz_npu_weights and zenz_npu_embeddings, and
+// zenz_npu_load sends them to the NPU before the first eval.
 ZenzNpu* zenz_npu_open(const char* dir, char* err, size_t err_size);
 void zenz_npu_close(ZenzNpu* npu);
+
+// The weight blob (*bytes) and the embeddings (*floats: token rows, then
+// 1024 position rows), to write.
+void* zenz_npu_weights(ZenzNpu* npu, size_t* bytes);
+float* zenz_npu_embeddings(ZenzNpu* npu, size_t* floats);
+// 0 on success.
+int zenz_npu_load(ZenzNpu* npu);
 
 int zenz_npu_n_vocab(const ZenzNpu* npu);
 int zenz_npu_n_ctx(const ZenzNpu* npu);

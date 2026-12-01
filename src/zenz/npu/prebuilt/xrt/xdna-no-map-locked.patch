@@ -1,0 +1,18 @@
+diff --git a/src/shim/buffer.cpp b/src/shim/buffer.cpp
+index 7da1e462..1396f462 100644
+--- a/src/shim/buffer.cpp
++++ b/src/shim/buffer.cpp
+@@ -199,8 +199,12 @@ mmap_ptr(const pdev *dev, void *addr, uint64_t dev_offset, size_t size)
+   : m_dev(dev), m_size(size)
+ {
+   int flags = addr ? MAP_FIXED : 0;
++  // No MAP_LOCKED: the driver's pages are resident anyway (a VM_MIXEDMAP
++  // mapping, which the kernel never counts as locked), but the flag makes
++  // mmap fail with EAGAIN when the mapping exceeds RLIMIT_MEMLOCK (8 MiB on
++  // most desktops).
+   m_ptr = dev->mmap(addr, size, PROT_READ | PROT_WRITE,
+-    MAP_SHARED | MAP_LOCKED | flags, dev_offset);
++    MAP_SHARED | flags, dev_offset);
+ }
+ 
+ mmap_ptr::
