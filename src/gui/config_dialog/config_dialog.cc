@@ -36,6 +36,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QStandardItemModel>
 #include <QStyle>
 #include <algorithm>
 #include <cstdint>
@@ -60,6 +61,7 @@
 #include "gui/config_dialog/roman_table_editor.h"
 #include "protocol/config.pb.h"
 #include "session/keymap.h"
+#include "zen/zen_settings.h"
 
 #if defined(__ANDROID__) || defined(__wasm__)
 #error "This platform is not supported."
@@ -571,6 +573,19 @@ void ConfigDialog::SetUpZenTab() {
   zen_zenz_model_ = new QComboBox;
   zen_zenz_model_->addItem(tr("Small (standard)"));
   zen_zenz_model_->addItem(tr("XSmall (for slow CPUs)"));
+  zen_zenz_model_->addItem(tr("Medium (more accurate; a fast CPU or the GPU)"));
+  // Medium is a separate download: without its file, it cannot be chosen.
+  if (zen::FindZenDataFile("zenz-medium.gguf").empty()) {
+    if (auto* model =
+            qobject_cast<QStandardItemModel*>(zen_zenz_model_->model())) {
+      QStandardItem* item = model->item(2);
+      item->setEnabled(false);
+      item->setText(tr("Medium (not installed: zenz-medium.gguf)"));
+      item->setToolTip(tr("The Medium model is not installed with Mozc Zen. "
+                          "Without its file zenz-medium.gguf among the "
+                          "conversion models, Small is used."));
+    }
+  }
   zen_zenz_threads_ = ZenSpinBox(0, 32, QString());
   zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
@@ -651,8 +666,17 @@ void ConfigDialog::SetUpZenTab() {
 void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_live_conversion_->setChecked(zen.live_conversion());
   zen_zenz_->setChecked(zen.zenz());
-  zen_zenz_model_->setCurrentIndex(
-      zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
+  switch (zen.zenz_model()) {
+    case config::Config::ZenConfig::XSMALL:
+      zen_zenz_model_->setCurrentIndex(1);
+      break;
+    case config::Config::ZenConfig::MEDIUM:
+      zen_zenz_model_->setCurrentIndex(2);
+      break;
+    default:
+      zen_zenz_model_->setCurrentIndex(0);
+      break;
+  }
   zen_zenz_threads_->setValue(zen.zenz_threads());
   zen_gpu_->setChecked(zen.gpu());
   zen_completion_->setChecked(zen.completion());
@@ -673,9 +697,17 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
 void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   zen->set_live_conversion(zen_live_conversion_->isChecked());
   zen->set_zenz(zen_zenz_->isChecked());
-  zen->set_zenz_model(zen_zenz_model_->currentIndex() == 1
-                          ? config::Config::ZenConfig::XSMALL
-                          : config::Config::ZenConfig::SMALL);
+  switch (zen_zenz_model_->currentIndex()) {
+    case 1:
+      zen->set_zenz_model(config::Config::ZenConfig::XSMALL);
+      break;
+    case 2:
+      zen->set_zenz_model(config::Config::ZenConfig::MEDIUM);
+      break;
+    default:
+      zen->set_zenz_model(config::Config::ZenConfig::SMALL);
+      break;
+  }
   zen->set_zenz_threads(zen_zenz_threads_->value());
   zen->set_gpu(zen_gpu_->isChecked());
   zen->set_completion(zen_completion_->isChecked());

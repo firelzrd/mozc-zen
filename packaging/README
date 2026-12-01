@@ -36,7 +36,7 @@ fcitx5 を再起動し（ログインし直すか、デスクトップのセッ�
 設定ツール（Mozc Zen のメニュー →「設定ツール」、または /usr/lib/mozc-zen/mozc_tool --mode=config_dialog）の「Mozc Zen」タブで、次のものを設定できます。
 
 - ライブ変換
-- 変換モデル（遅い CPU には XSmall）
+- 変換モデル（遅い CPU には XSmall。Medium はより正確で約 2 倍遅く、別に入れた zenz-medium.gguf が ~/.local/share/mozc-zen/、/usr/local/share/mozc-zen/、/usr/share/mozc-zen/ のどこかにあるときだけ選べます。ないときは Small で変換します）
 - 変換 CPU スレッド数（「自動」は CPU の物理コア数）
 - GPU アクセラレーション（Vulkan。初期設定はオフ）：変換を GPU（内蔵 GPU を含む）で行います。Vulkan のローダー（libvulkan1 / vulkan-loader / vulkan-icd-loader）と GPU の Vulkan ドライバーが要ります。GPU が使えないときは CPU で変換します（理由はログに出ます）。
 - 続きの補完

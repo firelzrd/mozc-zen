@@ -373,6 +373,10 @@ message Config {
     enum ZenzModel {
       SMALL = 0;
       XSMALL = 1;  // lighter, for slow CPUs
+      // zenz-v2.5-medium: more accurate, about twice as slow as SMALL (for
+      // fast CPUs or the GPU); its file (zenz-medium.gguf) is not installed
+      // with Mozc Zen, and without it SMALL is used.
+      MEDIUM = 2;
     }
     optional ZenzModel zenz_model = 3 [default = SMALL];
     // CPU threads of the conversion (on the CPU; see gpu); 0: automatic,

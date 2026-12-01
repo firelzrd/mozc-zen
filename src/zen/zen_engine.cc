@@ -73,7 +73,9 @@ namespace {
 //   <user profile>/zenz.gguf (a user's own model),
 //   zenz-<variant>.gguf among the Mozc Zen data (FindZenDataFile),
 // where <variant> is the "zenz_model" setting (default "small"; the package
-// also ships "xsmall", lighter for slow CPUs). Empty if none exists.
+// also ships "xsmall", lighter for slow CPUs; "medium", more accurate, is
+// installed separately, and without it "small" is used). Empty if none
+// exists.
 std::string ZenzModelPath() {
   const char* env = std::getenv("MOZC_ZENZ_MODEL");
   if (env && *env) return env;
@@ -82,9 +84,15 @@ std::string ZenzModelPath() {
   if (FileUtil::FileExists(own).ok()) return own;
   const auto settings = ReadZenSettings();
   const auto it = settings.find("zenz_model");
-  const std::string name = absl::StrCat(
-      "zenz-", it == settings.end() ? "small" : it->second, ".gguf");
-  return FindZenDataFile(name);
+  const std::string variant = it == settings.end() ? "small" : it->second;
+  const std::string path =
+      FindZenDataFile(absl::StrCat("zenz-", variant, ".gguf"));
+  if (path.empty() && variant == "medium") {
+    LOG_FIRST_N(WARNING, 1) << "zenz: the medium model (zenz-medium.gguf) "
+                               "is not installed: using small";
+    return FindZenDataFile("zenz-small.gguf");
+  }
+  return path;
 }
 
 // The number of physical CPU cores (hardware threads sharing a core count
