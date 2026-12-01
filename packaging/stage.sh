@@ -119,9 +119,10 @@ IFS=, read -r -a EXTRA <<< "${MOZC_ZEN_BAZEL_FLAGS:-}"
   --repo_env=CC="$CC" --repo_env=CXX="$CXX" "${EXTRA[@]}" \
   --repo_env=MOZC_LLAMA_PREFIX="$LP" --repo_env=MOZC_SHERPA_PREFIX="$S" \
   --//unix/fcitx5:use_server=False //unix/fcitx5:fcitx5-mozc.so \
-  //gui/tool:mozc_tool
+  //gui/tool:mozc_tool //zen:mozc_zen_model_helper
 SO="$TOP/src/bazel-bin/unix/fcitx5/fcitx5-mozc.so"
 TOOL="$TOP/src/bazel-bin/gui/tool/mozc_tool"
+HELPER="$TOP/src/bazel-bin/zen/mozc_zen_model_helper"
 # AVX-512 only in its own backend.
 for f in "$SO" "$LP/lib/libllama.so" "$LP/lib/libggml.so" \
          "$LP/lib/libggml-base.so" "$LP/lib/libggml-cpu-haswell.so"; do
@@ -171,6 +172,12 @@ done
 # starts them with $MOZC_USER_PROFILE_DIRECTORY).
 install -D -m 755 "$TOOL" "$M/usr/lib/mozc-zen/mozc_tool"
 strip --strip-unneeded "$M/usr/lib/mozc-zen/mozc_tool"
+# The model helper, which the settings tool runs through pkexec to install
+# or remove a downloaded model in /var/lib/mozc-zen, and its polkit action.
+install -m 755 "$HELPER" "$M/usr/lib/mozc-zen/mozc_zen_model_helper"
+strip --strip-unneeded "$M/usr/lib/mozc-zen/mozc_zen_model_helper"
+install -D -m 644 "$TOP/packaging/io.github.firelzrd.mozc-zen.model-helper.policy" \
+  "$M/usr/share/polkit-1/actions/io.github.firelzrd.mozc-zen.model-helper.policy"
 # Voice input: sherpa-onnx, loaded by the addon at run time.
 install -D -m 644 "$SO_SHERPA" "$M/usr/lib/mozc-zen/libsherpa-onnx-mozczen.so"
 # llama.cpp (the addon's RUNPATH) and its backends, by their sonames.

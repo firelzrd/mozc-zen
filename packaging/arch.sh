@@ -54,7 +54,9 @@ license=(BSD-3-Clause LGPL-2.1-or-later MIT Apache-2.0)
 depends=(fcitx5 libpulse qt6-base gcc-libs glibc)
 optdepends=(\"mozc-zen-lm>=$LV: neural conversion (zenz), much more accurate\"
             \"mozc-zen-voice>=$VV: voice input\"
-            \"vulkan-icd-loader: GPU acceleration of the conversion (Vulkan)\")
+            \"vulkan-icd-loader: GPU acceleration of the conversion (Vulkan)\"
+            \"polkit: installing the downloadable conversion model (Medium)\")
+install=fcitx5-mozc-zen.install
 options=(!strip !debug)"
 LM_FIELDS="pkgdesc=\"Mozc Zen: conversion models (zenz)\"
 url=https://github.com/firelzrd/mozc-zen
@@ -83,7 +85,13 @@ package() {
 }
 PKG
 }
+# The models downloaded by the settings tool go with the package (not on an
+# upgrade).
+INSTALL_SCRIPT='post_remove() {
+  rm -rf /var/lib/mozc-zen
+}'
 pkgbuild "$T/main" fcitx5-mozc-zen "$V" x86_64 "$MAIN_FIELDS" "$ST/main"
+echo "$INSTALL_SCRIPT" > "$T/main/fcitx5-mozc-zen.install"
 pkgbuild "$T/lm" mozc-zen-lm "$LV" any "$LM_FIELDS" "$ST/lm"
 pkgbuild "$T/voice" mozc-zen-voice "$VV" any "$VOICE_FIELDS" "$ST/voice"
 chmod -R a+rX "$ST" "$T"
@@ -122,6 +130,7 @@ package() {
 PKG
 }
 userpkgbuild PKGBUILD fcitx5-mozc-zen "$V" x86_64 "$MAIN_FIELDS" "$MAIN"
+echo "$INSTALL_SCRIPT" > "$OUT/fcitx5-mozc-zen.install"
 userpkgbuild PKGBUILD-lm mozc-zen-lm "$LV" any "$LM_FIELDS" "$LM"
 userpkgbuild PKGBUILD-voice mozc-zen-voice "$VV" any "$VOICE_FIELDS" "$VOICE"
-ls "$OUT"/*.pkg.tar.zst "$OUT"/PKGBUILD*
+ls "$OUT"/*.pkg.tar.zst "$OUT"/PKGBUILD* "$OUT"/*.install

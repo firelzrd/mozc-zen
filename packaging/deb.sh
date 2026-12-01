@@ -75,10 +75,22 @@ control() {  # control ROOT FIELDS...
   (cd "$root" && find usr -type f -exec md5sum {} + > DEBIAN/md5sums)
 }
 
+# The models downloaded by the settings tool go with the package (not on an
+# upgrade).
+install -d "$T/main/DEBIAN"
+cat > "$T/main/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+case "$1" in
+  remove|purge) rm -rf /var/lib/mozc-zen ;;
+esac
+exit 0
+POSTRM
+chmod 755 "$T/main/DEBIAN/postrm"
 control "$T/main" \
   "Package: fcitx5-mozc-zen" "Version: $V-1+$DISTRO" "Architecture: amd64" \
   "Depends: fcitx5, qt6-qpa-plugins, $SHLIBS" \
-  "Recommends: mozc-zen-lm (>= $LV), mozc-zen-voice (>= $VV), libvulkan1" \
+  "Recommends: mozc-zen-lm (>= $LV), mozc-zen-voice (>= $VV), libvulkan1, pkexec | policykit-1" \
   "Suggests: fcitx5-mozc, mesa-vulkan-drivers" \
   "Description: Mozc Zen: live, neural kana-kanji conversion and voice input
  Japanese input method for fcitx5 based on Mozc. While typing, the text is

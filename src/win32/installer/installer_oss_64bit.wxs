@@ -175,6 +175,9 @@
         <ComponentRef Id="MozcZenVoice" />
         <ComponentGroupRef Id="MozcZenFiles" />
       <?endif?>
+      <?ifdef ZenModelHelperPath ?>
+        <ComponentRef Id="MozcZenModelHelper" />
+      <?endif?>
     </Feature>
 
     <Binary Id="mozc_installer_helper.dll" SourceFile="$(var.CustomActions64Path)" />
@@ -195,6 +198,15 @@
     <CustomAction Id="RestoreServiceState" DllEntry="RestoreServiceState" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="StopCacheServiceForRollback" DllEntry="StopCacheService" Impersonate="no" Execute="rollback" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="NewerVersionError" Error="4000" />
+    <?ifdef ZenModelHelperPath ?>
+      <!--
+        Mozc Zen: the models downloaded by the settings tool
+        (<ProgramData>\Mozc Zen), removed with Mozc Zen by the model helper
+        (as SYSTEM, before the files go). Not on an upgrade. The settings
+        and the user dictionaries are elsewhere and stay.
+      -->
+      <CustomAction Id="PurgeZenDownloads" FileRef="mozc_zen_model_helper.exe" ExeCommand="purge" Execute="deferred" Impersonate="no" Return="ignore" />
+    <?endif?>
 
     <InstallExecuteSequence>
       <Custom Action="InitialInstallation" After="InstallInitialize" Condition="(NOT (REMOVE=&quot;ALL&quot;)) AND (NOT UPGRADING)" />
@@ -206,6 +218,9 @@
       <!-- This action invoked only when removal of the old product failed. -->
       <Custom Action="UnregisterTIPRollback64" After="RestoreUserIMEEnvironment" Condition="(REMOVE=&quot;ALL&quot;) AND UPGRADINGPRODUCTCODE AND (VersionNT64)" />
       <Custom Action="UnregisterTIP64" After="UnregisterTIPRollback64" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <?ifdef ZenModelHelperPath ?>
+        <Custom Action="PurgeZenDownloads" Before="RemoveFiles" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <?endif?>
       <!--
         The InstallValidate action notifies the user
         if mozc_server.exe and mozc_renderer.exe
@@ -304,6 +319,15 @@
         <Component Id="MozcTool">
           <File Id="mozc_tool.exe" Name="mozc_tool.exe" DiskId="1" Checksum="yes" Source="$(var.MozcToolPath)" Vital="yes" />
         </Component>
+        <?ifdef ZenModelHelperPath ?>
+          <!--
+            Mozc Zen: installs and removes the models the settings tool
+            downloads (run elevated, through UAC).
+          -->
+          <Component Id="MozcZenModelHelper">
+            <File Id="mozc_zen_model_helper.exe" Name="mozc_zen_model_helper.exe" DiskId="1" Checksum="yes" Source="$(var.ZenModelHelperPath)" Vital="yes" />
+          </Component>
+        <?endif?>
         <?if $(var.VSConfigurationName) = "Release" ?>
           <Component Id="msvcp140">
             <File Id="msvcp140.dll" Name="msvcp140.dll" DiskId="1" Checksum="yes" Source="$(var.ReleaseRedistCrt64Dir)/msvcp140.dll" />
