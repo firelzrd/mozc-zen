@@ -726,7 +726,16 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     }
     llama_token last = out.back();
     llama_batch one = llama_batch_get_one(&last, 1);
-    if (llama_decode(m.ctx, one) != 0) break;
+    if (llama_decode(m.ctx, one) != 0) {
+      // No result rather than one cut short (nor remembered as the result
+      // of this input).
+      llama_memory_clear(mem, true);
+      m.cached.clear();
+      m.cached_prompt_len = 0;
+      m.last_output.clear();
+      m.last_result = {};
+      return {};
+    }
     m.cached.push_back(last);
     const auto [t, p] = pick(llama_get_logits_ith(m.ctx, -1));
     if (m.IsEnd(t)) break;
