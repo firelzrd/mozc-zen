@@ -28,13 +28,25 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Builds OUT/npu_pack_main against a llama.cpp prefix (its ggml).
+# Builds against a llama.cpp prefix with run-time loaded backends
+# (packaging/stage.sh's llama-dl-prefix): OUT/npu_pack_main, and the NPU
+# fallback test with its fake engine (OUT/npu_fallback_test,
+# OUT/fake/libzenz_npu.so).
 #   build.sh LLAMA_PREFIX OUT
+#   OUT/npu_fallback_test MODEL.gguf OUT/fake
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../../.." && pwd)
 P=${1:?usage: build.sh LLAMA_PREFIX OUT}
 OUT=${2:?usage: build.sh LLAMA_PREFIX OUT}
-mkdir -p "$OUT"
+B="$HERE/../bench"
+mkdir -p "$OUT/fake"
 g++ -O2 -std=c++20 -I"$SRC" -I"$P/include" "$HERE/npu_pack_main.cc" "$SRC/zenz/npu_pack.cc" \
   "$SRC/zenz/npu_weights.cc" -L"$P/lib" -lggml-base -Wl,-rpath,"$P/lib" -o "$OUT/npu_pack_main"
+g++ -O2 -std=c++20 -shared -fPIC -fvisibility=hidden -I"$SRC" "$HERE/fake_npu.cc" \
+  -o "$OUT/fake/libzenz_npu.so"
+g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -DMOZC_LLAMA_BACKEND_DL -I"$B/shim" -I"$SRC" -I"$P/include" \
+  "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_variant.cc" "$SRC/zenz/zenz_limits.cc" "$SRC/zenz/npu_pack.cc" \
+  "$SRC/zenz/gpu_device.cc" "$SRC/zenz/reading_alignment.cc" \
+  "$SRC/zenz/npu_weights.cc" "$HERE/npu_fallback_test.cc" -L"$P/lib" -lllama -lggml -lggml-base \
+  -Wl,-rpath,"$P/lib" -lpthread -ldl -lm -o "$OUT/npu_fallback_test"

@@ -73,12 +73,25 @@
 // The NPU engine (MOZC_ZENZ_NPU), loaded at run time when present.
 #include <dlfcn.h>
 #define MOZC_ZENZ_NPU 1
+#include "zenz/npu_weights.h"
 #include "zenz/zenz_npu_api.h"
 #endif  // __linux__
 #endif  // MOZC_HAVE_LLAMA
 
 namespace mozc::zenz {
 namespace {
+
+// Counts a call waiting for (or holding) a model's mutex.
+class Waiting {
+ public:
+  explicit Waiting(std::atomic<int>& count) : count_(count) { ++count_; }
+  ~Waiting() { --count_; }
+  Waiting(const Waiting&) = delete;
+  Waiting& operator=(const Waiting&) = delete;
+
+ private:
+  std::atomic<int>& count_;
+};
 
 // Special tags of the zenz prompt (U+EE00..U+EE07).
 constexpr absl::string_view kInputTag = "\xEE\xB8\x80";         // U+EE00
@@ -172,7 +185,11 @@ struct ZenzModel::Impl {
     decltype(&zenz_npu_eval_beams) eval_beams = nullptr;
     decltype(&zenz_npu_copy) copy = nullptr;
     decltype(&zenz_npu_close) close = nullptr;
+    decltype(&zenz_npu_weights) weights = nullptr;
+    decltype(&zenz_npu_embeddings) embeddings = nullptr;
+    decltype(&zenz_npu_load) load = nullptr;
     int n_slots = 0;
+    int n_ctx = 0;  // positions of a slot
     // Per slot: the tokens whose entries it holds (positions 0 ..), kept
     // after a removal for later copies, and the sequence's length.
     std::vector<std::vector<llama_token>> tokens;
@@ -188,6 +205,54 @@ struct ZenzModel::Impl {
     }
   };
   std::unique_ptr<Npu> npu;
+
+  // A request runs on llama.cpp (the CPU) instead of the engine: one that
+  // does not fit in the engine's context (npu_overflow, set when found).
+  bool cpu_only = false;
+  bool npu_overflow = false;
+  bool OnNpu() const { return npu != nullptr && !cpu_only; }
+  // Runs a request on the engine; if it does not fit there, again on
+  // llama.cpp (the cache entries of either are not used by the other).
+  template <typename F>
+  auto Fitting(F run) -> decltype(run()) {
+    auto result = run();
+#ifdef MOZC_ZENZ_NPU
+    if (npu_overflow) {
+      LOG_EVERY_N_SEC(INFO, 60)
+          << "zenz: a request beyond the NPU engine's context ("
+          << (npu ? npu->n_ctx : 0) << " positions) runs on the CPU";
+      SwitchBackend();
+      cpu_only = true;
+      result = run();
+      SwitchBackend();
+      cpu_only = false;
+    }
+#endif  // MOZC_ZENZ_NPU
+    return result;
+  }
+  // Forgets what is cached (the other backend's), before and after a
+  // request on llama.cpp.
+  void SwitchBackend() {
+    llama_memory_clear(llama_get_memory(ctx), true);
+    cached.clear();
+    cached_prompt_len = 0;
+    last_output.clear();
+    last_result = {};
+    spec.reset();
+    npu_overflow = false;
+  }
+
+  // Opens the engine for the NPU's generation and this model's shape
+  // (<root>/xdna1/<n_embd>x<n_layer>; or root itself, or <root>/<gguf
+  // stem>, holding one engine): decoding then runs there; else (logged)
+  // nothing changes.
+  void OpenNpu(const std::string& gguf_path, const std::string& root);
+  // Packs the model's weights (npu_pack.h) into the engine's buffers and
+  // loads them to the NPU.
+  static bool LoadNpuWeights(Npu* n, const std::string& gguf_path,
+                             std::string* error);
+  // An engine call failed: logged, and decoding goes on with llama.cpp.
+  int NpuFailed(int status);
 #endif  // MOZC_ZENZ_NPU
 
   // Decoding, on llama.cpp or the NPU engine (the subset of llama.cpp's
@@ -198,6 +263,48 @@ struct ZenzModel::Impl {
   bool SeqRm(llama_seq_id seq, llama_pos p0, llama_pos p1);
   void SeqCp(llama_seq_id src, llama_seq_id dst, llama_pos p0, llama_pos p1);
   llama_pos SeqPosMax(llama_seq_id seq);
+
+  // The sequence scoring uses (ScoreTails): the last one, after those of
+  // the beams (1 ..), so that a search kept for later (spec) survives it.
+  int ScratchSeq() const {
+#ifdef MOZC_ZENZ_NPU
+    if (OnNpu()) return npu->n_slots - 1;
+#endif  // MOZC_ZENZ_NPU
+    return n_seq_max - 1;
+  }
+
+  // A beam search, resumable between its steps: the root (the prompt) and
+  // then the beams in sequences 1 .. B.
+  struct BeamSearch {
+    struct Beam {
+      std::vector<llama_token> out;
+      double lp = 0;
+      int seq = 0;
+    };
+    std::string key;  // the input and beam width
+    std::vector<llama_token> pt;
+    int B = 0;
+    int max_len = 0;
+    int step = 0;
+    bool started = false;   // the root decoded
+    bool finished = false;  // `done` final
+    std::vector<Beam> beams;
+    std::vector<std::vector<float>> logits;  // of each beam
+    std::vector<Beam> done;
+  };
+  // The latest search (computed ahead, or the last Convert's), kept while
+  // its sequences are untouched.
+  std::unique_ptr<BeamSearch> spec;
+  // Null if the input is too long (or, on the engine, the search might
+  // not fit in its context: npu_overflow).
+  std::unique_ptr<BeamSearch> NewBeamSearch(absl::string_view left_context,
+                                            absl::string_view right_context,
+                                            absl::string_view reading,
+                                            int beam_width);
+  bool BeamStart(BeamSearch& s);
+  // One step: 1 if there is more, 0 when finished, -1 on failure.
+  int BeamStep(BeamSearch& s);
+  std::vector<Candidate> BeamResults(const BeamSearch& s) const;
 
   ~Impl() {
     if (ctx) llama_free(ctx);
@@ -403,17 +510,16 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
   }
   auto impl = std::make_unique<Impl>();
   impl->options = options;
-  // Enough sequences for two banks of beams plus the prompt.
+  // Enough sequences for the beams plus the prompt.
   constexpr int kMaxBeam = 8;
-  impl->n_seq_max = 2 * kMaxBeam + 1;
+  impl->n_seq_max = kMaxBeam + 1;
   // The cache (cells shared by the sequences): every request keeps each of
-  // its sequences within kMaxPositions (zenz_limits.h), and at most the
-  // prompt (or greedy cache) and one bank of beams have cells of their own
-  // (a new bank is a copy of the old one, which goes after the decode; the
-  // scoring scratch is used with the greedy cache only), so it never runs
-  // out.
-  constexpr int kMaxCells = (1 + kMaxBeam) * kMaxPositions;
-  static_assert(kMaxCells <= 4096, "the cache of 4096 cells as before");
+  // its sequences within kMaxPositions (zenz_limits.h), and there are at
+  // most n_seq_max of them (the greedy cache, the beams, a scratch), so it
+  // never runs out.
+  const int kMaxCells = impl->n_seq_max * kMaxPositions;
+  static_assert((kMaxBeam + 1) * kMaxPositions <= 4096,
+                "the cache of 4096 cells as before");
   llama_context_params cp = llama_context_default_params();
   cp.n_ctx = kMaxCells;
   cp.n_batch = 512;
@@ -491,65 +597,158 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
     }
   }
 #ifdef MOZC_ZENZ_NPU
-  // MOZC_ZENZ_NPU: the NPU engine's directory for this model, or a
-  // directory holding one per model (named as the gguf, without .gguf).
-  if (const char* root = std::getenv("MOZC_ZENZ_NPU"); root && *root) {
-    std::string dir = root;
-    if (std::FILE* f = std::fopen((dir + "/meta.txt").c_str(), "r")) {
-      std::fclose(f);
-    } else {
-      std::string stem = gguf_path.substr(gguf_path.find_last_of('/') + 1);
-      if (stem.size() > 5 && stem.substr(stem.size() - 5) == ".gguf") {
-        stem.resize(stem.size() - 5);
-      }
-      dir += "/" + stem;
-    }
-    auto npu = std::make_unique<Impl::Npu>();
-    npu->lib = dlopen((dir + "/libzenz_npu.so").c_str(), RTLD_NOW | RTLD_LOCAL);
-    std::string error;
-    if (!npu->lib) {
-      error = dlerror();
-    } else {
-      auto sym = [&](const char* name) { return dlsym(npu->lib, name); };
-      auto version = reinterpret_cast<decltype(&zenz_npu_api_version)>(sym("zenz_npu_api_version"));
-      auto open = reinterpret_cast<decltype(&zenz_npu_open)>(sym("zenz_npu_open"));
-      auto n_vocab = reinterpret_cast<decltype(&zenz_npu_n_vocab)>(sym("zenz_npu_n_vocab"));
-      auto n_slots = reinterpret_cast<decltype(&zenz_npu_n_slots)>(sym("zenz_npu_n_slots"));
-      npu->eval = reinterpret_cast<decltype(&zenz_npu_eval)>(sym("zenz_npu_eval"));
-      npu->eval_beams = reinterpret_cast<decltype(&zenz_npu_eval_beams)>(sym("zenz_npu_eval_beams"));
-      npu->copy = reinterpret_cast<decltype(&zenz_npu_copy)>(sym("zenz_npu_copy"));
-      npu->close = reinterpret_cast<decltype(&zenz_npu_close)>(sym("zenz_npu_close"));
-      char err[256] = "";
-      if (!version || !open || !n_vocab || !n_slots || !npu->eval || !npu->eval_beams ||
-          !npu->copy || !npu->close || version() != ZENZ_NPU_API_VERSION) {
-        error = "incompatible libzenz_npu.so";
-      } else if (!(npu->npu = open(dir.c_str(), err, sizeof(err)))) {
-        error = err;
-      } else if (n_vocab(npu->npu) != impl->n_vocab) {
-        error = "vocabulary mismatch";
-      } else {
-        npu->n_slots = n_slots(npu->npu);
-        npu->tokens.resize(npu->n_slots);
-        npu->len.assign(npu->n_slots, 0);
-        LOG(INFO) << "zenz: decoding on the NPU (" << dir << ", " << npu->n_slots << " slots)";
-        impl->npu = std::move(npu);
-      }
-    }
-    if (!impl->npu) LOG(WARNING) << "zenz: NPU (" << dir << "): " << error << ": not used";
+  // NPU acceleration, when the GPU is not used (GPU, then NPU, then CPU).
+  if (options.npu && gpu != nullptr) {
+    LOG(INFO) << "zenz: NPU not used: GPU acceleration is on";
+  } else if (options.npu) {
+    std::string root = options.npu_root;
+#ifdef MOZC_LLAMA_BACKEND_DL
+    if (root.empty()) root = LlamaLibraryDir() + "/npu";
+#endif  // MOZC_LLAMA_BACKEND_DL
+    impl->OpenNpu(gguf_path, root);
   }
 #endif  // MOZC_ZENZ_NPU
   LOG(INFO) << "zenz model loaded: " << gguf_path << " vocab=" << impl->n_vocab
             << " on "
             << (gpu != nullptr ? absl::StrCat("GPU (Vulkan) ",
                                               ggml_backend_dev_description(gpu))
+#ifdef MOZC_ZENZ_NPU
+                : impl->npu    ? std::string("NPU")
+#endif  // MOZC_ZENZ_NPU
                                : absl::StrCat("CPU, ", options.n_threads,
                                               " threads"));
   return std::unique_ptr<ZenzModel>(new ZenzModel(std::move(impl)));
 }
 
+#ifdef MOZC_ZENZ_NPU
+namespace {
+
+// The generation of the system's AMD XDNA NPU (amdxdna's first accel
+// device), which the engines are built for: "xdna1" (Phoenix, Hawk Point),
+// "xdna2" (Strix, Krackan and later), else "unknown".
+std::string NpuGeneration() {
+  std::FILE* f = std::fopen("/sys/class/accel/accel0/device/device", "r");
+  if (!f) return "unknown";
+  unsigned id = 0;
+  const bool ok = std::fscanf(f, "%x", &id) == 1;
+  std::fclose(f);
+  if (!ok) return "unknown";
+  if (id == 0x1502) return "xdna1";
+  if (id == 0x17f0) return "xdna2";
+  return "unknown";
+}
+
+}  // namespace
+
+bool ZenzModel::Impl::LoadNpuWeights(Npu* n, const std::string& gguf_path,
+                                     std::string* error) {
+  npu::Shape shape;
+  if (!npu::ReadShape(gguf_path, &shape, error)) return false;
+  size_t bytes = 0, floats = 0;
+  auto* blob = static_cast<uint8_t*>(n->weights(n->npu, &bytes));
+  float* embed = n->embeddings(n->npu, &floats);
+  if (!blob || bytes != shape.BlobBytes() || floats != shape.EmbedFloats()) {
+    *error = "the engine's design is for another model shape";
+    return false;
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  if (!npu::PackFromGguf(gguf_path, shape, blob, embed, error)) return false;
+  if (n->load(n->npu) != 0) {
+    *error = "cannot load the weights to the NPU";
+    return false;
+  }
+  LOG(INFO) << "zenz: NPU weights packed and loaded in "
+            << std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now() - t0)
+                   .count()
+            << " ms";
+  return true;
+}
+
+void ZenzModel::Impl::OpenNpu(const std::string& gguf_path,
+                              const std::string& root) {
+  auto exists = [](const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "r");
+    if (f) std::fclose(f);
+    return f != nullptr;
+  };
+  std::string stem = gguf_path.substr(gguf_path.find_last_of('/') + 1);
+  if (stem.size() > 5 && stem.substr(stem.size() - 5) == ".gguf") {
+    stem.resize(stem.size() - 5);
+  }
+  // <root>/<NPU generation>/<n_embd>x<n_layer>
+  std::string dir = absl::StrCat(root, "/", NpuGeneration(), "/",
+                                 llama_model_n_embd(model), "x",
+                                 llama_model_n_layer(model));
+  for (const std::string& d : {root, root + "/" + stem}) {
+    if (exists(d + "/meta.txt")) dir = d;
+  }
+  auto n = std::make_unique<Npu>();
+  std::string error;
+  if (!exists(dir + "/meta.txt")) {
+    error = "no engine for this model";
+  } else if (!(n->lib = dlopen((dir + "/libzenz_npu.so").c_str(),
+                               RTLD_NOW | RTLD_LOCAL))) {
+    error = dlerror();
+  } else {
+    auto sym = [&](const char* name) { return dlsym(n->lib, name); };
+    auto version = reinterpret_cast<decltype(&zenz_npu_api_version)>(
+        sym("zenz_npu_api_version"));
+    auto open = reinterpret_cast<decltype(&zenz_npu_open)>(sym("zenz_npu_open"));
+    auto vocab_size =
+        reinterpret_cast<decltype(&zenz_npu_n_vocab)>(sym("zenz_npu_n_vocab"));
+    auto n_ctx = reinterpret_cast<decltype(&zenz_npu_n_ctx)>(sym("zenz_npu_n_ctx"));
+    auto n_slots =
+        reinterpret_cast<decltype(&zenz_npu_n_slots)>(sym("zenz_npu_n_slots"));
+    n->eval = reinterpret_cast<decltype(&zenz_npu_eval)>(sym("zenz_npu_eval"));
+    n->eval_beams = reinterpret_cast<decltype(&zenz_npu_eval_beams)>(
+        sym("zenz_npu_eval_beams"));
+    n->copy = reinterpret_cast<decltype(&zenz_npu_copy)>(sym("zenz_npu_copy"));
+    n->close = reinterpret_cast<decltype(&zenz_npu_close)>(sym("zenz_npu_close"));
+    n->weights = reinterpret_cast<decltype(&zenz_npu_weights)>(sym("zenz_npu_weights"));
+    n->embeddings =
+        reinterpret_cast<decltype(&zenz_npu_embeddings)>(sym("zenz_npu_embeddings"));
+    n->load = reinterpret_cast<decltype(&zenz_npu_load)>(sym("zenz_npu_load"));
+    char err[256] = "";
+    if (!version || !open || !vocab_size || !n_slots || !n_ctx || !n->eval ||
+        !n->eval_beams || !n->copy || !n->close || !n->weights ||
+        !n->embeddings || !n->load ||
+        version() != ZENZ_NPU_API_VERSION) {
+      error = "incompatible libzenz_npu.so";
+    } else if (!(n->npu = open(dir.c_str(), err, sizeof(err)))) {
+      error = err;
+    } else if (vocab_size(n->npu) != n_vocab) {
+      error = "vocabulary mismatch";
+    } else if (!LoadNpuWeights(n.get(), gguf_path, &error)) {
+      // (error set)
+    } else {
+      n->n_slots = n_slots(n->npu);
+      n->n_ctx = n_ctx(n->npu);
+      n->tokens.resize(n->n_slots);
+      n->len.assign(n->n_slots, 0);
+      LOG(INFO) << "zenz: decoding on the NPU (" << dir << ", " << n->n_slots
+                << " slots)";
+      npu = std::move(n);
+      return;
+    }
+  }
+  LOG(WARNING) << "zenz: NPU (" << dir << "): " << error << ": not used";
+}
+
+int ZenzModel::Impl::NpuFailed(int status) {
+  LOG(ERROR) << "zenz: NPU engine error " << status
+             << ": decoding goes on with llama.cpp";
+  npu.reset();
+  llama_memory_clear(llama_get_memory(ctx), true);
+  cached.clear();  // it was in the engine's cache
+  cached_prompt_len = 0;
+  return -1;
+}
+#endif  // MOZC_ZENZ_NPU
+
 int ZenzModel::Impl::Decode(const llama_batch& batch) {
 #ifdef MOZC_ZENZ_NPU
-  if (npu) {
+  if (OnNpu()) {
     Npu& n = *npu;
     const int nt = batch.n_tokens;
     auto seq_of = [&](int i) { return batch.seq_id ? batch.seq_id[i][0] : 0; };
@@ -560,6 +759,11 @@ int ZenzModel::Impl::Decode(const llama_batch& batch) {
     for (int i = 0; i < nt; ++i) {
       const llama_seq_id s = seq_of(i);
       if (s < 0 || s >= n.n_slots) return -1;
+      // beyond the engine's context: this request goes to the CPU
+      if (batch.pos && batch.pos[i] >= n.n_ctx) {
+        npu_overflow = true;
+        return -1;
+      }
     }
     std::vector<float> lg;
     auto keep = [&](int i, const float* row) {
@@ -575,7 +779,9 @@ int ZenzModel::Impl::Decode(const llama_batch& batch) {
     }
     if (beams) {
       lg.resize(static_cast<size_t>(nt) * n_vocab);
-      if (n.eval_beams(n.npu, seq_of(0), batch.token, nt, batch.pos[0], lg.data()) != 0) return -1;
+      if (int r = n.eval_beams(n.npu, seq_of(0), batch.token, nt, batch.pos[0], lg.data())) {
+        return r == -1 ? -1 : NpuFailed(r);  // -1: a bad request, not the NPU
+      }
       for (int i = 0; i < nt; ++i) {
         auto& t = n.tokens[seq_of(i)];
         t.resize(batch.pos[0]);
@@ -599,7 +805,9 @@ int ZenzModel::Impl::Decode(const llama_batch& batch) {
         all_last &= !wants(i + k) || k == m - 1;
       }
       lg.resize(static_cast<size_t>(all_last ? 1 : m) * n_vocab);
-      if (n.eval(n.npu, s, batch.token + i, m, pos, lg.data(), all_last) != 0) return -1;
+      if (int r = n.eval(n.npu, s, batch.token + i, m, pos, lg.data(), all_last)) {
+        return r == -1 ? -1 : NpuFailed(r);  // -1: a bad request, not the NPU
+      }
       t.resize(pos);
       t.insert(t.end(), batch.token + i, batch.token + i + m);
       n.len[s] = t.size();
@@ -619,7 +827,7 @@ int ZenzModel::Impl::Decode(const llama_batch& batch) {
 
 const float* ZenzModel::Impl::Logits(int i) {
 #ifdef MOZC_ZENZ_NPU
-  if (npu) {
+  if (OnNpu()) {
     const int row = i < 0 ? npu->last_row
                           : i < static_cast<int>(npu->logit_index.size()) ? npu->logit_index[i] : -1;
     return row >= 0 ? npu->logits.data() + static_cast<size_t>(row) * n_vocab : nullptr;
@@ -629,8 +837,9 @@ const float* ZenzModel::Impl::Logits(int i) {
 }
 
 void ZenzModel::Impl::MemClear() {
+  spec.reset();  // its sequences are gone
 #ifdef MOZC_ZENZ_NPU
-  if (npu) {
+  if (OnNpu()) {
     std::fill(npu->len.begin(), npu->len.end(), 0);
     return;
   }
@@ -640,7 +849,7 @@ void ZenzModel::Impl::MemClear() {
 
 bool ZenzModel::Impl::SeqRm(llama_seq_id seq, llama_pos p0, llama_pos p1) {
 #ifdef MOZC_ZENZ_NPU
-  if (npu) {
+  if (OnNpu()) {
     if (seq < 0) {
       if (p0 > 0 || p1 >= 0) return false;
       MemClear();
@@ -660,7 +869,7 @@ bool ZenzModel::Impl::SeqRm(llama_seq_id seq, llama_pos p0, llama_pos p1) {
 void ZenzModel::Impl::SeqCp(llama_seq_id src, llama_seq_id dst, llama_pos p0,
                             llama_pos p1) {
 #ifdef MOZC_ZENZ_NPU
-  if (npu) {
+  if (OnNpu()) {
     // Positions from 0 on (as this file copies); only those where dst
     // holds other tokens move.
     if (src < 0 || dst < 0 || src >= npu->n_slots || dst >= npu->n_slots || src == dst) return;
@@ -680,7 +889,7 @@ void ZenzModel::Impl::SeqCp(llama_seq_id src, llama_seq_id dst, llama_pos p0,
 
 llama_pos ZenzModel::Impl::SeqPosMax(llama_seq_id seq) {
 #ifdef MOZC_ZENZ_NPU
-  if (npu) {
+  if (OnNpu()) {
     if (seq < 0 || seq >= npu->n_slots) return -1;
     return npu->len[seq] - 1;
   }
@@ -692,142 +901,147 @@ std::vector<ZenzModel::Candidate> ZenzModel::Convert(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, int beam_width) {
   called_ = true;
+  Waiting waiting(waiting_);
   absl::MutexLock lock(mutex_);
-  return ConvertLocked(left_context, right_context, reading, beam_width,
-                       [] { return false; });
+  return impl_->Fitting([&] {
+    return ConvertLocked(left_context, right_context, reading, beam_width,
+                         [] { return false; });
+  });
 }
 
-std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
-    absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, int beam_width, const Stop& stop) {
-  Impl& m = *impl_;
-  const int B = std::clamp(beam_width, 1, (m.n_seq_max - 1) / 2);
-
-  const std::vector<llama_token> pt =
-      m.Tokenize(m.BuildPrompt(left_context, right_context, reading));
-  // Outputs are rarely longer than the input in characters.
-  const int max_len = MaxOutputTokens(Util::CharsLen(reading));
-  // Every beam within the positions the cache is sized for (zenz_limits.h).
-  if (pt.empty() || static_cast<int>(pt.size()) + max_len > kMaxPositions) {
-    return {};
-  }
-
-  m.MemClear();
-  m.cached.clear();  // the greedy cache is gone
-  m.cached_prompt_len = 0;
-  m.last_output.clear();
-  m.last_result = {};
-  llama_batch batch = llama_batch_init(512, 0, 1);
+bool ZenzModel::Impl::BeamStart(BeamSearch& s) {
+  // The root, the prompt, in sequence 1 (the first beams' place): the
+  // greedy cache's entries (sequence 0, kept as it is) for the common
+  // prefix are copied, the rest is decoded.
+  const std::vector<llama_token>& pt = s.pt;
+  size_t common = 0;
+  const size_t limit = std::min(cached.size(), pt.size() - 1);
+  while (common < limit && cached[common] == pt[common]) ++common;
+  SeqRm(1, -1, -1);
+  if (common > 0) SeqCp(0, 1, 0, common);
+  llama_batch batch = llama_batch_init(pt.size(), 0, 1);
   auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
-
   batch.n_tokens = 0;
-  for (size_t i = 0; i < pt.size(); ++i) {
-    batch.token[i] = pt[i];
-    batch.pos[i] = i;
-    batch.n_seq_id[i] = 1;
-    batch.seq_id[i][0] = 0;
-    batch.logits[i] = (i + 1 == pt.size());
+  for (size_t i = common; i < pt.size(); ++i) {
+    const int k = batch.n_tokens++;
+    batch.token[k] = pt[i];
+    batch.pos[k] = i;
+    batch.n_seq_id[k] = 1;
+    batch.seq_id[k][0] = 1;
+    batch.logits[k] = (i + 1 == pt.size());
+  }
+  if (Decode(batch) != 0) return false;
+  s.beams = {BeamSearch::Beam{{}, 0.0, 1}};
+  const float* l0 = Logits(-1);
+  s.logits.assign(1, std::vector<float>(l0, l0 + n_vocab));
+  s.started = true;
+  return true;
+}
+
+int ZenzModel::Impl::BeamStep(BeamSearch& s) {
+  using Beam = BeamSearch::Beam;
+  const int B = s.B;
+  std::vector<Beam>& beams = s.beams;
+  std::vector<Beam>& done = s.done;
+  if (s.step >= s.max_len || beams.empty()) return 0;
+  ++s.step;
+  struct Expansion {
+    double lp;
+    int parent;
+    llama_token token;
+  };
+  std::vector<Expansion> exps;
+  std::vector<int> idx(n_vocab);
+  for (size_t bi = 0; bi < beams.size(); ++bi) {
+    const float* lg = s.logits[bi].data();
+    const double lse = LogSumExp(lg, n_vocab);
+    for (int i = 0; i < n_vocab; ++i) idx[i] = i;
+    std::partial_sort(idx.begin(), idx.begin() + B, idx.end(),
+                      [lg](int a, int b) { return lg[a] > lg[b]; });
+    for (int k = 0; k < B; ++k) {
+      exps.push_back({beams[bi].lp + lg[idx[k]] - lse, static_cast<int>(bi),
+                      idx[k]});
+    }
+  }
+  std::sort(exps.begin(), exps.end(),
+            [](const Expansion& a, const Expansion& b) { return a.lp > b.lp; });
+
+  std::vector<Beam> next;
+  for (const Expansion& e : exps) {
+    if (static_cast<int>(next.size()) >= B) break;
+    if (static_cast<int>(done.size()) >= B && e.lp < done[B - 1].lp) break;
+    Beam nb = beams[e.parent];
+    nb.lp = e.lp;
+    if (IsEnd(e.token)) {
+      done.push_back(std::move(nb));
+      std::sort(done.begin(), done.end(),
+                [](const Beam& a, const Beam& b) { return a.lp > b.lp; });
+      continue;
+    }
+    nb.out.push_back(e.token);
+    next.push_back(std::move(nb));  // seq: the parent's, until placed
+  }
+  if (static_cast<int>(done.size()) >= B) {
+    bool improvable = false;
+    for (const Beam& nb : next) improvable |= nb.lp > done[B - 1].lp;
+    if (!improvable) return 0;
+  }
+  beams = std::move(next);
+  if (beams.empty()) return 0;
+  // The beams take sequences 1 .. n in place: a beam keeps its parent's
+  // when it is the first continuation of a parent there; the others copy
+  // their parent into one no beam keeps (a parent without continuations:
+  // never a source). With the NPU engine, a copy moves only the positions
+  // where the two differ.
+  const int n = static_cast<int>(beams.size());
+  std::vector<int> keeper(B + 1, -1);  // sequence -> beam
+  for (int i = 0; i < n; ++i) {
+    const int p = beams[i].seq;
+    if (p >= 1 && p <= n && keeper[p] < 0) keeper[p] = i;
+  }
+  std::vector<bool> placed(n, false);
+  for (int q = 1; q <= n; ++q) {
+    if (keeper[q] >= 0) placed[keeper[q]] = true;
+  }
+  for (int i = 0, q = 1; i < n; ++i) {
+    if (placed[i]) continue;
+    while (keeper[q] >= 0) ++q;
+    keeper[q] = i;
+    SeqRm(q, -1, -1);
+    SeqCp(beams[i].seq, q, -1, -1);
+  }
+  for (int q = 1; q <= n; ++q) beams[keeper[q]].seq = q;
+  for (int q = n + 1; q <= B; ++q) SeqRm(q, -1, -1);
+
+  // in sequence order (the NPU engine runs consecutive sequences at once)
+  llama_batch batch = llama_batch_init(n, 0, 1);
+  auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
+  batch.n_tokens = 0;
+  for (int q = 1; q <= n; ++q) {
+    const Beam& b = beams[keeper[q]];
+    batch.token[q - 1] = b.out.back();
+    batch.pos[q - 1] = s.pt.size() + b.out.size() - 1;
+    batch.n_seq_id[q - 1] = 1;
+    batch.seq_id[q - 1][0] = q;
+    batch.logits[q - 1] = 1;
     batch.n_tokens++;
   }
-  if (m.Decode(batch) != 0) return {};
-
-  struct Beam {
-    std::vector<llama_token> out;
-    double lp = 0;
-    int seq = 0;
-  };
-  std::vector<Beam> beams = {Beam{}};
-  std::vector<std::vector<float>> logits(1);
-  const float* l0 = m.Logits(-1);
-  logits[0].assign(l0, l0 + m.n_vocab);
-  std::vector<Beam> done;
-
-  int bank = 0;
-  // The beams' sequences go when the search ends, however it ends: only
-  // the prompt (sequence 0) stays.
-  auto remove_beams = absl::Cleanup([&] {
-    for (int s = 1; s <= 2 * B; ++s) m.SeqRm(s, -1, -1);
-  });
-  for (int step = 0; step < max_len && !beams.empty(); ++step) {
-    if (stop()) return {};
-    struct Expansion {
-      double lp;
-      int parent;
-      llama_token token;
-    };
-    std::vector<Expansion> exps;
-    std::vector<int> idx(m.n_vocab);
-    for (size_t bi = 0; bi < beams.size(); ++bi) {
-      const float* lg = logits[bi].data();
-      const double lse = LogSumExp(lg, m.n_vocab);
-      for (int i = 0; i < m.n_vocab; ++i) idx[i] = i;
-      std::partial_sort(idx.begin(), idx.begin() + B, idx.end(),
-                        [lg](int a, int b) { return lg[a] > lg[b]; });
-      for (int k = 0; k < B; ++k) {
-        exps.push_back({beams[bi].lp + lg[idx[k]] - lse, static_cast<int>(bi),
-                        idx[k]});
-      }
-    }
-    std::sort(exps.begin(), exps.end(),
-              [](const Expansion& a, const Expansion& b) { return a.lp > b.lp; });
-
-    std::vector<Beam> next;
-    bank ^= 1;
-    for (const Expansion& e : exps) {
-      if (static_cast<int>(next.size()) >= B) break;
-      if (static_cast<int>(done.size()) >= B && e.lp < done[B - 1].lp) break;
-      Beam nb = beams[e.parent];
-      nb.lp = e.lp;
-      if (m.IsEnd(e.token)) {
-        done.push_back(std::move(nb));
-        std::sort(done.begin(), done.end(),
-                  [](const Beam& a, const Beam& b) { return a.lp > b.lp; });
-        continue;
-      }
-      nb.out.push_back(e.token);
-      const int seq = 1 + bank * B + static_cast<int>(next.size());
-      m.SeqRm(seq, -1, -1);
-      m.SeqCp(beams[e.parent].seq, seq, -1, -1);
-      nb.seq = seq;
-      next.push_back(std::move(nb));
-    }
-    if (static_cast<int>(done.size()) >= B) {
-      bool improvable = false;
-      for (const Beam& nb : next) improvable |= nb.lp > done[B - 1].lp;
-      if (!improvable) break;
-    }
-    beams = std::move(next);
-    if (beams.empty()) break;
-    // The previous bank is no longer referenced (removed before the decode:
-    // with the NPU engine, a beam then keeps its parent's cache slot when it
-    // is the parent's only continuation, instead of copying it).
-    const int prev = bank ^ 1;
-    for (int s = 1 + prev * B; s < 1 + prev * B + B; ++s) {
-      m.SeqRm(s, -1, -1);
-    }
-
-    batch.n_tokens = 0;
-    for (size_t bi = 0; bi < beams.size(); ++bi) {
-      batch.token[bi] = beams[bi].out.back();
-      batch.pos[bi] = pt.size() + beams[bi].out.size() - 1;
-      batch.n_seq_id[bi] = 1;
-      batch.seq_id[bi][0] = beams[bi].seq;
-      batch.logits[bi] = 1;
-      batch.n_tokens++;
-    }
-    if (m.Decode(batch) != 0) break;
-    logits.assign(beams.size(), {});
-    for (size_t bi = 0; bi < beams.size(); ++bi) {
-      const float* lg = m.Logits(bi);
-      logits[bi].assign(lg, lg + m.n_vocab);
-    }
+  if (Decode(batch) != 0) return -1;
+  s.logits.assign(beams.size(), {});
+  for (size_t bi = 0; bi < beams.size(); ++bi) {
+    const float* lg = Logits(beams[bi].seq - 1);
+    s.logits[bi].assign(lg, lg + n_vocab);
   }
+  return 1;
+}
 
+std::vector<ZenzModel::Candidate> ZenzModel::Impl::BeamResults(
+    const BeamSearch& s) const {
   std::vector<Candidate> results;
-  for (const Beam& b : done) {
-    if (static_cast<int>(results.size()) >= B) break;
+  for (const BeamSearch::Beam& b : s.done) {
+    if (static_cast<int>(results.size()) >= s.B) break;
     std::string value;
-    for (llama_token t : b.out) value += m.Piece(t);
+    for (llama_token t : b.out) value += Piece(t);
     // A byte-level model can stop in the middle of a character.
     if (value.empty() || !Util::IsValidUtf8(value)) continue;
     value = StripTags(value);
@@ -835,6 +1049,102 @@ std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
     results.push_back({std::move(value), b.lp});
   }
   return results;
+}
+
+std::unique_ptr<ZenzModel::Impl::BeamSearch> ZenzModel::Impl::NewBeamSearch(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, int beam_width) {
+  auto s = std::make_unique<BeamSearch>();
+  // beams in sequences 1 .. B (the greedy cache in 0, a scratch after)
+  s->B = std::clamp(beam_width, 1, ScratchSeq() - 1);
+  s->pt = Tokenize(BuildPrompt(left_context, right_context, reading));
+  s->key = absl::StrCat(left_context, "\x1f", right_context, "\x1f", reading,
+                        "\x1f", s->B);
+  // Outputs are rarely longer than the input in characters.
+  s->max_len = MaxOutputTokens(Util::CharsLen(reading));
+  // Every beam within the positions the cache is sized for (zenz_limits.h).
+  if (s->pt.empty() ||
+      static_cast<int>(s->pt.size()) + s->max_len > kMaxPositions) {
+    return nullptr;
+  }
+#ifdef MOZC_ZENZ_NPU
+  if (OnNpu() && static_cast<int>(s->pt.size()) + s->max_len > npu->n_ctx) {
+    npu_overflow = true;
+    return nullptr;
+  }
+#endif  // MOZC_ZENZ_NPU
+  return s;
+}
+
+std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, int beam_width, const Stop& stop) {
+  Impl& m = *impl_;
+  std::unique_ptr<Impl::BeamSearch> s = std::move(m.spec);
+  std::unique_ptr<Impl::BeamSearch> fresh =
+      m.NewBeamSearch(left_context, right_context, reading, beam_width);
+  if (!fresh) return {};
+  // The search computed ahead (SpeculateConvert) for this input, finished
+  // or under way, else a new one.
+  if (!s || s->key != fresh->key) s = std::move(fresh);
+  if (!s->finished) {
+    if (!s->started && !m.BeamStart(*s)) return {};
+    int r;
+    while ((r = m.BeamStep(*s)) > 0) {
+      if (stop()) return {};
+    }
+    if (r < 0) return {};
+    s->finished = true;
+  }
+  std::vector<Candidate> results = m.BeamResults(*s);
+  m.spec = std::move(s);  // the latest result, for the same input again
+  return results;
+}
+
+bool ZenzModel::SpeculateConvert(absl::string_view left_context,
+                                 absl::string_view right_context,
+                                 absl::string_view reading, int beam_width,
+                                 const std::atomic<bool>* cancel) {
+  absl::MutexLock lock(mutex_);
+  Impl& m = *impl_;
+  // Only on the NPU (otherwise it would take the CPU or GPU from the rest
+  // of the system).
+#ifdef MOZC_ZENZ_NPU
+  if (!m.OnNpu()) return false;
+#else   // MOZC_ZENZ_NPU
+  return false;
+#endif  // MOZC_ZENZ_NPU
+  // Gives way to any other call (waiting for the mutex) and to `cancel`.
+  auto yield = [&] {
+    return waiting_.load() > 0 || (cancel != nullptr && cancel->load());
+  };
+  std::unique_ptr<Impl::BeamSearch> fresh =
+      m.NewBeamSearch(left_context, right_context, reading, beam_width);
+  if (!fresh) {
+    m.npu_overflow = false;  // too long for the engine: Space runs on the CPU
+    return false;
+  }
+  if (!m.spec || m.spec->key != fresh->key) m.spec = std::move(fresh);
+  Impl::BeamSearch& s = *m.spec;
+  if (s.finished) return true;
+  if (yield()) return false;
+  if (!s.started && !m.BeamStart(s)) {
+    m.spec.reset();
+    m.npu_overflow = false;
+    return false;
+  }
+  while (true) {
+    if (yield()) return false;  // kept, to go on later
+    const int r = m.BeamStep(s);
+    if (r < 0) {
+      m.spec.reset();
+      m.npu_overflow = false;
+      return false;
+    }
+    if (r == 0) break;
+  }
+  s.finished = true;
+  return true;
 }
 
 std::string ZenzModel::Impl::BuildPrompt(absl::string_view left_context,
@@ -855,9 +1165,12 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, const std::atomic<bool>* cancel) {
   called_ = true;
+  Waiting waiting(waiting_);
   absl::MutexLock lock(mutex_);
-  return ConvertGreedyLocked(left_context, right_context, reading, [cancel] {
-    return cancel != nullptr && cancel->load();
+  return impl_->Fitting([&] {
+    return ConvertGreedyLocked(left_context, right_context, reading, [cancel] {
+      return cancel != nullptr && cancel->load();
+    });
   });
 }
 
@@ -1080,9 +1393,12 @@ ZenzModel::Prediction ZenzModel::PredictReading(
     absl::string_view left_context, absl::string_view reading, int max_chars,
     const std::atomic<bool>* cancel) {
   called_ = true;
+  Waiting waiting(waiting_);
   absl::MutexLock lock(mutex_);
-  return PredictReadingLocked(left_context, reading, max_chars, [cancel] {
-    return cancel != nullptr && cancel->load();
+  return impl_->Fitting([&] {
+    return PredictReadingLocked(left_context, reading, max_chars, [cancel] {
+      return cancel != nullptr && cancel->load();
+    });
   });
 }
 
@@ -1175,9 +1491,12 @@ std::vector<double> ZenzModel::ScoreTails(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, absl::Span<const std::string> values) {
   called_ = true;
+  Waiting waiting(waiting_);
   absl::MutexLock lock(mutex_);
-  return ScoreTailsLocked(left_context, right_context, reading, values,
-                          [] { return false; });
+  return impl_->Fitting([&] {
+    return ScoreTailsLocked(left_context, right_context, reading, values,
+                            [] { return false; });
+  });
 }
 
 std::vector<double> ZenzModel::ScoreTailsLocked(
@@ -1221,7 +1540,7 @@ std::vector<double> ZenzModel::ScoreTailsLocked(
 
   // One scratch sequence, emptied before each use and removed on every
   // return: the cells it adds are freed, sequence 0 is never changed.
-  constexpr llama_seq_id kScratch = 1;
+  const llama_seq_id kScratch = m.ScratchSeq();
   auto remove_scratch =
       absl::Cleanup([&] { m.SeqRm(kScratch, -1, -1); });
   constexpr size_t kMaxBatch = 512;  // n_batch / n_ubatch of the context
@@ -1377,6 +1696,13 @@ std::vector<ZenzModel::Candidate> ZenzModel::Convert(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, int beam_width) {
   return {};
+}
+
+bool ZenzModel::SpeculateConvert(absl::string_view left_context,
+                                 absl::string_view right_context,
+                                 absl::string_view reading, int beam_width,
+                                 const std::atomic<bool>* cancel) {
+  return false;
 }
 
 ZenzModel::GreedyResult ZenzModel::ConvertGreedy(

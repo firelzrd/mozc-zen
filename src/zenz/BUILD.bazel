@@ -117,6 +117,7 @@ mozc_cc_library(
     deps = [
         ":cpu_variant",
         ":gpu_device",
+        ":npu_weights",
         ":reading_alignment",
         ":zenz_limits",
         "//base:util",

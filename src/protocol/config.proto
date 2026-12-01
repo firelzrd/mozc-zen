@@ -409,6 +409,9 @@ message Config {
     // GPU acceleration of the conversion (Vulkan); without a usable GPU,
     // the CPU.
     optional bool gpu = 19 [default = false];
+    // NPU acceleration of the conversion (an AMD XDNA NPU, Linux;
+    // experimental), used when the GPU is not; without a usable NPU, the CPU.
+    optional bool npu = 20 [default = true];
   }
   optional ZenConfig zen_config = 500;
 

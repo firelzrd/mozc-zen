@@ -711,6 +711,10 @@
         <translation>GPU acceleration (Vulkan)</translation>
     </message>
     <message>
+        <source>NPU acceleration (experimental)</source>
+        <translation>NPU acceleration (experimental)</translation>
+    </message>
+    <message>
         <source>Offer completions from:</source>
         <translation>Offer completions from:</translation>
     </message>

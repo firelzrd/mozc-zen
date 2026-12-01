@@ -41,6 +41,8 @@
 // --gpu is the product's GPU acceleration: with run-time loaded backends
 // (build.sh), the Vulkan backend next to libllama is loaded and the model
 // runs on its GPU; a static llama.cpp runs on the CPU only.
+// $MOZC_ZENZ_NPU (the NPU engines' directory) turns on the product's NPU
+// acceleration with that directory.
 
 #include <sys/resource.h>
 
@@ -148,6 +150,10 @@ int main(int argc, char** argv) {
   mozc::zenz::ZenzModel::Options opt;
   opt.n_threads = threads;
   opt.gpu = gpu;
+  if (const char* npu = std::getenv("MOZC_ZENZ_NPU"); npu && *npu) {
+    opt.npu = true;
+    opt.npu_root = npu;
+  }
   auto model = mozc::zenz::ZenzModel::Create(model_path, opt);
   const auto t1 = Clock::now();
   if (!model.ok()) {

@@ -37,3 +37,4 @@ struct NullStream {
 };
 }  // namespace absl_shim
 #define LOG(level) (::absl_shim::NullStream())
+#define LOG_EVERY_N_SEC(level, seconds) (::absl_shim::NullStream())

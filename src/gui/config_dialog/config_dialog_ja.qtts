@@ -734,6 +734,10 @@
         <translation>GPU アクセラレーション（Vulkan）</translation>
     </message>
     <message>
+        <source>NPU acceleration (experimental)</source>
+        <translation>NPU アクセラレーション（実験的）</translation>
+    </message>
+    <message>
         <source>Offer completions from:</source>
         <translation>補完を出す確かさの下限:</translation>
     </message>

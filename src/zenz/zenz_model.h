@@ -58,6 +58,12 @@ class ZenzModel {
     // GPU acceleration (Vulkan): the whole model on the GPU, if there is one
     // and llama.cpp's Vulkan backend loads; else (logged) the CPU.
     bool gpu = false;
+    // NPU acceleration (an AMD XDNA NPU, Linux; experimental): decoding on
+    // the NPU engine when the GPU is not used, from npu_root (empty: the
+    // "npu" directory next to libllama), one directory per model shape;
+    // without a usable NPU, engine or runtime (logged), the CPU.
+    bool npu = false;
+    std::string npu_root;
     // Context characters kept from the left / right context.
     int max_left_context_chars = 40;
     int max_right_context_chars = 40;
@@ -126,6 +132,19 @@ class ZenzModel {
                                  absl::string_view reading, int beam_width)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Computes Convert's beam search ahead, for a background thread while
+  // the input pauses: gives way to any other call (between two decodes;
+  // on the NPU, a pass) and stops when `cancel` becomes true, keeping what
+  // it did; a later call for the same input goes on from there. Convert
+  // for that input then returns at once (finished) or goes on from there.
+  // Returns whether the search is finished. One search is kept (the
+  // latest input); calls that need its cache entries drop it.
+  bool SpeculateConvert(absl::string_view left_context,
+                        absl::string_view right_context,
+                        absl::string_view reading, int beam_width,
+                        const std::atomic<bool>* cancel = nullptr)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
   // Log probabilities of `values`, conversions of `reading` (each tokenized
   // as text and followed by the end of the output), counted from the first
   // output token where they differ from one another (from the first output
@@ -191,6 +210,9 @@ class ZenzModel {
   // Set by every call but WarmUp, before it waits for the mutex: a warm-up
   // running stops.
   std::atomic<bool> called_{false};
+  // Calls (but WarmUp and SpeculateConvert) waiting for the mutex or
+  // running: a speculation running gives way.
+  std::atomic<int> waiting_{0};
 };
 
 // Hiragana -> katakana (zenz takes katakana input).

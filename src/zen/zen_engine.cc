@@ -163,6 +163,18 @@ bool ZenzGpu() {
   return ZenSettingIsOn(ReadZenSettings(), "zenz_gpu", false);
 }
 
+// NPU acceleration of zenz: $MOZC_ZENZ_NPU=0 turns it off, another value
+// names the engines' directory (and turns it on), else the "zenz_npu"
+// setting (default on); the engines' directory then is the default one.
+bool ZenzNpu(std::string* root) {
+  if (const char* n = std::getenv("MOZC_ZENZ_NPU"); n && *n) {
+    if (std::string(n) == "0") return false;
+    *root = n;
+    return true;
+  }
+  return ZenSettingIsOn(ReadZenSettings(), "zenz_npu", true);
+}
+
 // The zenz model and the user dictionary of the engine, owned by its
 // modules (the session handler is a process-wide singleton).
 zenz::ZenzSupplementalModel* g_zenz = nullptr;
@@ -221,9 +233,11 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     zenz::ZenzModel::Options model_options;
     model_options.n_threads = ZenzThreads();
     model_options.gpu = ZenzGpu();
+    model_options.npu = ZenzNpu(&model_options.npu_root);
     LOG(INFO) << "zenz CPU threads: " << model_options.n_threads
               << " (physical cores: " << PhysicalCores()
-              << "), GPU acceleration: " << (model_options.gpu ? "on" : "off");
+              << "), GPU acceleration: " << (model_options.gpu ? "on" : "off")
+              << ", NPU acceleration: " << (model_options.npu ? "on" : "off");
     // completion_threshold: probability from which a next-phrase completion
     // is offered (default 0.05).
     zenz::ZenzSupplementalModel::Options options;

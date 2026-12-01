@@ -48,6 +48,7 @@ if [ -f "$P/lib/libllama.so" ]; then
   g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -DMOZC_LLAMA_BACKEND_DL -I"$HERE/shim" \
     -I"$SRC" -I"$P/include" "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_variant.cc" "$SRC/zenz/zenz_limits.cc" \
     "$SRC/zenz/gpu_device.cc" "$SRC/zenz/reading_alignment.cc" \
+    "$SRC/zenz/npu_pack.cc" "$SRC/zenz/npu_weights.cc" \
     "$HERE/zenz_model_bench.cc" -L"$P/lib" -lllama -lggml -lggml-base \
     -Wl,-rpath,"$P/lib" -lpthread -ldl -lm -o "$OUT"
   exit
@@ -57,5 +58,5 @@ LIBS=(-lllama -lggml)
 LIBS+=(-lggml-cpu -lggml-base)
 g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -I"$HERE/shim" -I"$SRC" -I"$P/include" \
   "$SRC/zenz/zenz_model.cc" "$SRC/zenz/zenz_limits.cc" "$SRC/zenz/reading_alignment.cc" \
-  "$HERE/zenz_model_bench.cc" \
+  "$SRC/zenz/npu_pack.cc" "$SRC/zenz/npu_weights.cc" "$HERE/zenz_model_bench.cc" \
   -L"$P/lib" "${LIBS[@]}" -lpthread -ldl -lm -o "$OUT"

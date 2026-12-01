@@ -562,6 +562,13 @@ QSpinBox* ZenSpinBox(int min, int max, const QString& suffix) {
   return box;
 }
 
+// NPU acceleration exists on Linux only.
+#ifdef __linux__
+constexpr bool kNpuSupported = true;
+#else   // __linux__
+constexpr bool kNpuSupported = false;
+#endif  // __linux__
+
 }  // namespace
 
 void ConfigDialog::SetUpZenTab() {
@@ -576,6 +583,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_zenz_threads_ = ZenSpinBox(0, 32, QString());
   zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
+  zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
   zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
@@ -625,6 +633,7 @@ void ConfigDialog::SetUpZenTab() {
   form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
   form->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
   form->addRow(restarts(zen_gpu_));
+  form->addRow(restarts(zen_npu_));
   // Committing and editing.
   form->addRow(zen_auto_commit_);
   form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
@@ -657,6 +666,10 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
       zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
   zen_zenz_threads_->setValue(zen.zenz_threads());
   zen_gpu_->setChecked(zen.gpu());
+  // Where there is no NPU engine (not Linux), the box is off and disabled,
+  // whatever is stored (kept as it is).
+  zen_npu_->setChecked(kNpuSupported && zen.npu());
+  zen_npu_->setEnabled(kNpuSupported);
   zen_completion_->setChecked(zen.completion());
   zen_completion_threshold_->setValue(zen.completion_threshold_percent());
   SelectZenKey(zen_completion_key_, zen.completion_key());
@@ -680,6 +693,7 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
                           : config::Config::ZenConfig::SMALL);
   zen->set_zenz_threads(zen_zenz_threads_->value());
   zen->set_gpu(zen_gpu_->isChecked());
+  if (kNpuSupported) zen->set_npu(zen_npu_->isChecked());
   zen->set_completion(zen_completion_->isChecked());
   zen->set_completion_threshold_percent(zen_completion_threshold_->value());
   zen->set_completion_key(
