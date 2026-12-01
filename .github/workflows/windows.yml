@@ -101,9 +101,8 @@ jobs:
       # llama.cpp at the commit packaging/fetch.sh pins, patched for zenz's
       # pre-tokenizer: DLLs with the dynamic CRT as mozc_server, and
       # backends loaded at run time (as packaging/stage.sh): the CPU's, AVX2
-      # ("haswell") and AVX-512 ("icelake"), chosen by
-      # src/zenz/cpu_variant.h, and Vulkan's (GPU acceleration, when it is
-      # on). The import libraries in lib\, the DLLs in bin\.
+      # ("haswell", src/zenz/cpu_variant.h), and Vulkan's (GPU acceleration,
+      # when it is on). The import libraries in lib\, the DLLs in bin\.
       - name: Build llama.cpp
         if: steps.llama.outputs.cache-hit != 'true'
         shell: pwsh
@@ -126,7 +125,7 @@ jobs:
           foreach ($n in 'llama', 'ggml', 'ggml-base') {
             Get-ChildItem "$src\build" -Recurse -Filter "$n.lib" | Select-Object -First 1 | Copy-Item -Destination "$prefix\lib"
           }
-          foreach ($n in 'llama', 'ggml', 'ggml-base', 'ggml-cpu-haswell', 'ggml-cpu-icelake', 'ggml-vulkan') {
+          foreach ($n in 'llama', 'ggml', 'ggml-base', 'ggml-cpu-haswell', 'ggml-vulkan') {
             Copy-Item "$src\build\bin\Release\$n.dll" "$prefix\bin"
           }
           Get-ChildItem "$prefix\lib", "$prefix\bin"

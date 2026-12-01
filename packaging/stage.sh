@@ -41,8 +41,7 @@
 #
 # CC / CXX choose the compiler (default gcc / g++), MOZC_ZEN_BAZEL_FLAGS adds
 # Bazel flags (comma-separated). llama.cpp's CPU backend is built for AVX2
-# (the minimum, with FMA/F16C/BMI2) and for AVX-512 (no -march=native); the
-# rest needs only x86-64.
+# (with FMA/F16C/BMI2; no -march=native); the rest needs only x86-64.
 set -euo pipefail
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 C=$(cd "${1:?usage: stage.sh CACHE_DIR STAGE_DIR}" && pwd)
@@ -60,16 +59,15 @@ B="$C/build-$(. /etc/os-release && echo "$ID$VERSION_ID")-$(basename "$CXX")"
 
 # 1. llama.cpp as shared libraries whose backends are loaded at run time
 # (from /usr/lib/mozc-zen, next to libllama): ggml builds a CPU backend for
-# each x86-64 level; two are shipped, AVX2 ("haswell", the minimum) and
-# AVX-512 ("icelake"), and zenz picks one by its own list of CPUs
-# (src/zenz/cpu_variant.h). The Vulkan backend (GPU acceleration, off by
-# default) is loaded only when that is on; it needs libvulkan.so.1, which
-# the package recommends. Every library finds the others in its own
-# directory ($ORIGIN).
+# each x86-64 level; one is shipped, AVX2 ("haswell"), which zenz loads on
+# every CPU that has it (src/zenz/cpu_variant.h). The Vulkan backend (GPU
+# acceleration, off by default) is loaded only when that is on; it needs
+# libvulkan.so.1, which the package recommends. Every library finds the
+# others in its own directory ($ORIGIN).
 LP="$B/llama-dl-prefix"
 VK="$C/src/vulkan-sdk-1.4.363.1"
 LLAMA_LIBS="libllama.so libggml.so libggml-base.so"
-LLAMA_BACKENDS="libggml-cpu-haswell.so libggml-cpu-icelake.so libggml-vulkan.so"
+LLAMA_BACKENDS="libggml-cpu-haswell.so libggml-vulkan.so"
 if [ ! -f "$LP/lib/libggml-vulkan.so" ] ||
    ! cmp -s "$L/.mozc-zen.patch" "$LP/.mozc-zen.patch"; then
   rm -rf "$B/llama-dl"
@@ -124,9 +122,9 @@ IFS=, read -r -a EXTRA <<< "${MOZC_ZEN_BAZEL_FLAGS:-}"
   //gui/tool:mozc_tool
 SO="$TOP/src/bazel-bin/unix/fcitx5/fcitx5-mozc.so"
 TOOL="$TOP/src/bazel-bin/gui/tool/mozc_tool"
-# AVX-512 only in its own backend.
-for f in "$SO" "$LP/lib/libllama.so" "$LP/lib/libggml.so" \
-         "$LP/lib/libggml-base.so" "$LP/lib/libggml-cpu-haswell.so"; do
+# No AVX-512 in what is shipped.
+for f in "$SO" $LLAMA_LIBS $LLAMA_BACKENDS; do
+  [ "$f" = "$SO" ] || f="$LP/lib/$f"
   if objdump -d "$f" | grep -q -m1 -E '%zmm[0-9]'; then
     echo "error: AVX-512 instructions in $f" >&2
     exit 1

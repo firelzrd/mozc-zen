@@ -105,39 +105,17 @@ CpuInfo GetCpuInfo() {
   if (!Bit(r1.ecx, 27)) return cpu;  // OSXSAVE
   const uint64_t xcr0 = XGetBv0();
   const bool ymm = (xcr0 & 0x6) == 0x6;
-  const bool zmm = (xcr0 & 0xE6) == 0xE6;
   if (r0.eax < 7) return cpu;
   const Regs r7 = CpuId(7);
   cpu.avx2 = ymm && Bit(r1.ecx, 28) /* AVX */ && Bit(r1.ecx, 12) /* FMA */ &&
              Bit(r1.ecx, 29) /* F16C */ && Bit(r7.ebx, 5) /* AVX2 */ &&
              Bit(r7.ebx, 8) /* BMI2 */;
-  cpu.avx512 = cpu.avx2 && zmm && Bit(r7.ebx, 16) /* F */ &&
-               Bit(r7.ebx, 17) /* DQ */ && Bit(r7.ebx, 28) /* CD */ &&
-               Bit(r7.ebx, 30) /* BW */ && Bit(r7.ebx, 31) /* VL */ &&
-               Bit(r7.ecx, 1) /* VBMI */ && Bit(r7.ecx, 11) /* VNNI */;
 #endif  // MOZC_ZENZ_X86
   return cpu;
 }
 
 CpuVariant ChooseCpuVariant(const CpuInfo& cpu) {
-  if (!cpu.avx2) return CpuVariant::kNone;
-  if (!cpu.avx512) return CpuVariant::kAvx2;
-  bool full_speed_avx512 = false;
-  if (cpu.vendor == "AuthenticAMD") {
-    full_speed_avx512 = cpu.family == 0x1A;  // Zen 5
-  } else if (cpu.vendor == "GenuineIntel" && cpu.family == 0x6) {
-    switch (cpu.model) {
-      case 0x8F:  // Sapphire Rapids
-      case 0xCF:  // Emerald Rapids
-      case 0xAD:  // Granite Rapids
-      case 0xAE:  // Granite Rapids-D
-        full_speed_avx512 = true;
-        break;
-      default:
-        break;
-    }
-  }
-  return full_speed_avx512 ? CpuVariant::kAvx512 : CpuVariant::kAvx2;
+  return cpu.avx2 ? CpuVariant::kAvx2 : CpuVariant::kNone;
 }
 
 std::string CpuVariantLibrary(CpuVariant variant) {
@@ -145,9 +123,6 @@ std::string CpuVariantLibrary(CpuVariant variant) {
   switch (variant) {
     case CpuVariant::kAvx2:
       name = "ggml-cpu-haswell";
-      break;
-    case CpuVariant::kAvx512:
-      name = "ggml-cpu-icelake";
       break;
     case CpuVariant::kNone:
       return "";
@@ -162,9 +137,8 @@ std::string CpuVariantLibrary(CpuVariant variant) {
 std::string DescribeCpu(const CpuInfo& cpu) {
   char buffer[128];
   std::snprintf(buffer, sizeof(buffer),
-                "%s family %02Xh model %02Xh, AVX2 %s, AVX-512 %s",
-                cpu.vendor.c_str(), cpu.family, cpu.model,
-                cpu.avx2 ? "yes" : "no", cpu.avx512 ? "yes" : "no");
+                "%s family %02Xh model %02Xh, AVX2 %s", cpu.vendor.c_str(),
+                cpu.family, cpu.model, cpu.avx2 ? "yes" : "no");
   return buffer;
 }
 

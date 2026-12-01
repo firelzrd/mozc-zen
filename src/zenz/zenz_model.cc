@@ -254,9 +254,8 @@ bool LoadCpuBackend() {
     const std::string path =
         absl::StrCat(LlamaLibraryDir(), "/", CpuVariantLibrary(variant));
     const bool ok = ggml_backend_load(path.c_str()) != nullptr;
-    LOG(INFO) << "zenz: CPU " << DescribeCpu(cpu) << ": "
-              << (variant == CpuVariant::kAvx512 ? "AVX-512" : "AVX2")
-              << " backend " << path << (ok ? " loaded" : " failed to load");
+    LOG(INFO) << "zenz: CPU " << DescribeCpu(cpu) << ": backend " << path
+              << (ok ? " loaded" : " failed to load");
     return ok;
   }();
   return loaded;

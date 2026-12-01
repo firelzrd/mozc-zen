@@ -35,34 +35,20 @@
 namespace mozc::zenz {
 namespace {
 
-CpuInfo Cpu(const char* vendor, int family, int model, bool avx512) {
-  return {.vendor = vendor,
-          .family = family,
-          .model = model,
-          .avx2 = true,
-          .avx512 = avx512};
+CpuInfo Cpu(const char* vendor, int family, int model, bool avx2) {
+  return {.vendor = vendor, .family = family, .model = model, .avx2 = avx2};
 }
 
-TEST(CpuVariantTest, Avx512OnlyWhereItRunsAtFullSpeed) {
-  // AMD Zen 5.
-  EXPECT_EQ(ChooseCpuVariant(Cpu("AuthenticAMD", 0x1A, 0x44, true)),
-            CpuVariant::kAvx512);
-  // Intel Sapphire, Emerald and Granite Rapids.
-  for (int model : {0x8F, 0xCF, 0xAD, 0xAE}) {
-    EXPECT_EQ(ChooseCpuVariant(Cpu("GenuineIntel", 0x6, model, true)),
-              CpuVariant::kAvx512)
-        << model;
+TEST(CpuVariantTest, Avx2OnEveryCpuWithIt) {
+  // AMD Zen 5 and Zen 4 (both with AVX-512), Zen 3.
+  for (int family_model : {0x1A44, 0x1975, 0x1921}) {
+    EXPECT_EQ(ChooseCpuVariant(Cpu("AuthenticAMD", family_model >> 8,
+                                   family_model & 0xFF, true)),
+              CpuVariant::kAvx2)
+        << family_model;
   }
-}
-
-TEST(CpuVariantTest, Avx2Elsewhere) {
-  // AMD Zen 4 (8845HS: family 19h model 75h), Zen 3.
-  EXPECT_EQ(ChooseCpuVariant(Cpu("AuthenticAMD", 0x19, 0x75, true)),
-            CpuVariant::kAvx2);
-  EXPECT_EQ(ChooseCpuVariant(Cpu("AuthenticAMD", 0x19, 0x21, false)),
-            CpuVariant::kAvx2);
-  // Intel Skylake-X / Cascade Lake (55h), Ice Lake (6Ah, 7Eh), Alder Lake.
-  for (int model : {0x55, 0x6A, 0x7E, 0x97}) {
+  // Intel Sapphire Rapids, Ice Lake, Skylake-X, Alder Lake.
+  for (int model : {0x8F, 0x6A, 0x55, 0x97}) {
     EXPECT_EQ(ChooseCpuVariant(Cpu("GenuineIntel", 0x6, model, true)),
               CpuVariant::kAvx2)
         << model;
@@ -72,27 +58,23 @@ TEST(CpuVariantTest, Avx2Elsewhere) {
             CpuVariant::kAvx2);
 }
 
-TEST(CpuVariantTest, ListedCpuWithoutAvx512) {
-  // AVX-512 off (e.g. by the OS or a hypervisor): AVX2.
-  EXPECT_EQ(ChooseCpuVariant(Cpu("AuthenticAMD", 0x1A, 0x44, false)),
-            CpuVariant::kAvx2);
-}
-
 TEST(CpuVariantTest, NoAvx2) {
-  CpuInfo cpu = Cpu("GenuineIntel", 0x6, 0x3A, false);
-  cpu.avx2 = false;
-  EXPECT_EQ(ChooseCpuVariant(cpu), CpuVariant::kNone);
+  EXPECT_EQ(ChooseCpuVariant(Cpu("GenuineIntel", 0x6, 0x3A, false)),
+            CpuVariant::kNone);
   EXPECT_EQ(CpuVariantLibrary(CpuVariant::kNone), "");
 }
 
 TEST(CpuVariantTest, Library) {
 #ifdef _WIN32
   EXPECT_EQ(CpuVariantLibrary(CpuVariant::kAvx2), "ggml-cpu-haswell.dll");
-  EXPECT_EQ(CpuVariantLibrary(CpuVariant::kAvx512), "ggml-cpu-icelake.dll");
 #else
   EXPECT_EQ(CpuVariantLibrary(CpuVariant::kAvx2), "libggml-cpu-haswell.so");
-  EXPECT_EQ(CpuVariantLibrary(CpuVariant::kAvx512), "libggml-cpu-icelake.so");
 #endif
+}
+
+TEST(CpuVariantTest, Describe) {
+  EXPECT_EQ(DescribeCpu(Cpu("AuthenticAMD", 0x19, 0x75, true)),
+            "AuthenticAMD family 19h model 75h, AVX2 yes");
 }
 
 TEST(CpuVariantTest, ThisCpu) {

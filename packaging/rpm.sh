@@ -87,9 +87,9 @@ Recommends: vulkan-loader
 %description
 Japanese input method for fcitx5 based on Mozc. While typing, the text is
 shown converted and Enter commits it. Conversion uses the zenz model on
-llama.cpp (CPU: AVX2 or AVX-512; optionally the GPU through Vulkan). Holding
-Space records speech, recognized on the CPU by ReazonSpeech (sherpa-onnx),
-which is added to the input.
+llama.cpp (CPU: AVX2; optionally the GPU through Vulkan). Holding Space
+records speech, recognized on the CPU by ReazonSpeech (sherpa-onnx), which
+is added to the input.
 
 %install
 cp -a $ST/main/. %{buildroot}/
