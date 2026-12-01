@@ -458,6 +458,9 @@ bool SessionHandler::SendKey(commands::Command* command) {
     return false;
   }
   (*session)->SendKey(command);
+  // The peek of what is composed after a key too: the frontends keep it
+  // from the last output, and the peek key itself goes on to the converter.
+  (*session)->AddZenOverlay(command->mutable_output());
   if (output_filter_) {
     output_filter_(command, (*session)->HasZenOverlay());
   }

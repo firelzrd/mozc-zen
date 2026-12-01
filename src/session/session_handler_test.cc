@@ -1044,4 +1044,55 @@ TEST_F(SessionHandlerTest, AddUserHistory) {
             commands::Output::SESSION_FAILURE);
 }
 
+// Mozc Zen: the frontends keep the peek (right Shift) from the last output
+// and drop it on one without Output.zen_peek. The peek key itself goes on to
+// the converter (its release, as a modifier alone), so the outputs of keys
+// carry the peek too: otherwise the peek is gone after the first use.
+TEST_F(SessionHandlerTest, OutputsOfKeysCarryThePeek) {
+  SessionHandler handler(CreateMockDataEngine());
+  uint64_t id = 0;
+  ASSERT_TRUE(CreateSession(handler, &id));
+
+  commands::Command request;
+  request.mutable_input()->set_id(id);
+  request.mutable_input()->set_type(commands::Input::SET_REQUEST);
+  request.mutable_input()->mutable_request()->set_enable_live_conversion(true);
+  ASSERT_TRUE(handler.EvalCommand(&request));
+
+  auto send_key = [&](const commands::KeyEvent& key) {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SEND_KEY);
+    *command.mutable_input()->mutable_key() = key;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    return command.output();
+  };
+  commands::KeyEvent on;
+  on.set_special_key(commands::KeyEvent::ON);
+  send_key(on);
+  commands::KeyEvent a;
+  a.set_key_code('a');
+  send_key(a);
+  commands::KeyEvent i;
+  i.set_key_code('i');
+  const commands::Output typed = send_key(i);
+  ASSERT_TRUE(typed.consumed());
+  ASSERT_TRUE(typed.has_preedit());
+  EXPECT_EQ(typed.zen_peek().text(), "あい");
+  EXPECT_EQ(typed.zen_peek().commit(), commands::SessionCommand::COMMIT_PEEK);
+
+  // Right Shift released twice (a modifier alone is sent on its release):
+  // consumed with the preedit, so the frontend takes the peek from it.
+  commands::KeyEvent shift;
+  shift.add_modifier_keys(commands::KeyEvent::SHIFT);
+  shift.add_modifier_keys(commands::KeyEvent::RIGHT_SHIFT);
+  for (int n = 0; n < 2; ++n) {
+    SCOPED_TRACE(n);
+    const commands::Output released = send_key(shift);
+    ASSERT_TRUE(released.consumed());
+    ASSERT_TRUE(released.has_preedit());
+    EXPECT_EQ(released.zen_peek().text(), "あい");
+  }
+}
+
 }  // namespace mozc
