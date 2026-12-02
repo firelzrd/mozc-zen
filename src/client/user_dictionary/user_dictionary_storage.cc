@@ -250,7 +250,13 @@ absl::Status UserDictionaryStorage::ExportDictionary(
     const UserDictionaryEntry& entry = dic.entries(i);
     ofs << entry.key() << "\t" << entry.value() << "\t"
         << dictionary::UserPos::GetStringPosType(entry.pos()) << "\t"
-        << entry.comment() << std::endl;
+        << entry.comment();
+    // Mozc Zen: a priority other than the default as a fifth column, which
+    // Mozc's import ignores (RawEntry::priority).
+    if (entry.priority() != UserDictionaryEntry::MEDIUM) {
+      ofs << "\t" << user_dictionary::GetStringPriority(entry.priority());
+    }
+    ofs << std::endl;
   }
 
   return absl::OkStatus();

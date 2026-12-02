@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -130,6 +131,17 @@ message UserDictionary {
     // Note: The core conversion engine (UserDictionary) does not read or use
     // this field (`NON_JA_LOCALE` was never wired up in UserDictionary).
     optional string locale = 12 [default = ""];
+
+    // Mozc Zen: how strongly the neural conversion (zenz) uses the word
+    // (docs/design_doc/zenz_learning.md §7.5). Mozc's own conversion does
+    // not read it. Entries without it (older files, other clients) are
+    // MEDIUM.
+    enum Priority {
+      MEDIUM = 0;  // "中": pushed where Mozc's conversion has it as a word
+      LOW = 1;     // "低": not pushed, a candidate of Mozc's only
+      HIGH = 2;    // "高": always written where Mozc's conversion has it
+    }
+    optional Priority priority = 100 [default = MEDIUM];
 
     reserved 10;  // deprecated removed
     reserved 11;  // deprecated auto_registered

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -131,6 +132,13 @@ absl::Status ValidateDictionaryName(absl::string_view dictionary_name);
 
 // Returns the file name of UserDictionary.
 std::string GetUserDictionaryFileName();
+
+// Mozc Zen: the priority of an entry as the text files (export and import)
+// write it: "低", "中" or "高"; a text of none of them is MEDIUM.
+absl::string_view GetStringPriority(
+    user_dictionary::UserDictionary::Entry::Priority priority);
+user_dictionary::UserDictionary::Entry::Priority ToPriority(
+    absl::string_view text);
 
 }  // namespace user_dictionary
 }  // namespace mozc
