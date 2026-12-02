@@ -57,8 +57,11 @@
     ID even when we follow the instructions in "Changing the Product Code"
     http://msdn.microsoft.com/en-us/library/aa367850.aspx.
     So we change the product ID for every new version.
+    Mozc Zen: for every build (build_installer.py), so that an installer of
+    the same version replaces the installed one; an older one is refused
+    (NEWERVERSIONDETECTED).
   -->
-  <Package Name="Mozc Zen" Language="1041" Codepage="932" Version="$(var.MozcVersion)" Manufacturer="Mozc Zen" UpgradeCode="$(var.UpgradeCode)" InstallerVersion="500">
+  <Package Name="Mozc Zen" Language="1041" Codepage="932" Version="$(var.MozcVersion)" Manufacturer="Mozc Zen" UpgradeCode="$(var.UpgradeCode)" ProductCode="$(var.ProductCode)" InstallerVersion="500">
     <SummaryInformation Keywords="Installer" Description="Mozc Zen インストーラー" Manufacturer="Mozc Zen" Codepage="932" />
 
     <!--
@@ -126,6 +129,15 @@
     <!-- Disable Modify and Repair buttons. -->
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPNOREPAIR" Value="1" />
+
+    <!--
+      Mozc Zen: overwrite every file, whatever its version. Builds of the same
+      version carry the same file versions, and the new product is installed
+      before the old one is removed (RemoveExistingProducts after
+      InstallExecute), so with the default (omus) an equal file version would
+      keep the old file.
+    -->
+    <Property Id="REINSTALLMODE" Value="amus" />
 
     <!--
        TODO: Consider migrating to "MajorUpgrade" rule.

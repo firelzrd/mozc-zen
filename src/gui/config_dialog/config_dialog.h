@@ -114,17 +114,12 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QSpinBox* zen_hold_ms_ = nullptr;
   QSpinBox* zen_voice_threads_ = nullptr;
   QLabel* zen_voice_model_ = nullptr;
-  // Labels of rows that depend on another setting, and the AI tab's groups.
+  // Labels of rows that depend on another setting.
   QLabel* zen_completion_threshold_label_ = nullptr;
   QLabel* zen_completion_key_label_ = nullptr;
   QLabel* zen_auto_commit_chars_label_ = nullptr;
   QLabel* zen_voice_key_label_ = nullptr;
   QLabel* zen_voice_min_level_label_ = nullptr;
-  // The AI tab: each engine's switch (the machine's), and what follows it.
-  QCheckBox* zen_zenz_available_ = nullptr;
-  QCheckBox* zen_voice_available_ = nullptr;
-  QWidget* zen_ai_conversion_ = nullptr;
-  QWidget* zen_ai_voice_ = nullptr;
   QSpinBox* zen_voice_min_level_ = nullptr;
   QComboBox* zen_peek_key_ = nullptr;
   QCheckBox* zen_auto_commit_ = nullptr;

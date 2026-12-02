@@ -35,6 +35,7 @@
 #include <string>
 
 #include "protocol/config.pb.h"
+#include "zen/engine_use.h"  // IWYU pragma: export
 
 namespace mozc {
 namespace zen {
@@ -52,23 +53,13 @@ bool ZenSettingIsOn(const ZenSettings& settings, const std::string& name,
 double ZenSettingNumber(const ZenSettings& settings, const std::string& name,
                          double default_value);
 
-// The engines, neural conversion (zenz) and speech recognition, and who
-// uses them. An engine's lifetime follows only the machine's switch (the
-// settings tool's AI tab: zenz_available, voice_available): while it is on
-// the engine is loaded and warmed up, whatever any user's settings are; off,
-// there is none. A user's switch (the Mozc Zen tab: zenz, voice) only says
-// whether this user's input method sends requests to the running engine,
-// and takes effect without reloading it. (So a machine-wide service maps
-// 1:1: its engines from the machine's switches, the requests of each
-// session from its user's.) The ZenSettings forms also see request_flags.
-bool ZenzEngineOn(const config::Config::ZenConfig& zen);
-bool ZenzUsed(const config::Config::ZenConfig& zen);
-bool VoiceEngineOn(const config::Config::ZenConfig& zen);
-bool VoiceUsed(const config::Config::ZenConfig& zen);
-bool ZenzEngineOn(const ZenSettings& settings);
+// Whether this user uses an engine and whether the engine is wanted
+// (engine_use.h), from the settings: the same as the config's forms, which
+// decide.
 bool ZenzUsed(const ZenSettings& settings);
-bool VoiceEngineOn(const ZenSettings& settings);
 bool VoiceUsed(const ZenSettings& settings);
+bool ZenzEngineWanted(const ZenSettings& settings);
+bool VoiceEngineWanted(const ZenSettings& settings);
 
 // The user's completion threshold (completion_threshold_percent): a
 // completion is offered when its probability is at least this.

@@ -54,8 +54,8 @@ std::string ZenzModelPath(const ZenSettings& settings) {
 
 std::optional<ZenzEngineSettings> ZenzEngineSettingsOf(
     const ZenSettings& settings) {
-  // The engine follows only the machine's switch (zen_settings.h).
-  if (!ZenzEngineOn(settings)) return std::nullopt;
+  // Loaded only while wanted (engine_use.h).
+  if (!ZenzEngineWanted(settings)) return std::nullopt;
   ZenzEngineSettings engine;
   engine.model_path = ZenzModelPath(settings);
   if (engine.model_path.empty()) return std::nullopt;
@@ -104,7 +104,7 @@ std::optional<ZenzEngineSettings> ZenzEngineSettingsOf(
 
 std::optional<VoiceEngineSettings> VoiceEngineSettingsOf(
     const ZenSettings& settings) {
-  if (!VoiceEngineOn(settings)) return std::nullopt;
+  if (!VoiceEngineWanted(settings)) return std::nullopt;
   VoiceEngineSettings engine;
   if (const char* env = std::getenv("MOZC_ZEN_VOICE_MODEL"); env && *env) {
     engine.model_dir = env;

@@ -259,8 +259,26 @@ ZenzSupplementalModel::~ZenzSupplementalModel() {
   if (async_->worker.joinable()) async_->worker.join();
 }
 
+void ZenzSupplementalModel::StopBackground() {
+  std::optional<CompletionJob> completion;
+  {
+    absl::MutexLock lock(async_->mutex);
+    async_->stop = true;
+    async_->callback = nullptr;
+    async_->pending.reset();
+    async_->compares.clear();
+    async_->speculation.reset();
+    completion = std::move(async_->completion);
+    async_->completion.reset();
+  }
+  // The decode running (the warm-up's too) stops at its next check.
+  async_->cancel = true;
+  if (completion.has_value()) completion->done(Completion());
+}
+
 void ZenzSupplementalModel::SetUpdateCallback(std::function<void()> callback) {
   absl::MutexLock lock(async_->mutex);
+  if (async_->stop) return;
   async_->callback = std::move(callback);
   if (async_->callback && !async_->worker.joinable() && model()) {
     async_->worker = std::thread([this] { WorkerLoop(); });
@@ -400,6 +418,9 @@ void ZenzSupplementalModel::RequestCompletion(
     std::function<void(Completion)> done, std::optional<double> threshold) {
   if (!model()) return;
   absl::MutexLock lock(async_->mutex);
+  // Out of use (StopBackground): no answer, as without a model (`done` is
+  // not called here: the caller may hold what it locks).
+  if (async_->stop) return;
   if (!async_->worker.joinable()) {
     async_->worker = std::thread([this] { WorkerLoop(); });
   }

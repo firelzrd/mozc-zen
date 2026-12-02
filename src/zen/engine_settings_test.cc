@@ -59,7 +59,6 @@ class EngineSettingsTest : public ::testing::Test {
   // What ReadZenSettings() gives for the default config.
   static ZenSettings Defaults() {
     return {{"live_conversion", "1"},
-            {"zenz_available", "1"},
             {"zenz", "1"},
             {"zenz_model", "small"},
             {"zenz_gpu", "0"},
@@ -68,7 +67,6 @@ class EngineSettingsTest : public ::testing::Test {
             {"zenz_npu_speculation_delay_ms", "0"},
             {"completion", "1"},
             {"completion_threshold", "0.050000"},
-            {"voice_available", "1"},
             {"voice", "1"},
             {"voice_hold_ms", "250"},
             {"voice_threads", "2"},
@@ -76,21 +74,22 @@ class EngineSettingsTest : public ::testing::Test {
   }
 };
 
-TEST_F(EngineSettingsTest, UsersSettingsReloadNothing) {
+TEST_F(EngineSettingsTest, SettingsReadAtEachUseReloadNothing) {
   const ZenSettings defaults = Defaults();
   const auto zenz = ZenzEngineSettingsOf(defaults);
   const auto voice = VoiceEngineSettingsOf(defaults);
   ASSERT_TRUE(zenz.has_value());
   ASSERT_TRUE(voice.has_value());
-  // The Mozc Zen tab (this user's) and other settings.
+  // The Mozc Zen tab but its use switches, and other settings; also the
+  // switches the engines followed before 1.2.0 (no more read).
   for (const auto& [name, value] :
        {std::pair<const char*, const char*>{"live_conversion", "0"},
-        {"zenz", "0"},
         {"zenz_npu_speculate", "0"},
         {"completion", "0"},
         {"completion_threshold", "0.2"},
-        {"voice", "0"},
         {"voice_hold_ms", "500"},
+        {"zenz_available", "0"},
+        {"voice_available", "0"},
         {"voice_min_level", "0.1"},
         {"candidate_page_size", "5"}}) {
     ZenSettings changed = defaults;
@@ -138,15 +137,49 @@ TEST_F(EngineSettingsTest, TheGpuDeviceMattersOnTheGpuOnly) {
   EXPECT_NE(ZenzEngineSettingsOf(settings), zenz);
 }
 
-TEST_F(EngineSettingsTest, TheMachinesSwitchesTurnTheEnginesOff) {
-  ZenSettings settings = Defaults();
-  settings["zenz_available"] = "0";
+TEST_F(EngineSettingsTest, AnEngineIsWantedOnlyWhileUsed) {
+  for (const bool zenz : {false, true}) {
+    for (const bool voice : {false, true}) {
+      ZenSettings settings = Defaults();
+      settings["zenz"] = zenz ? "1" : "0";
+      settings["voice"] = voice ? "1" : "0";
+      EXPECT_EQ(ZenzEngineSettingsOf(settings).has_value(), zenz);
+      EXPECT_EQ(VoiceEngineSettingsOf(settings).has_value(), voice);
+    }
+  }
+}
+
+TEST_F(EngineSettingsTest, EachEngineFollowsOnlyItsOwnSwitch) {
+  const ZenSettings defaults = Defaults();
+  const auto zenz = ZenzEngineSettingsOf(defaults);
+  const auto voice = VoiceEngineSettingsOf(defaults);
+  // Neural conversion off: no zenz, the same speech recognition.
+  ZenSettings settings = defaults;
+  settings["zenz"] = "0";
   EXPECT_EQ(ZenzEngineSettingsOf(settings), std::nullopt);
-  EXPECT_TRUE(VoiceEngineSettingsOf(settings).has_value());
-  settings = Defaults();
-  settings["voice_available"] = "0";
-  EXPECT_TRUE(ZenzEngineSettingsOf(settings).has_value());
+  EXPECT_EQ(VoiceEngineSettingsOf(settings), voice);
+  // And the other way round.
+  settings = defaults;
+  settings["voice"] = "0";
+  EXPECT_EQ(ZenzEngineSettingsOf(settings), zenz);
   EXPECT_EQ(VoiceEngineSettingsOf(settings), std::nullopt);
+}
+
+TEST_F(EngineSettingsTest, TheAiTabsSettingsOfAnEngineNotUsedReloadNothing) {
+  ZenSettings settings = Defaults();
+  settings["zenz"] = "0";
+  settings["voice"] = "0";
+  for (const auto& [name, value] :
+       {std::pair<const char*, const char*>{"zenz_threads", "3"},
+        {"zenz_gpu", "1"},
+        {"zenz_npu", "0"},
+        {"zenz_model", "xsmall"},
+        {"voice_threads", "4"}}) {
+    ZenSettings changed = settings;
+    changed[name] = value;
+    EXPECT_EQ(ZenzEngineSettingsOf(changed), std::nullopt) << name;
+    EXPECT_EQ(VoiceEngineSettingsOf(changed), std::nullopt) << name;
+  }
 }
 
 TEST_F(EngineSettingsTest, TheEnvironmentWins) {

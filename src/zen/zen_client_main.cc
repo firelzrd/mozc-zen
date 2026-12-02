@@ -321,7 +321,7 @@ int main(int argc, char** argv) {
           continue;
         }
         // The settings dialog's OK in process: {ZT<n>} zenz_threads=n,
-        // {ZON} / {ZOFF} the machine's zenz switch (SET_CONFIG, the config
+        // {ZON} / {ZOFF} the zenz use switch (SET_CONFIG, the config
         // file written in --profile); {ZW} waits for the engine to switch
         // to the model built for it (the keys between are served by the
         // old one) and tells how long it took from the config.
@@ -331,7 +331,7 @@ int main(int argc, char** argv) {
               mozc::config::ConfigHandler::GetCopiedConfig();
           auto* zen = config.mutable_zen_config();
           if (name == "ZON" || name == "ZOFF") {
-            zen->set_zenz_available(name == "ZON");
+            zen->set_zenz(name == "ZON");
           } else {
             zen->set_zenz_threads(std::atoi(name.c_str() + 2));
           }
