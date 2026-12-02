@@ -54,12 +54,16 @@
 #include <string>
 #include <vector>
 
+#include "absl/strings/string_view.h"
 #include "dictionary/dictionary_interface.h"
+#include "engine/commit_record.h"
 #include "engine/supplemental_model_interface.h"
 #include "prediction/result.h"
 #include "request/conversion_request.h"
 #include "zen/engine_reloader.h"
 #include "zen/engine_settings.h"
+#include "zen/learning/zen_learning.h"
+#include "zenz/learned_bias.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace mozc {
@@ -90,6 +94,15 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   void SetDictionaries(const dictionary::UserDictionaryInterface* user,
                        const dictionary::DictionaryInterface* dictionary);
   void SetUpdateCallback(std::function<void()> callback);
+  // The learned bias (zenz_learning.md §7) the model in use decodes with
+  // from now on, and every model put in use after it; null: none. The
+  // model in use forgets what it decoded without it (ClearCache).
+  void SetLearnedBias(std::shared_ptr<const zenz::LearnedBias> bias);
+  // The engine's learning (zenz_learning.md), which hands its tables to
+  // SetLearnedBias; set once, before the engine is used. The engine's
+  // hooks below go to it.
+  void SetLearning(std::unique_ptr<ZenLearning> learning);
+  ZenLearning* learning() const { return learning_.get(); }
   // To the model in use (none: no answer).
   void RequestCompletion(std::string left_context, std::string reading,
                          std::string display,
@@ -106,6 +119,13 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
       const ConversionRequest& request,
       const prediction::Result& base) const override;
   bool IsBackgroundBusy() const override;
+  // The learning's (none: nothing).
+  void ClearUserHistory() override;
+  void ClearHistoryEntry(absl::string_view key,
+                         absl::string_view value) override;
+  void UserDictionaryReloading() override;
+  void Learn(const ConversionRequest& request,
+             const engine::CommitRecord& record) const override;
 
   // How many times a model (or none) was put in use; for tools and tests.
   uint64_t installs() const { return installs_.load(); }
@@ -121,10 +141,12 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   std::function<void()> callback_;
   const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
   const dictionary::DictionaryInterface* dictionary_ = nullptr;
+  std::shared_ptr<const zenz::LearnedBias> learned_bias_;
   std::atomic<uint64_t> installs_ = 0;
   const ReleaseNpu release_npu_;
-  // Last: its thread stops first.
   EngineReloader<ZenzEngineSettings, Model> reloader_;
+  // Last: its thread, which sets the learned bias, stops first.
+  std::unique_ptr<ZenLearning> learning_;
 };
 
 }  // namespace zen

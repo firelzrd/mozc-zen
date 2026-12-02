@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -37,6 +38,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -3533,6 +3535,33 @@ TEST_F(ConverterTest, ApplyPredictionToConversionWeakHistoryDemotedTest) {
               Attribute::WEAK_USER_HISTORY_PREDICTION);
 }
 
+// Mozc Zen: a candidate deleted from the history is deleted from the
+// supplemental model's learning too.
+TEST_F(ConverterTest, DeleteCandidateFromHistoryTellsTheSupplementalModel) {
+  auto supplemental_model =
+      std::make_unique<::testing::NiceMock<engine::MockSupplementalModel>>();
+  EXPECT_CALL(*supplemental_model, ClearHistoryEntry("きょう", "今日"));
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<engine::Modules> modules,
+      engine::ModulesPresetBuilder()
+          .PresetSupplementalModel(std::move(supplemental_model))
+          .Build(std::make_unique<testing::MockDataManager>()));
+  auto rewriter = std::make_unique<Rewriter>(*modules);
+  std::unique_ptr<Converter> converter = CreateConverter(
+      std::move(modules), std::move(rewriter), DEFAULT_PREDICTOR);
+
+  Segments segments;
+  Segment* segment = segments.add_segment();
+  segment->set_key("きょう");
+  Candidate* candidate = segment->add_candidate();
+  candidate->key = "きょう";
+  candidate->value = "今日";
+  candidate->content_key = "きょう";
+  candidate->content_value = "今日";
+  // (Nothing in Mozc's own history: whatever it returns.)
+  std::ignore = converter->DeleteCandidateFromHistory(segments, 0, 0);
+}
+
 TEST_F(ConverterTest,
        ApplyPredictionToConversionHandwritingModePostCorrectionSkippedTest) {
   class TestSupplementalModel : public engine::MockSupplementalModel {
@@ -3936,6 +3965,84 @@ TEST_F(ConverterTest, PopulatePredictionResultsToSegmentsMultiSegment) {
     ASSERT_GE(seg2.candidates_size(), 2);
     EXPECT_EQ(seg2.candidate(0).value, "脱ぐ");
     EXPECT_EQ(seg2.candidate(1).value, "塗ぐ");
+  }
+}
+
+// Mozc Zen: the top candidates a supplemental model's conversion leads with
+// are marked as its, with the characters it did not write
+// (zenz_learning.md §2), also where its conversion is Mozc's own.
+TEST_F(ConverterTest, PopulatePredictionResultsToSegmentsMarksTheModels) {
+  std::unique_ptr<Converter> converter = CreateStubbedConverter();
+  ConverterTestPeer converter_peer(*converter);
+  auto make_segments = [] {
+    Segments segments;
+    for (const auto& [key, value] :
+         {std::pair<const char*, const char*>{"こうじょうの", "工場の"},
+          {"きかいを", "機会を"}}) {
+      Segment* segment = segments.add_segment();
+      segment->set_key(key);
+      Candidate* candidate = segment->add_candidate();
+      candidate->key = key;
+      candidate->value = value;
+      candidate->content_key = key;
+      candidate->content_value = value;
+    }
+    return segments;
+  };
+  prediction::Result default_result;
+  default_result.key = "こうじょうのきかいを";
+  default_result.value = "工場の機会を";
+  default_result.inner_segment_boundary =
+      BuildInnerSegmentBoundary({{18, 9, 18, 9}, {12, 9, 12, 9}},
+                                default_result.key, default_result.value);
+  const ConversionRequest request = ConversionRequestBuilder().Build();
+  {
+    // The model's conversion is Mozc's: nothing applied, but marked; 工 of
+    // it not written by the model.
+    prediction::Result model = default_result;
+    model.attributes |= Attribute::SUPPLEMENTAL_MODEL;
+    model.model_unwritten = {true, false, false, false, false, false};
+    Segments segments = make_segments();
+    converter_peer.PopulatePredictionResultsToSegments(
+        request, default_result, std::vector<prediction::Result>{model},
+        &segments);
+    ASSERT_EQ(segments.conversion_segments_size(), 2);
+    const Candidate& first = segments.conversion_segment(0).candidate(0);
+    const Candidate& second = segments.conversion_segment(1).candidate(0);
+    EXPECT_EQ(first.value, "工場の");
+    EXPECT_TRUE(first.attributes & Attribute::SUPPLEMENTAL_MODEL);
+    EXPECT_EQ(first.model_unwritten, std::vector<bool>({true, false, false}));
+    EXPECT_TRUE(second.attributes & Attribute::SUPPLEMENTAL_MODEL);
+    EXPECT_TRUE(second.model_unwritten.empty());
+  }
+  {
+    // Not the model's (e.g. the user history's): not marked.
+    Segments segments = make_segments();
+    converter_peer.PopulatePredictionResultsToSegments(
+        request, default_result,
+        std::vector<prediction::Result>{default_result}, &segments);
+    EXPECT_FALSE(segments.conversion_segment(0).candidate(0).attributes &
+                 Attribute::SUPPLEMENTAL_MODEL);
+  }
+  {
+    // Another conversion of the model: applied, each segment's top with its
+    // part of the characters not written.
+    prediction::Result model = default_result;
+    model.value = "工場の機械を";
+    model.attributes |= Attribute::SUPPLEMENTAL_MODEL;
+    model.model_unwritten = {false, false, false, true, true, false};
+    Segments segments = make_segments();
+    converter_peer.PopulatePredictionResultsToSegments(
+        request, default_result, std::vector<prediction::Result>{model},
+        &segments);
+    ASSERT_EQ(segments.conversion_segments_size(), 2);
+    const Candidate& first = segments.conversion_segment(0).candidate(0);
+    const Candidate& second = segments.conversion_segment(1).candidate(0);
+    EXPECT_TRUE(first.attributes & Attribute::SUPPLEMENTAL_MODEL);
+    EXPECT_TRUE(first.model_unwritten.empty());
+    EXPECT_EQ(second.value, "機械を");
+    EXPECT_TRUE(second.attributes & Attribute::SUPPLEMENTAL_MODEL);
+    EXPECT_EQ(second.model_unwritten, std::vector<bool>({true, true, false}));
   }
 }
 

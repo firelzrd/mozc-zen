@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -81,6 +82,7 @@ MATCHER_P(EqualsCandidate, candidate, "") {
   COMPARE_FIELD(style);
   COMPARE_FIELD(command);
   COMPARE_FIELD(inner_segment_boundary);
+  COMPARE_FIELD(model_unwritten);
 #undef COMPARE_FIELD
   return true;
 }

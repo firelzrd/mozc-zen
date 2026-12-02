@@ -668,6 +668,24 @@ void UserDictionary::LookupExact(absl::string_view key,
 void UserDictionary::LookupReverse(absl::string_view key,
                                    Callback* callback) const {}
 
+std::vector<Token> UserDictionary::GetWords() const {
+  std::shared_ptr<const TokensIndex> tokens = GetTokens();
+  std::vector<Token> words;
+  words.reserve(tokens->size());
+  for (const absl::string_view raw : *tokens) {
+    const TokensIndex::Token user_pos_token(raw);
+    // As LookupExact.
+    if (user_pos_token.pos_type() ==
+        user_dictionary::UserDictionary::SUGGESTION_ONLY) {
+      continue;
+    }
+    Token token;
+    tokens->PopulateToken(user_pos_token, EXACT, pos_matcher_, &token);
+    words.push_back(std::move(token));
+  }
+  return words;
+}
+
 bool UserDictionary::LookupComment(absl::string_view key,
                                    absl::string_view value,
                                    std::string* comment) const {

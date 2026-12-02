@@ -395,6 +395,78 @@ TEST_F(LiveEditorTest, LeavingTheCutFixesTheBlock) {
   EXPECT_EQ(Joined(editor_), "私|の|名前|は|中野|です");
 }
 
+// Spans as "reading:display" (interim: "~" after it), "|" between them.
+std::string SpansText(const std::vector<Span>& spans) {
+  std::string out;
+  for (const Span& span : spans) {
+    if (!out.empty()) out += "|";
+    out += span.reading + ":" + span.display + (span.interim ? "~" : "");
+  }
+  return out;
+}
+
+// What was shown before any change (zenz_learning.md §2: S0) stays the
+// sentence the editor started with, whatever the blocks; each commit hands
+// it over with where the blocks start in it.
+TEST_F(LiveEditorTest, TheOriginalIsWhatWasShownBeforeAnyChange) {
+  std::vector<Span> shown = provider_.Convert("けんこうです");
+  for (Span& span : shown) {
+    span.by_model.assign(Util::CharsLen(span.display), true);
+  }
+  editor_.Start(shown, "", 2);
+  driver_.Run(false);
+  reading_ = "けんこうです";
+  Check();
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(Joined(editor_), "県|校|です");
+  EXPECT_EQ(SpansText(editor_.Original()), "けんこう:健康|です:です");
+  EXPECT_EQ(editor_.Original()[0].by_model, std::vector<bool>(2, true));
+
+  const LiveEditor::Committed first = Commit();
+  EXPECT_EQ(first.text, "県");
+  EXPECT_EQ(SpansText(first.blocks), "けん:県");
+  EXPECT_EQ(first.blocks[0].origin, Origin::kUser);
+  EXPECT_EQ(first.following, "こう");
+  EXPECT_EQ(SpansText(first.original), "けんこう:健康|です:です");
+  EXPECT_EQ(first.original_offset, 0);
+  reading_ = "こうです";
+  const LiveEditor::Committed second = Commit();
+  EXPECT_EQ(SpansText(second.blocks), "こう:校|です:です");
+  EXPECT_EQ(second.following, "");
+  EXPECT_EQ(SpansText(second.original), "けんこう:健康|です:です");
+  EXPECT_EQ(second.original_offset, 2);
+}
+
+TEST_F(LiveEditorTest, TheOriginalCanBeAnEarlierDisplay) {
+  // A candidate chosen with Space before the editor started: what was shown
+  // before that.
+  editor_.Start(provider_.Convert("けんこう"), "", 2,
+                {{"けんこう", "健康", Origin::kMachine}});
+  driver_.Run(false);
+  EXPECT_EQ(SpansText(editor_.Original()), "けんこう:健康");
+  // Not of the same reading: what is shown.
+  editor_.StartMoving(provider_.Convert("けんこう"), "", +1,
+                      {{"けん", "県", Origin::kMachine}});
+  EXPECT_EQ(SpansText(editor_.Original()), "けんこう:健康");
+}
+
+TEST_F(LiveEditorTest, AnEditedReadingIsInTheOriginalOnceDisplayed) {
+  StartWith("なまえ", 3);
+  EXPECT_EQ(SpansText(editor_.Original()), "なまえ:名前");
+  // Typed at the cut: the reading, not shown before.
+  ASSERT_TRUE(Edit("なまえは"));
+  EXPECT_EQ(SpansText(editor_.Original()), "なまえ:名前|は:は~");
+  // The cut moved before it: the display of the rest shows it.
+  ASSERT_TRUE(MoveCut(-1, false));
+  Check();
+  EXPECT_EQ(SpansText(editor_.Original()), "なまえ:名前|は:は");
+  // Deleted inside a span: the span is its reading now.
+  ASSERT_TRUE(MoveCut(-1, false));
+  ASSERT_TRUE(MoveCut(-1, false));
+  ASSERT_TRUE(Edit("なえは"));
+  EXPECT_EQ(SpansText(editor_.Original()), "なえ:なえ~|は:は");
+}
+
 // Random keys: after each, the rules hold, a non-editing operation changes
 // nothing but what a refresh may, and committing all gives what is shown.
 TEST_F(LiveEditorTest, RandomOperationsKeepTheRules) {

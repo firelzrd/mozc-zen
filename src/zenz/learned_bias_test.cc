@@ -1,0 +1,437 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "zenz/learned_bias.h"
+
+#include <cmath>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/strings/string_view.h"
+#include "testing/gunit.h"
+
+namespace mozc::zenz {
+namespace {
+
+using Strings = std::vector<std::string>;
+
+LearnedEntry Entry(std::string reading, std::string surface, LearnedKind kind,
+                   std::vector<LearnedContext> contexts = {},
+                   std::string original = "") {
+  // A correction: of `original`, triggered; without one, of something
+  // else, not triggered (user dictionary words: Word).
+  LearnedEntry e;
+  e.reading = std::move(reading);
+  e.triggered = !original.empty();
+  e.original = original.empty() ? "誤" : std::move(original);
+  e.surface = std::move(surface);
+  e.kind = kind;
+  e.contexts = std::move(contexts);
+  return e;
+}
+
+LearnedContext Context(std::string left, std::string right = "",
+                       std::string left2 = "") {
+  return {std::move(left), std::move(left2), std::move(right)};
+}
+
+// A learned name (a correction of what zenz wrote, not triggered): the full
+// bonus (3) in any context, wherever its reading is.
+LearnedEntry Name(std::string reading, std::string surface) {
+  return Entry(std::move(reading), std::move(surface), LearnedKind::kName);
+}
+
+// A user dictionary word (no original): only at Mozc's segments.
+LearnedEntry Word(std::string reading, std::string surface) {
+  LearnedEntry e = Entry(std::move(reading), std::move(surface),
+                         LearnedKind::kDictionary);
+  e.original.clear();
+  return e;
+}
+
+std::shared_ptr<const LearnedBias> Bias(std::vector<LearnedEntry> entries) {
+  return std::make_shared<const LearnedBias>(std::move(entries));
+}
+
+// "rest:bonus" of each target, the bonus in hundredths, where the model's
+// most probable token is `top`.
+Strings Targets(const LearnedBias::Tracker& t, absl::string_view top = "") {
+  Strings out;
+  for (const LearnedBias::Target& target : t.Targets(top)) {
+    out.push_back(std::string(target.rest) + ":" +
+                  std::to_string(std::lround(target.bonus * 100)));
+  }
+  return out;
+}
+
+TEST(StrengthPolicyTest, Table) {
+  const LearnedKind kName = LearnedKind::kName;
+  const LearnedKind kDictionary = LearnedKind::kDictionary;
+  const LearnedKind kOrthographic = LearnedKind::kOrthographic;
+  const LearnedKind kHomophone = LearnedKind::kHomophone;
+  const ContextMatch none;
+  const ContextMatch left{.left = true};
+  const ContextMatch left2{.left = true, .left2 = true};
+  const ContextMatch right{.right = true};
+  const ContextMatch both{.left = true, .right = true};
+  struct Case {
+    const char* name;
+    LearnedEntry entry;
+    std::vector<ContextMatch> matches;
+    double bonus;
+  };
+  const Case cases[] = {
+      // bonus 3 x max(the kind's weight without a match, the best match's)
+      {"name, no context", Entry("", "", kName), {}, 3.0},
+      {"dictionary, no context", Entry("", "", kDictionary), {}, 3.0},
+      {"orthographic, none matches",
+       Entry("", "", kOrthographic, {Context("a")}), {none}, 3.0},
+      {"homophone, none matches",
+       Entry("", "", kHomophone, {Context("a", "があれば")}), {none}, 0.0},
+      {"homophone, left", Entry("", "", kHomophone, {Context("a")}), {left},
+       3 * 1.0},
+      {"homophone, left and right",
+       Entry("", "", kHomophone, {Context("a", "があれば")}), {both},
+       3 * 1.33},
+      {"homophone, two to the left",
+       Entry("", "", kHomophone, {Context("a", "", "b")}), {left2}, 3 * 1.33},
+      {"homophone, right only",
+       Entry("", "", kHomophone, {Context("a", "があれば")}), {right},
+       3 * 0.67},
+      {"right only on function words does not count",
+       Entry("", "", kHomophone, {Context("a", "する")}), {right}, 0.0},
+      {"left and right on function words: left",
+       Entry("", "", kHomophone, {Context("a", "をする")}), {both}, 3 * 1.0},
+      {"name, right only: never weaker than no match",
+       Entry("", "", kName, {Context("a", "さんに")}), {right}, 3 * 1.0},
+      {"name, left and right",
+       Entry("", "", kName, {Context("a", "さんに")}), {both}, 3 * 1.33},
+      {"the best of the contexts",
+       Entry("", "", kHomophone, {Context("a", "があれば"), Context("b")}),
+       {right, left}, 3 * 1.0},
+      {"homophone after two left contexts: promoted",
+       Entry("", "", kHomophone, {Context("a"), Context("b")}), {none, none},
+       3 * 0.33},
+      {"promoted, a right-only match weighs more",
+       Entry("", "", kHomophone,
+             {Context("a", "があれば"), Context("b")}),
+       {right, none}, 3 * 0.67},
+      {"the same left twice: not promoted",
+       Entry("", "", kHomophone, {Context("a", "は"), Context("a", "が")}),
+       {none, none}, 0.0},
+      {"empty lefts: not promoted",
+       Entry("", "", kHomophone, {Context("", "は"), Context("", "が")}),
+       {none, none}, 0.0},
+      {"promoted, a left match weighs more",
+       Entry("", "", kHomophone, {Context("a"), Context("b")}), {none, left},
+       3.0},
+  };
+  for (const Case& c : cases) {
+    EXPECT_NEAR(StrengthPolicy(c.entry, c.matches), c.bonus, 1e-9) << c.name;
+  }
+}
+
+TEST(StrengthPolicyTest, FunctionWords) {
+  const struct {
+    const char* reading;
+    bool only;
+  } cases[] = {
+      {"する", true},     {"をする", true},  {"ではない", true},
+      {"は", true},       {"です", true},    {"に", true},
+      {"があれば", false}, {"さんに", false}, {"なとけい", false},
+      {"をみる", false},  {"", false},
+  };
+  for (const auto& c : cases) {
+    EXPECT_EQ(IsFunctionWordsOnly(c.reading), c.only) << c.reading;
+  }
+}
+
+TEST(LearnedBiasTest, StartsWhereTheReadingStartsAndFollowsTheSurface) {
+  LearnedBias::Tracker t(Bias({Name("きかい", "機会")}), "いいきかい");
+  EXPECT_EQ(Targets(t), Strings{});
+  t.Append("い", "");
+  t.Append("い", "");
+  EXPECT_EQ(Targets(t), Strings{"機会:300"});
+  t.Append("機", "");
+  EXPECT_EQ(Targets(t), Strings{"会:300"});
+  t.Append("会", "");
+  EXPECT_EQ(Targets(t), Strings{});
+}
+
+TEST(LearnedBiasTest, DropsASurfaceTheOutputLeaves) {
+  LearnedBias::Tracker t(Bias({Name("きかい", "機会")}), "きかい");
+  t.Append("機", "");
+  t.Append("械", "");
+  EXPECT_EQ(Targets(t), Strings{});
+}
+
+TEST(LearnedBiasTest, KatakanaReading) {
+  LearnedBias::Tracker t(Bias({Name("きかい", "機会")}), "キカイ");
+  EXPECT_EQ(Targets(t), Strings{"機会:300"});
+}
+
+TEST(LearnedBiasTest, MultiTokenCharacters) {
+  // 髙 (U+9AD9) written as three byte tokens.
+  const std::string taka = "髙";
+  LearnedBias::Tracker t(Bias({Name("たかはし", "髙橋")}), "たかはし");
+  t.Append(taka.substr(0, 1), "");
+  // No new start inside a character, the surface goes on.
+  EXPECT_EQ(Targets(t), Strings{std::string("髙橋").substr(1) + ":300"});
+  t.Append(taka.substr(1, 2), "");
+  EXPECT_EQ(Targets(t), Strings{"橋:300"});
+}
+
+TEST(LearnedBiasTest, AfterAKanjiEveryPositionItMayEndAtIsAStart) {
+  // 機 may stand for き, きか, ...: かい starts at one of them.
+  LearnedBias::Tracker t(Bias({Name("かい", "会")}), "きかい");
+  t.Append("機", "");
+  EXPECT_EQ(Targets(t), Strings{"会:300"});
+}
+
+TEST(LearnedBiasTest, UntilWritten) {
+  // An occurrence written otherwise does not count; once written, no more.
+  LearnedBias::Tracker t(Bias({Name("ねこ", "ネコ")}), "ねこがねこがねこ");
+  t.Append("猫", "");
+  t.Append("が", "");
+  EXPECT_EQ(Targets(t), Strings{"ネコ:300"});
+  t.Append("ネ", "");
+  t.Append("コ", "");
+  EXPECT_EQ(Targets(t), Strings{"がねこ:300"});  // the kana after the pin
+  t.Append("が", "");
+  EXPECT_EQ(Targets(t), Strings{});
+}
+
+TEST(LearnedBiasTest, TriggerOnTheOriginal) {
+  // 感じ corrected to かんじ: pushed only where zenz would write 感じ.
+  const LearnedEntry e = Entry("かんじ", "かんじ", LearnedKind::kOrthographic,
+                               {Context("いい")}, "感じ");
+  LearnedBias::Tracker t(Bias({e}), "このかんじ");
+  t.Append("この", "この");
+  EXPECT_EQ(Targets(t, "感"), Strings{"かんじ:300"});
+  EXPECT_EQ(Targets(t, "感じ"), Strings{"かんじ:300"});
+  EXPECT_EQ(Targets(t, "漢"), Strings{});
+  EXPECT_EQ(Targets(t, ""), Strings{});  // the end of the output
+  EXPECT_EQ(Targets(t, "感じる"), Strings{});  // not a prefix of 感じ
+  // Once started, it goes on whatever zenz would write next.
+  t.Append("か", "感");
+  EXPECT_EQ(Targets(t, "ん"), Strings{"んじ:300"});
+  EXPECT_EQ(Targets(t, "漢"), Strings{"んじ:300"});
+}
+
+TEST(LearnedBiasTest, NotStartedWithoutTheTrigger) {
+  const LearnedEntry e = Entry("きかい", "機会", LearnedKind::kOrthographic,
+                               {}, "機械");
+  LearnedBias::Tracker t(Bias({e}), "きかい");
+  t.Append("機", "木");
+  EXPECT_EQ(Targets(t, "械"), Strings{});
+  LearnedBias::Tracker u(Bias({e}), "きかい");
+  u.Append("機", "機");
+  EXPECT_EQ(Targets(u, "械"), Strings{"会:300"});
+}
+
+TEST(LearnedBiasTest, TriggerOnlyWhereTheEntryIsTriggered) {
+  // A name whose original zenz does not write here applies all the same
+  // (正仁 corrected to 雅人, zenz writing まさひと).
+  LearnedEntry name = Entry("まさひと", "雅人", LearnedKind::kName, {}, "正仁");
+  name.triggered = false;
+  LearnedBias::Tracker t(Bias({name}), "まさひと");
+  EXPECT_EQ(Targets(t, "ま"), Strings{"雅人:300"});
+  // Triggered without an original: never.
+  LearnedEntry none = Entry("きかい", "機会", LearnedKind::kHomophone);
+  none.original.clear();
+  none.triggered = true;
+  none.contexts = {Context("いい")};
+  LearnedBias::Tracker v(Bias({none}), "きかい", "いい", {{0, "きかい"}});
+  EXPECT_EQ(Targets(v, "機"), Strings{});
+}
+
+TEST(LearnedBiasTest, Contexts) {
+  // Recorded after いい, before があれば: bonus 3 x the context weight.
+  const LearnedEntry e =
+      Entry("きかい", "機会", LearnedKind::kHomophone, {Context("いい", "があれば")});
+  {  // left and right
+    LearnedBias::Tracker t(Bias({e}), "いいきかいがあれば");
+    t.Append("いい", "");
+    EXPECT_EQ(Targets(t), Strings{"機会:399"});
+  }
+  {  // left only
+    LearnedBias::Tracker t(Bias({e}), "いいきかいを");
+    t.Append("いい", "");
+    EXPECT_EQ(Targets(t), Strings{"機会:300"});
+  }
+  {  // right only, the left context before the conversion counts
+    LearnedBias::Tracker t(Bias({e}), "きかいがあれば", "新しい");
+    EXPECT_EQ(Targets(t), Strings{"機会:201"});
+  }
+  {  // the left context ends with the learned left
+    LearnedBias::Tracker t(Bias({e}), "きかいを", "とてもいい");
+    EXPECT_EQ(Targets(t), Strings{"機会:300"});
+  }
+  {  // none: a homophone is not pushed
+    LearnedBias::Tracker t(Bias({e}), "きかいを");
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  {  // two segments to the left
+    LearnedEntry f = e;
+    f.contexts[0].right.clear();
+    f.contexts[0].left2 = "また";
+    LearnedBias::Tracker t(Bias({f}), "きかいを", "またいい");
+    EXPECT_EQ(Targets(t), Strings{"機会:399"});
+  }
+  {  // a right context of function words only is no match
+    LearnedEntry f = e;
+    f.contexts[0].right = "を";
+    LearnedBias::Tracker t(Bias({f}), "きかいを");
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+}
+
+TEST(LearnedBiasTest, HomophonePromotedByTwoLeftContexts) {
+  const LearnedEntry once =
+      Entry("きかい", "機会", LearnedKind::kHomophone, {Context("いい")});
+  LearnedBias::Tracker t(Bias({once}), "きかいを");
+  EXPECT_EQ(Targets(t), Strings{});
+  const LearnedEntry twice = Entry("きかい", "機会", LearnedKind::kHomophone,
+                                   {Context("いい"), Context("よい")});
+  LearnedBias::Tracker u(Bias({twice}), "きかいを");
+  EXPECT_EQ(Targets(u), Strings{"機会:99"});
+}
+
+TEST(LearnedBiasTest, PinsTheReadingAfterTheSurface) {
+  LearnedBias::Tracker t(Bias({Name("あゆみ", "歩")}), "あゆみちゃん");
+  EXPECT_FALSE(t.pinned());
+  EXPECT_TRUE(t.Fits("美"));
+  t.Append("歩", "");
+  EXPECT_TRUE(t.pinned());
+  EXPECT_FALSE(t.Fits("み"));
+  EXPECT_TRUE(t.Fits("ち"));
+  // A kanji may stand for the reading that follows, but the kana of it
+  // get the bonus for the next token.
+  EXPECT_TRUE(t.Fits("美"));
+  EXPECT_EQ(Targets(t), Strings{"ちゃん:300"});
+  t.Append("ち", "");
+  EXPECT_EQ(Targets(t), Strings{});
+}
+
+TEST(LearnedBiasTest, NoPinWhenTheSurfaceIsLeft) {
+  LearnedBias::Tracker t(Bias({Name("あゆみ", "歩")}), "あゆみちゃん");
+  t.Append("亜", "");
+  EXPECT_FALSE(t.pinned());
+  EXPECT_TRUE(t.Fits("み"));
+}
+
+TEST(LearnedBiasTest, ASurfaceTheBiasStartedIsForcedToItsEnd) {
+  // The model would have written ヒ: the bias started 光瑠, which is
+  // written to its end.
+  LearnedBias::Tracker t(Bias({Name("ひかる", "光瑠")}), "ひかるとみた");
+  EXPECT_EQ(t.Forced(), "");
+  t.Append("光", "ヒ");
+  EXPECT_EQ(t.Forced(), "瑠");
+  t.Append("瑠", "る");
+  EXPECT_EQ(t.Forced(), "");
+  // So is one where the model's own token is not a start of the surface.
+  LearnedBias::Tracker u(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  u.Append("光", "光る");
+  EXPECT_EQ(u.Forced(), "瑠");
+  // The model would have ended the output: the bias started it.
+  LearnedBias::Tracker v(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  v.Append("光", "");
+  EXPECT_EQ(v.Forced(), "瑠");
+}
+
+TEST(LearnedBiasTest, NothingForcedWhereTheModelStartedTheSurface) {
+  LearnedBias::Tracker t(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  t.Append("光", "光");
+  EXPECT_EQ(t.Forced(), "");
+  // Left again freely.
+  t.Append("る", "る");
+  EXPECT_EQ(Targets(t), Strings{});
+  // Written in one token: nothing left to force.
+  LearnedBias::Tracker u(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  u.Append("光瑠", "ヒ");
+  EXPECT_EQ(u.Forced(), "");
+}
+
+TEST(LearnedBiasTest, DictionaryWordsOnlyAtMozcsSegments) {
+  const auto bias = Bias({Word("きたの", "北野")});
+  // Mozc: きたの|に|ひっこした: a segment of its own.
+  {
+    LearnedBias::Tracker t(bias, "きたのにひっこした", "",
+                           {{0, "きたの"}, {4, "ひっこし"}});
+    EXPECT_EQ(Targets(t), Strings{"北野:300"});
+  }
+  // Mozc: きたの|くに as 北の|国: the segment's content word is きた.
+  {
+    LearnedBias::Tracker t(bias, "きたのくに", "", {{0, "きた"}, {3, "くに"}});
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  // The right reading at another position: not there.
+  {
+    LearnedBias::Tracker t(bias, "ほらきたのに", "", {{0, "ほら"}, {2, "きたの"}});
+    EXPECT_EQ(Targets(t), Strings{});
+    t.Append("ほら", "");
+    EXPECT_EQ(Targets(t), Strings{"北野:300"});
+  }
+  {
+    LearnedBias::Tracker t(bias, "ほらきたのに", "", {{0, "ほら"}, {3, "きたの"}});
+    t.Append("ほら", "");
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  // No conversion of Mozc at hand: dictionary words do not apply.
+  {
+    LearnedBias::Tracker t(bias, "きたのに");
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  // A katakana content key is its hiragana.
+  {
+    LearnedBias::Tracker t(bias, "きたのに", "", {{0, "キタノ"}});
+    EXPECT_EQ(Targets(t), Strings{"北野:300"});
+  }
+}
+
+TEST(LearnedBiasTest, CorrectionsAreNotBoundToSegments) {
+  LearnedBias::Tracker t(Bias({Name("きたの", "北野")}), "きたのくに", "",
+                         {{0, "きた"}, {3, "くに"}});
+  EXPECT_EQ(Targets(t), Strings{"北野:300"});
+}
+
+TEST(LearnedBiasTest, EntriesThatDoNotOccurGiveNothing) {
+  LearnedBias::Tracker t(Bias({Name("ねこ", "猫"), Name("", "空"),
+                               Name("きかい", "")}),
+                         "きかいがすき");
+  EXPECT_EQ(Targets(t), Strings{});
+  t.Append("機械がすき", "");
+  EXPECT_EQ(Targets(t), Strings{});
+  EXPECT_FALSE(t.pinned());
+}
+
+}  // namespace
+}  // namespace mozc::zenz

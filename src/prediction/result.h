@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -33,6 +34,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
@@ -163,6 +165,11 @@ struct Result {
   // "わたしの|なまえは|なかのです", " 私の|名前は|中野です",
   // |inner_segment_boundary| have [(4,2), (4, 3), (5, 4)].
   converter::InnerSegmentBoundary inner_segment_boundary;
+  // Mozc Zen: of a supplemental model's conversion (Attribute::
+  // SUPPLEMENTAL_MODEL), the characters of `value` the model did not write
+  // itself (docs/design_doc/zenz_learning.md §2), one per character; empty:
+  // none.
+  std::vector<bool> model_unwritten;
 
   // Unified attributes field.
   uint32_t attributes = ::mozc::converter::Attribute::DEFAULT_ATTRIBUTE;

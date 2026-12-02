@@ -155,10 +155,28 @@ std::vector<Span> LiveEditor::SliceRest(const std::vector<Span>& old_rest,
   return rest;
 }
 
+namespace {
+
+// What was shown before any change: `original` if it is of the reading of
+// `shown`, else `shown`; not interim (the interim spans of Original() are
+// the edited parts).
+std::vector<Span> OriginalOf(const std::vector<Span>& shown,
+                             std::vector<Span> original) {
+  if (original.empty() || JoinReadings(original) != JoinReadings(shown)) {
+    original = shown;
+  }
+  std::erase_if(original, [](const Span& s) { return s.reading.empty(); });
+  for (Span& span : original) span.interim = false;
+  return original;
+}
+
+}  // namespace
+
 void LiveEditor::Start(std::vector<Span> shown, std::string left,
-                       size_t cut) {
+                       size_t cut, std::vector<Span> original) {
   Cancel();
   left_ = std::move(left);
+  original_ = OriginalOf(shown, std::move(original));
   reference_ = shown;
   const std::string reading = JoinReadings(shown);
   const std::string before = Sub(reading, 0, cut);
@@ -175,9 +193,10 @@ void LiveEditor::Start(std::vector<Span> shown, std::string left,
 }
 
 void LiveEditor::StartMoving(std::vector<Span> shown, std::string left,
-                             const int direction) {
+                             const int direction, std::vector<Span> original) {
   Cancel();
   left_ = std::move(left);
+  original_ = OriginalOf(shown, std::move(original));
   reference_ = shown;
   blocks_ = std::move(shown);
   std::erase_if(blocks_, [](const Span& b) { return b.reading.empty(); });
@@ -245,6 +264,7 @@ bool LiveEditor::OnDisplay(const uint64_t id, std::vector<Span> spans) {
     ApproximateInterim(std::move(spans));
     return Shown() != before;
   }
+  FillOriginal(spans);
   MergeKana(spans);
   if (phase_ == Phase::kCutting) {
     for (size_t i = rest; i < blocks_.size(); ++i) {
@@ -505,6 +525,8 @@ bool LiveEditor::SetReading(const std::string& reading) {
              new_chars[new_chars.size() - 1 - suffix]) {
     ++suffix;
   }
+  EditOriginal(prefix, old_chars.size() - suffix,
+               Sub(reading, prefix, new_chars.size() - suffix - prefix));
   const size_t cut = CutPosition();
   const size_t old_end = old_chars.size() - suffix;  // of the changed part
   const bool insertion = old_end == prefix;
@@ -562,7 +584,16 @@ LiveEditor::Committed LiveEditor::Commit() {
   for (size_t i = 0; i < end; ++i) {
     committed.text += blocks_[i].display;
     committed.reading_chars += Len(blocks_[i].reading);
+    committed.blocks.push_back(blocks_[i]);
   }
+  for (size_t i = end; i < blocks_.size(); ++i) {
+    if (blocks_[i].reading.empty()) continue;
+    committed.following = blocks_[i].reading;
+    break;
+  }
+  committed.original = original_;
+  committed.original_offset = original_committed_;
+  original_committed_ += committed.reading_chars;
   left_ += committed.text;
   blocks_.erase(blocks_.begin(), blocks_.begin() + end);
   reference_ = SliceRest(reference_, JoinReadings(blocks_));
@@ -577,6 +608,8 @@ LiveEditor::Committed LiveEditor::Commit() {
 void LiveEditor::Cancel() {
   phase_ = Phase::kNone;
   blocks_.clear();
+  original_.clear();
+  original_committed_ = 0;
   reference_.clear();
   candidates_.clear();
   candidate_ = -1;
@@ -586,6 +619,81 @@ void LiveEditor::Cancel() {
   pending_candidates_.reset();
   display_id_ = 0;
   display_reading_.clear();
+}
+
+void LiveEditor::EditOriginal(const size_t begin, const size_t end,
+                              const std::string& inserted) {
+  // In the characters of original_'s reading.
+  const size_t b = original_committed_ + begin;
+  const size_t e = original_committed_ + end;
+  std::vector<Span> edited;
+  // The spans the change touches become one, of their reading with the
+  // change: what is before it in the first, after it in the last.
+  std::string before, after;
+  bool placed = false;
+  auto place = [&] {
+    if (placed) return;
+    placed = true;
+    const std::string reading = before + inserted + after;
+    if (!reading.empty()) {
+      edited.push_back({reading, reading, Origin::kMachine, /*interim=*/true});
+    }
+  };
+  size_t pos = 0;
+  for (Span& span : original_) {
+    const size_t span_end = pos + Len(span.reading);
+    const bool touched =
+        b < e ? pos < e && span_end > b : pos < b && span_end > b;
+    if (touched) {
+      if (pos < b) before = Sub(span.reading, 0, b - pos);
+      if (span_end > e) after = From(span.reading, e - pos);
+    } else if (span_end <= b) {
+      edited.push_back(std::move(span));
+    } else {
+      place();
+      edited.push_back(std::move(span));
+    }
+    pos = span_end;
+  }
+  place();
+  original_ = std::move(edited);
+}
+
+void LiveEditor::FillOriginal(const std::vector<Span>& spans) {
+  // Where the rest starts in original_'s reading.
+  const size_t rest =
+      original_committed_ + Len(Reading()) - Len(JoinReadings(spans));
+  std::vector<Span> filled;
+  size_t pos = 0;
+  for (Span& span : original_) {
+    const size_t begin = pos;
+    const size_t end = pos + Len(span.reading);
+    pos = end;
+    if (!span.interim || begin < rest) {
+      filled.push_back(std::move(span));
+      continue;
+    }
+    // The spans of the display that cover exactly its characters.
+    size_t at = rest;
+    size_t k = 0;
+    while (k < spans.size() && at < begin) at += Len(spans[k++].reading);
+    std::vector<Span> covering;
+    if (at == begin) {
+      while (k < spans.size() && at < end) {
+        covering.push_back(spans[k]);
+        at += Len(spans[k++].reading);
+      }
+    }
+    if (covering.empty() || at != end) {
+      filled.push_back(std::move(span));
+      continue;
+    }
+    for (Span& c : covering) {
+      c.interim = false;
+      filled.push_back(std::move(c));
+    }
+  }
+  original_ = std::move(filled);
 }
 
 void LiveEditor::ApproximateInterim(std::vector<Span> spans) {

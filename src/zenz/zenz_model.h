@@ -41,6 +41,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "absl/synchronization/mutex.h"
+#include "zenz/learned_bias.h"
 
 namespace mozc::zenz {
 
@@ -97,6 +98,11 @@ class ZenzModel {
     // byte tokens gets their product; the end-of-output probability is not
     // included).
     std::vector<double> char_probs;
+    // Of a result put together from an earlier one while the input is
+    // decoded (ZenzSupplementalModel's interim results), the characters of
+    // `value` the model did not write (the kana of the input added since);
+    // one per character, or empty: none.
+    std::vector<bool> unwritten;
     // The input is too long for zenz (zenz_limits.h), or zenz writes
     // nothing for it that aligns to the reading: no result, and none will
     // come for this input (empty otherwise means stopped or failed).
@@ -112,10 +118,14 @@ class ZenzModel {
   //
   // If `cancel` becomes true while decoding, returns an empty result early
   // (the cache stays consistent and serves as the draft next time).
+  //
+  // `segments`: Mozc's conversion of the reading, where the learned bias's
+  // user dictionary words apply (MozcSegment; none: they do not).
   GreedyResult ConvertGreedy(absl::string_view left_context,
                              absl::string_view right_context,
                              absl::string_view reading,
-                             const std::atomic<bool>* cancel = nullptr)
+                             const std::atomic<bool>* cancel = nullptr,
+                             absl::Span<const MozcSegment> segments = {})
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   struct Prediction {
@@ -134,10 +144,13 @@ class ZenzModel {
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Beam search. `reading` is hiragana (other characters are passed as is).
-  // Returns up to `beam_width` finished outputs, best first.
+  // Returns up to `beam_width` finished outputs, best first (with a learned
+  // bias, SetLearnedBias, as the bias ranks them; log_prob is the model's).
+  // `segments` as for ConvertGreedy.
   std::vector<Candidate> Convert(absl::string_view left_context,
                                  absl::string_view right_context,
-                                 absl::string_view reading, int beam_width)
+                                 absl::string_view reading, int beam_width,
+                                 absl::Span<const MozcSegment> segments = {})
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Computes Convert's beam search ahead, for a background thread while
@@ -151,7 +164,8 @@ class ZenzModel {
   bool SpeculateConvert(absl::string_view left_context,
                         absl::string_view right_context,
                         absl::string_view reading, int beam_width,
-                        const std::atomic<bool>* cancel = nullptr)
+                        const std::atomic<bool>* cancel = nullptr,
+                        absl::Span<const MozcSegment> segments = {})
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Beam searches started since loading (or since WarmUp; one Convert or
@@ -191,6 +205,16 @@ class ZenzModel {
   bool WarmUp(int beam_width, const std::atomic<bool>* cancel = nullptr)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Decodes with `bias` (learned_bias.h) from now on: greedy decoding
+  // (ConvertGreedy) and the beam search (Convert, SpeculateConvert) push
+  // its surfaces. It changes which tokens are chosen only: every score
+  // returned (log_prob, char_probs) is the model's own, without the bonus.
+  // ScoreTails, Score and PredictReading do not use it. Null or empty: none
+  // (decoding as without it). Forgets the results it may have changed. Waits
+  // for a warm-up under way (it does not stop one).
+  void SetLearnedBias(std::shared_ptr<const LearnedBias> bias)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
   // Whether decoding runs on the NPU engine.
   bool UsesNpu() ABSL_LOCKS_EXCLUDED(mutex_);
   // Closes the NPU engine's context (after the call under way; a
@@ -206,14 +230,15 @@ class ZenzModel {
   // Whether to stop between two decodes.
   using Stop = std::function<bool()>;
   // The calls with the mutex held.
-  std::vector<Candidate> ConvertLocked(absl::string_view left_context,
-                                       absl::string_view right_context,
-                                       absl::string_view reading,
-                                       int beam_width, const Stop& stop)
+  std::vector<Candidate> ConvertLocked(
+      absl::string_view left_context, absl::string_view right_context,
+      absl::string_view reading, int beam_width, const Stop& stop,
+      absl::Span<const MozcSegment> segments = {})
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
-  GreedyResult ConvertGreedyLocked(absl::string_view left_context,
-                                   absl::string_view right_context,
-                                   absl::string_view reading, const Stop& stop)
+  GreedyResult ConvertGreedyLocked(
+      absl::string_view left_context, absl::string_view right_context,
+      absl::string_view reading, const Stop& stop,
+      absl::Span<const MozcSegment> segments = {})
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   Prediction PredictReadingLocked(absl::string_view left_context,
                                   absl::string_view reading, int max_chars,

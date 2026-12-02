@@ -1,0 +1,363 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "zen/learning/zen_learning.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "composer/composer.h"
+#include "data_manager/testing/mock_data_manager.h"
+#include "dictionary/dictionary_token.h"
+#include "dictionary/pos_matcher.h"
+#include "engine/commit_record.h"
+#include "protocol/commands.pb.h"
+#include "protocol/config.pb.h"
+#include "request/conversion_request.h"
+#include "testing/gunit.h"
+#include "zen/engine_settings.h"
+#include "zen/file_change_check.h"
+#include "zen/learning/classifier.h"
+#include "zen/learning/fake_user_dictionary.h"
+#include "zen/learning/learned_store.h"
+#include "zen/zenz_switcher.h"
+#include "zenz/learned_bias.h"
+
+namespace mozc::zen {
+namespace {
+
+using ::mozc::dictionary::Token;
+using ::mozc::zenz::LearnedBias;
+using ::mozc::zenz::LearnedEntry;
+using ::mozc::zenz::LearnedKind;
+
+// (reading, original, surface, kind, triggered)
+using E = std::tuple<std::string, std::string, std::string, LearnedKind, bool>;
+
+std::vector<E> Entries(const LearnedBias& bias) {
+  std::vector<E> entries;
+  for (const LearnedEntry& e : bias.entries()) {
+    entries.emplace_back(e.reading, e.original, e.surface, e.kind,
+                         e.triggered);
+  }
+  return entries;
+}
+
+class ZenLearningTest : public ::testing::Test {
+ protected:
+  ZenLearningTest() : pos_matcher_(data_manager_.GetPosMatcherData()) {}
+
+  std::unique_ptr<ZenLearning> Make() {
+    ZenLearning::Options options;
+    options.dictionary_stamp = [this]() -> FileChangeCheck::Stamp {
+      return stamp_.load();  // never none here
+    };
+    return std::make_unique<ZenLearning>(
+        user_dictionary_, user_dictionary_, pos_matcher_, KanjiVariants(),
+        std::move(options),
+        [this](std::shared_ptr<const LearnedBias> bias) {
+          std::lock_guard<std::mutex> lock(mutex_);
+          installed_.push_back(std::move(bias));
+          changed_.notify_all();
+        });
+  }
+
+  // Waits for the `n`th table installed and returns it.
+  std::shared_ptr<const LearnedBias> WaitForInstall(size_t n) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    EXPECT_TRUE(changed_.wait_for(lock, std::chrono::seconds(10), [&] {
+      return installed_.size() >= n;
+    })) << "no table " << n;
+    return installed_.size() >= n ? installed_[n - 1] : nullptr;
+  }
+  // Waits until the table installed last is `expected`.
+  bool WaitForTable(const std::vector<E>& expected) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    return changed_.wait_for(lock, std::chrono::seconds(10), [&] {
+      return !installed_.empty() && installed_.back() != nullptr &&
+             Entries(*installed_.back()) == expected;
+    });
+  }
+  size_t Installs() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return installed_.size();
+  }
+
+  Token Word(const char* key, const char* value, uint16_t id) {
+    return Token(key, value, 0, id, id, Token::USER_DICTIONARY);
+  }
+  static Correction Fix(std::string reading, std::string original,
+                        std::string chosen) {
+    Correction c;
+    c.reading = std::move(reading);
+    c.original = std::move(original);
+    c.chosen = std::move(chosen);
+    return c;
+  }
+  ConversionRequest Request(const config::Config& config) {
+    return ConversionRequestBuilder()
+        .SetConfig(config)
+        .SetRequest(request_)
+        .SetComposer(composer_)
+        .Build();
+  }
+
+  const testing::MockDataManager data_manager_;
+  const dictionary::PosMatcher pos_matcher_;
+  FakeUserDictionary user_dictionary_;
+  std::atomic<uint64_t> stamp_ = 1;  // the user dictionary's files
+  const commands::Request request_;
+  const composer::Composer composer_;
+  const config::Config config_;
+
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  std::vector<std::shared_ptr<const LearnedBias>> installed_;
+};
+
+TEST_F(ZenLearningTest, TheFirstTableHasTheUserDictionarysWords) {
+  user_dictionary_.SetWords(
+      {Word("はし", "橋", pos_matcher_.GetGeneralNounId()),
+       Word("まさひと", "正仁", pos_matcher_.GetFirstNameId())});
+  auto learning = Make();
+  const auto bias = WaitForInstall(1);
+  ASSERT_NE(bias, nullptr);
+  EXPECT_EQ(Entries(*bias),
+            (std::vector<E>{{"はし", "", "橋", LearnedKind::kDictionary, false},
+                            {"まさひと", "", "正仁", LearnedKind::kName,
+                             false}}));
+}
+
+TEST_F(ZenLearningTest, ARecordedCorrectionMakesANewTable) {
+  user_dictionary_.SetWords(
+      {Word("まさひと", "正仁", pos_matcher_.GetFirstNameId())});
+  auto learning = Make();
+  WaitForInstall(1);
+  // Classified with the POS from the dictionaries: a name.
+  EXPECT_TRUE(learning->Record(Request(config_),
+                               Fix("まさひと", "正人", "正仁")));
+  // And a homophone.
+  EXPECT_TRUE(learning->Record(Request(config_),
+                               Fix("きかい", "機会", "機械")));
+  // (The two make one table or two: the last has both.)
+  EXPECT_TRUE(WaitForTable({
+      {"まさひと", "正人", "正仁", LearnedKind::kName, false},
+      {"きかい", "機会", "機械", LearnedKind::kHomophone, true},
+      {"まさひと", "", "正仁", LearnedKind::kName, false},
+  }));
+}
+
+TEST_F(ZenLearningTest, NothingRecordedWhereMozcLearnsNothing) {
+  auto learning = Make();
+  WaitForInstall(1);
+  config::Config incognito;
+  incognito.set_incognito_mode(true);
+  EXPECT_FALSE(
+      learning->Record(Request(incognito), Fix("きかい", "機会", "機械")));
+  config::Config read_only;
+  read_only.set_history_learning_level(config::Config::READ_ONLY);
+  EXPECT_FALSE(
+      learning->Record(Request(read_only), Fix("きかい", "機会", "機械")));
+  // Not learned by the classifier.
+  EXPECT_FALSE(
+      learning->Record(Request(config_), Fix("きかい", "機械", "機械")));
+  EXPECT_TRUE(learning->store().GetSnapshot().entries.empty());
+  EXPECT_EQ(learning->store().generation(), 0);
+}
+
+// A commit (zenz_learning.md §2): the corrections it makes.
+engine::CommitRecord CorrectedCommit() {
+  engine::CommitRecord record;
+  record.shown = {{"きかいを", "機会を", {true, true, true}},
+                  {"とめる", "止める", {true, true, true}}};
+  record.committed = {{"きかいを", "機械を"}, {"とめる", "止める"}};
+  record.history = {"工場の"};
+  record.preceding_text = "この工場の";
+  return record;
+}
+
+TEST_F(ZenLearningTest, ACommitsCorrectionsAreRecorded) {
+  // A word: を after it is not part of the correction.
+  user_dictionary_.SetWords(
+      {Word("きかい", "機会", pos_matcher_.GetGeneralNounId())});
+  auto learning = Make();
+  WaitForInstall(1);
+  EXPECT_EQ(learning->RecordCommit(Request(config_), CorrectedCommit()), 1);
+  const LearnedStore::Snapshot snapshot = learning->store().GetSnapshot();
+  ASSERT_EQ(snapshot.entries.size(), 1);
+  const LearnedEntry& entry = snapshot.entries[0];
+  EXPECT_EQ(std::tie(entry.reading, entry.original, entry.surface),
+            std::make_tuple("きかい", "機会", "機械"));
+  ASSERT_EQ(entry.contexts.size(), 1);
+  EXPECT_EQ(entry.contexts[0].left, "工場の");
+  EXPECT_EQ(entry.contexts[0].right, "をとめる");
+  // What was shown, committed as it was: nothing.
+  engine::CommitRecord unchanged = CorrectedCommit();
+  unchanged.committed[0].surface = "機会を";
+  EXPECT_EQ(learning->RecordCommit(Request(config_), unchanged), 0);
+}
+
+TEST_F(ZenLearningTest, NoCommitDetectedWhereMozcLearnsNothing) {
+  auto learning = Make();
+  WaitForInstall(1);
+  config::Config incognito;
+  incognito.set_incognito_mode(true);
+  EXPECT_EQ(learning->RecordCommit(Request(incognito), CorrectedCommit()), 0);
+  config::Config read_only;
+  read_only.set_history_learning_level(config::Config::READ_ONLY);
+  EXPECT_EQ(learning->RecordCommit(Request(read_only), CorrectedCommit()), 0);
+  composer::Composer password;
+  password.SetInputFieldType(commands::Context::PASSWORD);
+  EXPECT_EQ(learning->RecordCommit(ConversionRequestBuilder()
+                                       .SetConfig(config_)
+                                       .SetRequest(request_)
+                                       .SetComposer(password)
+                                       .Build(),
+                                   CorrectedCommit()),
+            0);
+  EXPECT_TRUE(learning->store().GetSnapshot().entries.empty());
+  EXPECT_EQ(learning->store().generation(), 0);
+}
+
+// The engine's commits reach the learning through ZenzSwitcher (the
+// supplemental model's Learn), also while no model is in use.
+TEST_F(ZenLearningTest, CommitsThroughTheSwitcher) {
+  ZenzSwitcher switcher([](const ZenzEngineSettings&) {
+    return std::unique_ptr<ZenzSwitcher::Model>();
+  });
+  switcher.Learn(Request(config_), CorrectedCommit());  // no learning: none
+  switcher.SetLearning(Make());
+  WaitForInstall(1);
+  switcher.Learn(Request(config_), CorrectedCommit());
+  EXPECT_EQ(switcher.learning()->store().GetSnapshot().entries.size(), 1);
+}
+
+TEST_F(ZenLearningTest, DeleteAndClear) {
+  user_dictionary_.SetWords(
+      {Word("はし", "橋", pos_matcher_.GetGeneralNounId())});
+  auto learning = Make();
+  WaitForInstall(1);
+  learning->Record(Request(config_), Fix("きかい", "機会", "機械"));
+  learning->Record(Request(config_), Fix("いし", "意思", "意志"));
+  learning->DeleteSurface("きかい", "機械");
+  EXPECT_TRUE(WaitForTable({
+      {"いし", "意思", "意志", LearnedKind::kHomophone, true},
+      {"はし", "", "橋", LearnedKind::kDictionary, false},
+  }));
+  // Cleared: the user dictionary's words stay (they are not learned).
+  learning->Clear();
+  EXPECT_TRUE(WaitForTable({
+      {"はし", "", "橋", LearnedKind::kDictionary, false},
+  }));
+}
+
+TEST_F(ZenLearningTest, AChangedUserDictionaryMakesANewTable) {
+  user_dictionary_.SetWords(
+      {Word("はし", "橋", pos_matcher_.GetGeneralNounId())});
+  auto learning = Make();
+  WaitForInstall(1);
+  // The files as they were: a confirming read of the same words (no new
+  // table), then nothing to read.
+  learning->CheckUserDictionary();
+  learning->CheckUserDictionary();
+  // Changed: a new table with the new words.
+  user_dictionary_.SetWords(
+      {Word("はし", "箸", pos_matcher_.GetGeneralNounId())});
+  stamp_ = 2;
+  learning->CheckUserDictionary();
+  const auto bias = WaitForInstall(2);
+  ASSERT_NE(bias, nullptr);
+  EXPECT_EQ(Entries(*bias),
+            (std::vector<E>{
+                {"はし", "", "箸", LearnedKind::kDictionary, false}}));
+  // A correction afterwards: one more table, no table in between.
+  learning->Record(Request(config_), Fix("きかい", "機会", "機械"));
+  WaitForInstall(3);
+  learning.reset();
+  EXPECT_EQ(Installs(), 3);
+}
+
+// The tables go to the model in use through ZenzSwitcher (as the engine
+// wires them).
+TEST_F(ZenLearningTest, IntoTheModelInUse) {
+  std::mutex mutex;
+  ZenzSwitcher::Model* model = nullptr;
+  ZenzSwitcher switcher([&](const ZenzEngineSettings&) {
+    auto built = std::make_unique<ZenzSwitcher::Model>(
+        nullptr, ZenzSwitcher::Model::Options());
+    std::lock_guard<std::mutex> lock(mutex);
+    model = built.get();
+    return built;
+  });
+  switcher.Want(ZenzEngineSettings{.model_path = "/models/zenz.gguf"});
+  for (int i = 0; i < 1000 && switcher.installs() < 1; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_EQ(switcher.installs(), 1);
+
+  user_dictionary_.SetWords(
+      {Word("はし", "橋", pos_matcher_.GetGeneralNounId())});
+  ZenLearning::Options options;
+  options.dictionary_stamp = [] { return FileChangeCheck::Stamp(1); };
+  ZenLearning learning(
+      user_dictionary_, user_dictionary_, pos_matcher_, KanjiVariants(),
+      std::move(options),
+      [&switcher](std::shared_ptr<const LearnedBias> bias) {
+        switcher.SetLearnedBias(std::move(bias));
+      });
+  learning.Record(Request(config_), Fix("きかい", "機会", "機械"));
+  const std::vector<E> expected = {
+      {"きかい", "機会", "機械", LearnedKind::kHomophone, true},
+      {"はし", "", "橋", LearnedKind::kDictionary, false},
+  };
+  bool got = false;
+  for (int i = 0; i < 2000 && !got; ++i) {
+    std::shared_ptr<const LearnedBias> bias;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      bias = model->learned_bias();
+    }
+    got = bias != nullptr && Entries(*bias) == expected;
+    if (!got) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_TRUE(got);
+}
+
+}  // namespace
+}  // namespace mozc::zen

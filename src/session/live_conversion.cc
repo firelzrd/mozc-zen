@@ -44,6 +44,7 @@
 #include "absl/strings/string_view.h"
 #include "base/util.h"
 #include "composer/composer.h"
+#include "engine/commit_record.h"
 #include "engine/engine_converter_interface.h"
 #include "live/live_driver.h"
 #include "live/live_editor.h"
@@ -160,6 +161,10 @@ bool LiveConversion::Enter(commands::Command* command, const bool cut,
   // What is shown (the live suggestion, or the whole-sentence candidate
   // chosen with Space), before leaving the conversion.
   std::vector<live::Span> shown = converter->GetLiveSpans(context()->composer());
+  // What was shown before the user changed it (a candidate chosen with
+  // Space since), for what the commits teach zenz.
+  std::vector<live::Span> original =
+      converter->GetLiveShownFirst(context()->composer());
   if (context()->state() == ImeContext::CONVERSION) {
     converter->Cancel();
     session_->SetState(ImeContext::COMPOSITION);
@@ -177,10 +182,12 @@ bool LiveConversion::Enter(commands::Command* command, const bool cut,
     const size_t length =
         Util::CharsLen(context()->composer().GetStringForPreedit());
     editor_->Start(std::move(shown), left,
-                        edge ? length : (direction < 0 ? length - 1 : 0));
+                   edge ? length : (direction < 0 ? length - 1 : 0),
+                   std::move(original));
   } else {
     // Moving between the phrases shown.
-    editor_->StartMoving(std::move(shown), left, direction);
+    editor_->StartMoving(std::move(shown), left, direction,
+                         std::move(original));
   }
   driver_->Run(/*repeating=*/false);
   if (!editor_->active()) return false;
@@ -237,11 +244,37 @@ void LiveConversion::EditAtCut(commands::Command* command, EditFn edit) {
   Show(command);
 }
 
+namespace {
+
+// The commit of the live editor's blocks (zenz_learning.md §2): the blocks
+// the user fixed are compared with what was shown before.
+engine::CommitRecord RecordOf(const live::LiveEditor::Committed& committed) {
+  engine::CommitRecord record;
+  record.source = engine::CommitRecord::Source::kLiveEditor;
+  for (const live::Span& span : committed.original) {
+    record.shown.push_back({span.reading, span.display, span.by_model});
+  }
+  record.shown_offset = committed.original_offset;
+  for (const live::Span& block : committed.blocks) {
+    record.committed.push_back({block.reading, block.display,
+                                block.origin == live::Origin::kUser});
+  }
+  record.following = committed.following;
+  return record;
+}
+
+}  // namespace
+
 void LiveConversion::Commit(commands::Command* command) {
   const live::LiveEditor::Committed committed = editor_->Commit();
   driver_->Run(/*repeating=*/false);
   command->mutable_output()->set_consumed(true);
   if (!committed.text.empty()) {
+    // Learned as Space's conversions are (Mozc's learning and zenz's),
+    // after what was committed before.
+    context()->mutable_converter()->CommitLiveBlocks(
+        context()->composer(), context()->client_context(),
+        RecordOf(committed));
     context()->mutable_composer()->DeleteRange(0, committed.reading_chars);
   }
   commands::Result result;

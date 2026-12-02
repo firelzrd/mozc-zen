@@ -1,0 +1,66 @@
+# A synthetic user dictionary (no one's real words) for dicteval.py: what
+# people register (names whose readings are also common words, family
+# names in other characters, places and shops, companies and products in
+# ASCII, technical terms, short readings), each with a sentence where it
+# is the word meant.
+# id	kind	reading	surface	category	left context	sentence reading
+n01	name	ひかる	光瑠	given		きのうひかるとえいがをみた
+n02	name	まこと	誠	given		まことからでんわがあった
+n03	name	あゆみ	歩美	given		あゆみちゃんがわらう
+n04	name	はるか	遥香	given		はるかさんにしりょうをおくった
+n05	name	ゆう	優	given		ゆうくんはげんきです
+n06	name	まな	真菜	given		まなちゃんとあそんだ
+n07	name	はる	陽	given		はるくんがきょうかしょをわすれた
+n08	name	あおい	葵	given		あおいさんはきょうやすみです
+n09	name	かおる	薫	given		かおるにあいたい
+n10	name	みのる	稔	given		みのるおじさんがきた
+n11	name	しずか	静香	given		しずかちゃんのいえにいく
+n12	name	けい	圭	given		けいくんとはなした
+n13	name	りん	凛	given		りんちゃんがないている
+n14	name	まい	舞衣	given		まいさんのたんじょうび
+n15	name	そら	空良	given		そらくんがはしってきた
+n16	name	ひろし	博	given		ひろしさんにれんらくする
+f01	name	たかはし	髙橋	family		たかはしさんにかくにんします
+f02	name	さいとう	齋藤	family		さいとうさんのかいしゃ
+f03	name	わたなべ	渡邉	family		わたなべせんせいにきいた
+f04	name	なかじま	中嶋	family		なかじまくんがはっぴょうした
+f05	name	おの	小野	family		おのさんからめーるがきた
+f06	name	いとう	伊東	family		いとうさんとかいぎ
+f07	name	あべ	安部	family		あべさんがきた
+f08	name	かとう	加東	family		かとうさんのしりょう
+p01	name	ひなたや	ひなた屋	place		ひなたやでぱんをかった
+p02	name	さくらどう	桜堂	place		さくらどうのけーきをかった
+p03	name	きたの	北野	place		きたのにひっこした
+p04	name	かすが	春日	place		かすがのえきでまつ
+p05	name	ゆうばり	夕張	place		ゆうばりのめろん
+p06	name	しらはま	白濱	place		しらはまにいった
+p07	name	ことぶき	寿	place		ことぶきちょうにすんでいる
+p08	name	あさひや	旭屋	place		あさひやしょてんでかった
+p09	name	みどりかん	翠館	place		みどりかんにとまった
+c01	name	あんとろぴっく	Anthropic	company		あんとろぴっくのもでる
+c02	name	くらうど	Claude	company		くらうどにしつもんした
+c03	name	おーぷんえーあい	OpenAI	company		おーぷんえーあいのはっぴょう
+c04	name	ぐーぐる	Google	company		ぐーぐるでけんさくする
+t01	dict	ふぁいあーふぉっくす	Firefox	product		ふぁいあーふぉっくすをきどうする
+t02	dict	らずべりーぱい	Raspberry Pi	product		らずべりーぱいでうごかす
+t03	dict	くばねてす	Kubernetes	product		くばねてすのせってい
+t04	dict	ぎっと	Git	product		ぎっとでこみっとする
+t05	dict	りなっくす	Linux	product		りなっくすをいんすとーるした
+t06	dict	ぱいそん	Python	product		ぱいそんでかく
+t07	dict	らま	llama	product		らまのもでるをうごかす
+t08	dict	ぜんず	zenz	product		ぜんずのへんかん
+t09	dict	もずく	Mozc	product		もずくのせっていをかえる
+t10	dict	ふぇしっくす	fcitx	product		ふぇしっくすをさいきどうする
+t11	dict	ばるかん	Vulkan	product		ばるかんでじっこうする
+t12	dict	えぬぴーゆー	NPU	product		えぬぴーゆーでうごく
+t13	dict	ゆにこーど	Unicode	product		ゆにこーどのもじ
+t14	dict	ぐらぼ	グラボ	term		ぐらぼをかった
+t15	dict	こうばい	勾配	term	がくしゅうちゅうに	こうばいがきえる
+t16	dict	けいすう	係数	term		けいすうをかける
+t17	dict	かくさん	拡散	term		かくさんもでるでがぞうをつくる
+t18	dict	じょうりゅう	蒸留	term		じょうりゅうでちいさいもでるをつくる
+t19	dict	ぎゃくでんぱ	逆伝播	term		ぎゃくでんぱでがくしゅうする
+t20	dict	そう	層	term	ねっとわーくの	そうをふやす
+t21	dict	こう	項	term	しきの	こうをいどうする
+t22	dict	ちくじ	逐次	term		ちくじしょりする
+t23	dict	てんそる	テンソル	term		てんそるのかたち

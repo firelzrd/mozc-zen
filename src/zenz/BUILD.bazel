@@ -150,6 +150,7 @@ mozc_cc_library(
         ":cpu_load",
         ":cpu_variant",
         ":gpu_device",
+        ":learned_bias",
         ":npu_weights",
         ":reading_alignment",
         ":zenz_limits",
@@ -172,11 +173,34 @@ mozc_cc_test(
     name = "zenz_model_test",
     srcs = ["zenz_model_test.cc"],
     deps = [
+        ":learned_bias",
         ":reading_alignment",
         ":zenz_model",
         "//base:util",
         "//testing:gunit_main",
         "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_library(
+    name = "learned_bias",
+    srcs = ["learned_bias.cc"],
+    hdrs = ["learned_bias.h"],
+    deps = [
+        ":reading_alignment",
+        "//base:util",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
+    ],
+)
+
+mozc_cc_test(
+    name = "learned_bias_test",
+    srcs = ["learned_bias_test.cc"],
+    deps = [
+        ":learned_bias",
+        "//testing:gunit_main",
         "@com_google_absl//absl/strings",
     ],
 )
@@ -208,6 +232,7 @@ mozc_cc_library(
     srcs = ["zenz_supplemental_model.cc"],
     hdrs = ["zenz_supplemental_model.h"],
     deps = [
+        ":learned_bias",
         ":reading_alignment",
         ":zenz_model",
         "//base:util",
@@ -235,7 +260,11 @@ mozc_cc_test(
     name = "zenz_supplemental_model_test",
     srcs = ["zenz_supplemental_model_test.cc"],
     deps = [
+        ":learned_bias",
+        ":zenz_model",
         ":zenz_supplemental_model",
+        "//converter:inner_segment",
+        "@com_google_absl//absl/strings",
         "//prediction:result",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",

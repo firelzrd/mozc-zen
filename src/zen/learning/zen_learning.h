@@ -1,0 +1,159 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#ifndef MOZC_ZEN_LEARNING_ZEN_LEARNING_H_
+#define MOZC_ZEN_LEARNING_ZEN_LEARNING_H_
+
+// The engine's learning for zenz (docs/design_doc/zenz_learning.md §1
+// ②–④, §4, §7): a correction is classified and stored (LearnedStore), and
+// the table zenz decodes with (LearnedBias: the corrections and the user
+// dictionary's words) is built in the background (EngineReloader) and
+// handed over (Install) whenever what it is built from changes: a
+// correction recorded or deleted, the learning cleared, the user
+// dictionary changed. Only the latest is built.
+//
+// Threads: the methods may be called from any thread; Install is called
+// on the reloader's thread.
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+
+#include "absl/strings/string_view.h"
+#include "dictionary/dictionary_interface.h"
+#include "dictionary/pos_matcher.h"
+#include "engine/commit_record.h"
+#include "request/conversion_request.h"
+#include "zen/engine_reloader.h"
+#include "zen/file_change_check.h"
+#include "zen/learning/classifier.h"
+#include "zen/learning/learned_store.h"
+#include "zenz/learned_bias.h"
+
+namespace mozc::zen {
+
+// What the table is built from (§7); a change of any is a new table. (The
+// strength policy applies when decoding: not an input.)
+struct BiasInputs {
+  uint64_t store_generation = 0;  // LearnedStore::generation()
+  // The user dictionary's files (its file and the selection of disabled
+  // dictionaries), and the read of them FileChangeCheck asked for.
+  FileChangeCheck::Stamp dictionary_stamp;
+  uint64_t dictionary_read = 0;
+  bool operator==(const BiasInputs&) const = default;
+};
+
+class ZenLearning {
+ public:
+  // Takes the table built (on the reloader's thread).
+  using Install = std::function<void(std::shared_ptr<const zenz::LearnedBias>)>;
+
+  struct Options {
+    // The corrections' file; empty: kept in memory only.
+    std::string store_path;
+    // The stamp of the user dictionary's files (a cheap look, no read).
+    std::function<FileChangeCheck::Stamp()> dictionary_stamp;
+  };
+  // The engine's: user://zen_learning.db, and the modification times of
+  // the user dictionary (user://user_dictionary.db) and of the profile's
+  // disabled_user_dictionaries.
+  static Options DefaultOptions();
+
+  // `dictionary`: Mozc's (the system and the user dictionary, for the POS
+  // of a correction), `user_dictionary` (its words), `pos_matcher` (of
+  // their data set): owned by the engine, outliving this. Builds the first
+  // table at once (in the background).
+  ZenLearning(const dictionary::DictionaryInterface& dictionary,
+              dictionary::UserDictionaryInterface& user_dictionary,
+              dictionary::PosMatcher pos_matcher, KanjiVariants variants,
+              Options options, Install install);
+  ZenLearning(const ZenLearning&) = delete;
+  ZenLearning& operator=(const ZenLearning&) = delete;
+  ~ZenLearning();
+
+  // Learns `correction` committed under `request` (§2–§4): not when
+  // MayLearn(request) is false; else classified (the POS looked up in the
+  // dictionaries, LookupLid, unless given) and stored if it is learned.
+  // Returns whether it was stored.
+  bool Record(const ConversionRequest& request, Correction correction);
+  // Learns the corrections of the commit `record` made under `request`
+  // (§2: DetectCorrections, with the dictionaries), each as Record: nothing is detected when
+  // MayLearn(request) is false. Returns how many were stored.
+  int RecordCommit(const ConversionRequest& request,
+                   const engine::CommitRecord& record);
+  // A candidate deleted from the history (Converter::
+  // DeleteCandidateFromHistory): the corrections to it are forgotten.
+  void DeleteSurface(absl::string_view reading, absl::string_view surface);
+  // The learning cleared (Engine::ClearUserHistory): every correction.
+  void Clear();
+  // The user dictionary may have changed (it was asked to reload): looks at
+  // its files' stamp and builds a new table if they changed.
+  void CheckUserDictionary();
+
+  const LearnedStore& store() const { return store_; }
+
+ private:
+  std::unique_ptr<const zenz::LearnedBias> Build(const BiasInputs& inputs);
+  void Installed(std::shared_ptr<const zenz::LearnedBias> bias);
+  // The store changed: a table for it.
+  void Refresh();
+
+  const dictionary::DictionaryInterface& dictionary_;
+  dictionary::UserDictionaryInterface& user_dictionary_;
+  const dictionary::PosMatcher pos_matcher_;
+  const Classifier classifier_;
+  const Options options_;
+  const Install install_;
+  LearnedStore store_;
+
+  std::mutex mutex_;
+  // Guarded by mutex_.
+  BiasInputs inputs_;  // wanted last
+  FileChangeCheck check_;
+  uint64_t accepted_read_ = 0;  // the last dictionary_read given to check_
+  // What a table is of: the store's generation and the user dictionary's
+  // words (a fingerprint). The one installed last, and the one built last.
+  struct Of {
+    uint64_t generation = 0;
+    uint64_t words = 0;
+    bool operator==(const Of&) const = default;
+  };
+  std::optional<Of> installed_;
+  std::optional<Of> built_;
+
+  // Last: its thread stops first.
+  EngineReloader<BiasInputs, const zenz::LearnedBias> reloader_;
+};
+
+}  // namespace mozc::zen
+
+#endif  // MOZC_ZEN_LEARNING_ZEN_LEARNING_H_

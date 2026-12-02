@@ -64,10 +64,13 @@
 #include "rewriter/rewriter_interface.h"
 #include "session/session_handler.h"
 #include "zen/engine_settings.h"
+#include "zen/learning/classifier.h"
+#include "zen/learning/zen_learning.h"
 #include "zen/zen_completions.h"
 #include "zen/zen_history.h"
 #include "zen/zen_settings.h"
 #include "zen/zenz_switcher.h"
+#include "zenz/learned_bias.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace mozc {
@@ -267,6 +270,16 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     g_user_dictionary = &(*modules)->GetUserDictionary();
     // zenz keeps the user's words (all belong to the modules).
     g_zenz->SetDictionaries(g_user_dictionary, &(*modules)->GetDictionary());
+    // What zenz learns from the user (zenz_learning.md): its file in the
+    // profile; its tables go to the model in use and the ones to come.
+    g_zenz->SetLearning(std::make_unique<ZenLearning>(
+        (*modules)->GetDictionary(), *g_user_dictionary,
+        (*modules)->GetPosMatcher(),
+        KanjiVariants((*modules)->GetSingleKanjiDictionary()),
+        ZenLearning::DefaultOptions(),
+        [switcher = g_zenz](std::shared_ptr<const zenz::LearnedBias> bias) {
+          switcher->SetLearnedBias(std::move(bias));
+        }));
     // Background decodes need the worker, which starts with a callback: a
     // frontend that is called back sets its own; clients of the server ask
     // again instead (Output.refresh_after_ms).

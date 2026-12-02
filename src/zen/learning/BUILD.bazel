@@ -1,0 +1,310 @@
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of the copyright holder nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# zenz's learning from the user (docs/design_doc/zenz_learning.md): the
+# parts that need Mozc's dictionaries and the engine's files, which zenz
+# itself (//zenz) does not depend on.
+
+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library", "mozc_cc_test")
+
+package(default_visibility = ["//:__subpackages__"])
+
+mozc_cc_library(
+    name = "classifier",
+    srcs = ["classifier.cc"],
+    hdrs = ["classifier.h"],
+    deps = [
+        "//base:util",
+        "//base/strings:unicode",
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//dictionary:single_kanji_dictionary",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
+    ],
+)
+
+mozc_cc_test(
+    name = "classifier_test",
+    size = "small",
+    srcs = ["classifier_test.cc"],
+    deps = [
+        ":classifier",
+        "//data_manager/testing:mock_data_manager",
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//dictionary:single_kanji_dictionary",
+        "//testing:gunit_main",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+proto_library(
+    name = "learned_store_proto",
+    srcs = ["learned_store.proto"],
+)
+
+cc_proto_library(
+    name = "learned_store_cc_proto",
+    deps = [":learned_store_proto"],
+)
+
+mozc_cc_library(
+    name = "learned_store",
+    srcs = ["learned_store.cc"],
+    hdrs = ["learned_store.h"],
+    deps = [
+        ":classifier",
+        ":learned_store_cc_proto",
+        "//base:clock",
+        "//base:file_util",
+        "//engine:commit_record",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/time",
+    ],
+)
+
+mozc_cc_test(
+    name = "learned_store_test",
+    size = "small",
+    srcs = ["learned_store_test.cc"],
+    deps = [
+        ":classifier",
+        ":learned_store",
+        ":learned_store_cc_proto",
+        "//base:clock_mock",
+        "//base:file_util",
+        "//base:system_util",
+        "//composer",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/time",
+    ],
+)
+
+mozc_cc_library(
+    name = "correction_detector",
+    srcs = ["correction_detector.cc"],
+    hdrs = ["correction_detector.h"],
+    deps = [
+        ":classifier",
+        ":learned_store",
+        "//dictionary:dictionary_interface",
+        "//base:util",
+        "//engine:commit_record",
+        "//zenz:learned_bias",
+        "//zenz:reading_alignment",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "correction_detector_test",
+    size = "small",
+    srcs = ["correction_detector_test.cc"],
+    deps = [
+        ":correction_detector",
+        ":fake_user_dictionary",
+        ":learned_store",
+        "//base:util",
+        "//dictionary:dictionary_token",
+        "//engine:commit_record",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
+    name = "bias_builder",
+    srcs = ["bias_builder.cc"],
+    hdrs = ["bias_builder.h"],
+    deps = [
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/container:flat_hash_map",
+    ],
+)
+
+mozc_cc_library(
+    name = "fake_user_dictionary",
+    testonly = True,
+    hdrs = ["fake_user_dictionary.h"],
+    deps = [
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "bias_builder_test",
+    size = "small",
+    srcs = ["bias_builder_test.cc"],
+    deps = [
+        ":bias_builder",
+        ":fake_user_dictionary",
+        "//data_manager/testing:mock_data_manager",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//testing:gunit_main",
+        "//zenz:learned_bias",
+    ],
+)
+
+mozc_cc_library(
+    name = "zen_learning",
+    srcs = ["zen_learning.cc"],
+    hdrs = ["zen_learning.h"],
+    deps = [
+        ":bias_builder",
+        ":classifier",
+        ":correction_detector",
+        ":learned_store",
+        "//engine:commit_record",
+        "//base:config_file_stream",
+        "//base:file_util",
+        "//dictionary:dictionary_interface",
+        "//dictionary:pos_matcher",
+        "//dictionary:user_dictionary_selection",
+        "//dictionary:user_dictionary_util",
+        "//request:conversion_request",
+        "//zen:engine_reloader",
+        "//zen:file_change_check",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/hash",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "zen_learning_test",
+    size = "small",
+    srcs = ["zen_learning_test.cc"],
+    deps = [
+        ":classifier",
+        ":fake_user_dictionary",
+        ":learned_store",
+        ":zen_learning",
+        "//composer",
+        "//data_manager/testing:mock_data_manager",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//engine:commit_record",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//testing:gunit_main",
+        "//zen:engine_settings",
+        "//zen:file_change_check",
+        "//zen:zenz_switcher",
+        "//zenz:learned_bias",
+    ],
+)
+
+# Where Mozc's conversion uses a user word, for evaluation
+# (experiments/zenz/bench/learned_bias/dicteval.py).
+mozc_cc_binary(
+    name = "mozc_user_word_spans_main",
+    srcs = ["mozc_user_word_spans_main.cc"],
+    deps = [
+        "//base:system_util",
+        "//base:util",
+        "//base/file:temp_dir",
+        "//composer",
+        "//converter:segments",
+        "//data_manager/oss:oss_data_manager",
+        "//engine",
+        "//engine:modules",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "//request:conversion_request",
+        "@com_google_absl//absl/container:flat_hash_set",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
+# The entries learned from commits as the engine learns them, for the
+# end-to-end evaluation (experiments/zenz/bench/learned_bias/ctxeval.py).
+mozc_cc_binary(
+    name = "commit_entries_main",
+    srcs = ["commit_entries_main.cc"],
+    deps = [
+        ":classifier",
+        ":learned_store",
+        ":zen_learning",
+        "//base:system_util",
+        "//base:util",
+        "//base/file:temp_dir",
+        "//data_manager/oss:oss_data_manager",
+        "//engine:commit_record",
+        "//engine:modules",
+        "//request:conversion_request",
+        "//zen:file_change_check",
+        "//zenz:learned_bias",
+        "//zenz:reading_alignment",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
+# The entries built from a profile's user dictionary, for evaluation
+# (experiments/zenz/bench/learned_bias_eval.cc).
+mozc_cc_binary(
+    name = "user_dictionary_entries_main",
+    srcs = ["user_dictionary_entries_main.cc"],
+    deps = [
+        ":bias_builder",
+        "//base:system_util",
+        "//data_manager/oss:oss_data_manager",
+        "//engine:modules",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)

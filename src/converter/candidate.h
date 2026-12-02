@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -157,6 +158,11 @@ class Candidate {
   // real time conversion result candidates.  Each element is the encoded
   // lengths of key, value, content key and content value.
   InnerSegmentBoundary inner_segment_boundary;
+  // Mozc Zen: of a supplemental model's conversion (Attribute::
+  // SUPPLEMENTAL_MODEL), the characters of `value` the model did not write
+  // itself (docs/design_doc/zenz_learning.md §2), one per character; empty:
+  // none.
+  std::vector<bool> model_unwritten;
   // LINT.ThenChange(//converter/segments_matchers.h)
 #ifdef MOZC_CANDIDATE_DEBUG
   void Dlog(absl::string_view filename, int line,

@@ -339,5 +339,53 @@ TEST(ReadingPrefixTest, ChooseEndsPastTheReading) {
   EXPECT_EQ(Chosen("たべるの", {"食べ"}, {"な", "。", "る"}), 2);
 }
 
+TEST(ReadingPrefixTest, Restrict) {
+  ReadingPrefix p("あゆみちゃん");
+  p.Append("歩");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{1, 2, 3, 4, 5, 6}));
+  EXPECT_FALSE(p.Restrict(std::vector<size_t>{0}));  // not reachable
+  EXPECT_TRUE(p.Restrict(std::vector<size_t>{3}));
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{3}));
+  EXPECT_FALSE(p.CanAppend("み"));
+  EXPECT_TRUE(p.CanAppend("ちゃん"));
+}
+
+TEST(ReadingPrefixTest, ChooseAfterRestrict) {
+  // 歩 pinned for あゆみ: み (歩み) does not fit, ち goes on.
+  ReadingPrefix p("あゆみちゃん");
+  p.Append("歩");
+  ASSERT_TRUE(p.Restrict(std::vector<size_t>{3}));
+  EXPECT_EQ(p.Choose({"み", "ち"}), 1);
+  // Pinned past what reads naturally (承 for うけたまわ): the output ends
+  // there, and the reading goes on from it.
+  ReadingPrefix q("うけたまわる");
+  q.Append("承");
+  ASSERT_TRUE(q.Restrict(std::vector<size_t>{5}));
+  EXPECT_EQ(q.Choose({"り", "る"}), 1);
+  // Covered at the pin: the end.
+  ReadingPrefix r("うけたまわ");
+  r.Append("承");
+  ASSERT_TRUE(r.Restrict(std::vector<size_t>{5}));
+  EXPECT_EQ(r.Choose({"り", "る"}), -1);
+}
+
+TEST(ReadingPrefixTest, RestrictKeepsTheLatinRun) {
+  ReadingPrefix p("わいふぁい");
+  p.Append("Wi");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{1, 2, 3, 4, 5}));
+  ASSERT_TRUE(p.Restrict(std::vector<size_t>{2}));
+  // The run goes on: the joiner continues it (a new run could not start
+  // with it), and its third character is not one that must consume.
+  EXPECT_TRUE(p.CanAppend("-"));
+  p.Append("-Fi");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{3, 4, 5}));
+  ASSERT_TRUE(AlignToSpans("わいふぁい", "Wi-Fi", {"わい", "ふぁい"}));
+  // After a pin at the end of kana, a joiner is punctuation.
+  ReadingPrefix q("わいふぁい");
+  q.Append("わい");
+  ASSERT_TRUE(q.Restrict(std::vector<size_t>{2}));
+  EXPECT_FALSE(q.CanAppend("-"));
+}
+
 }  // namespace
 }  // namespace mozc::zenz

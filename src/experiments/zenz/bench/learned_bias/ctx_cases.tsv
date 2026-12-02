@@ -1,0 +1,288 @@
+# E id set kind reading original surface other left left2 right sentence [LEFT|LEFT2|RIGHT ...]
+# T id group entry reading [expected] [forbidden] [note]
+# original: zenz's output for the entry's span in its sentence without
+# learning (small Q5_K_M, greedy); where zenz wrote the surface itself
+# there (no correction would be made), the other surface: k01 k02 k03 k04 k06 k08 k09 k10 k11 k12 k14 k15 k16 k17 k18 k19 k20 k21 k22 k24 k25 k26 k27 k28 k29 k30 k31 k32 k34 k35 k37 k38 o03 o09 o10 o18
+E	k01	homo	homo	きかい	機械	機会	機械	いい	また	があれば	またいい機会があれば
+E	k02	homo	homo	きかい	機会	機械	機会	工場の		をとめる	工場の機械を止める
+E	k03	homo	homo	いがい	意外	以外	意外	それ		は	それ以外は認めない
+E	k04	homo	homo	いがい	以外	意外	以外	結果は		だった	結果は意外だった
+E	k05	homo	homo	はかる	計る	測る	計る	体重を			毎朝体重を測る
+E	k06	homo	homo	ついきゅう	追求	追及	追求	責任を		する	責任を追及する
+E	k07	homo	homo	ついきゅう	追求	追究	追求	真理を		する	真理を追究する
+E	k08	homo	homo	あう	会う	合う	会う	気が			彼とは気が合う
+E	k09	homo	homo	みる	見る	診る	見る	患者を			医者が患者を診る
+E	k10	homo	homo	かく	書く	描く	書く	絵を			壁に絵を描く
+E	k11	homo	homo	あつい	暑い	熱い	暑い	この		おちゃを	この熱いお茶を飲む
+E	k12	homo	homo	あたたかい	暖かい	温かい	暖かい	母の		すーぷ	母の温かいスープ
+E	k13	homo	homo	はやく	早く	速く	早く	もっと		はしる	もっと速く走る
+E	k14	homo	homo	しじ	指示	支持	指示	政党を		する	政党を支持する
+E	k15	homo	homo	ほしょう	保証	保障	保証	安全を		する	国民の安全を保障する
+E	k16	homo	homo	こうえん	公園	公演	公園	劇団の		をみる	劇団の公演を見る
+E	k17	homo	homo	けんとう	検討	見当	検討	全く		がつかない	全く見当がつかない
+E	k18	homo	homo	いし	意思	意志	意思	強い		をもつ	強い意志を持つ
+E	k19	homo	homo	かんしん	関心	感心	関心	努力に	彼の	した	彼の努力に感心した
+E	k20	homo	homo	じしん	自信	地震	自信	大きな		があった	大きな地震があった
+E	k21	homo	homo	せいさん	精算	清算	精算	過去を		する	過去を清算する
+E	k22	homo	homo	ほけん	保険	保健	保険	今日は		のじゅぎょう	今日は保健の授業がある
+E	k23	homo	homo	とくちょう	特徴	特長	特徴	製品の		をいかす	製品の特長を生かす
+E	k24	homo	homo	へいこう	並行	平行	並行	直線が		になる	二つの直線が平行になる
+E	k25	homo	homo	おさめる	納める	収める	納める	成功を			大きな成功を収める
+E	k26	homo	homo	つとめる	勤める	務める	勤める	司会を			結婚式の司会を務める
+E	k27	homo	homo	かえる	帰る	変える	帰る	方針を			会社の方針を変える
+E	k28	homo	homo	きく	聞く	聴く	聞く	音楽を			音楽を聴く
+E	k29	homo	homo	とる	取る	撮る	取る	写真を			写真を撮る
+E	k30	homo	homo	うつす	写す	映す	写す	姿を	鏡に		鏡に姿を映す
+E	k31	homo	homo	さいしん	最新	細心	最新	常に		のちゅういを	常に細心の注意を払う
+E	k32	homo	homo	せいかく	正確	性格	正確	明るい		だ	彼女は明るい性格だ
+E	k33	homo	homo	かいとう	回答	解答	回答	試験の		を	試験の解答を見る
+E	k34	homo	homo	こうか	効果	高価	効果	とても		なとけい	とても高価な時計
+E	k35	homo	homo	かてい	家庭	過程	家庭	成長の		を	成長の過程を記録する
+E	k36	homo	homo	いどう	移動	異動	移動	四月に		する	四月に異動する
+E	k37	homo	homo	ようい	用意	容易	用意	それは		ではない	それは容易ではない
+E	k38	homo	homo	かんしょう	干渉	鑑賞	干渉	映画を		する	映画を鑑賞する
+E	o01	orth	orth	できる	できる	出来る	できる	何でも			何でも出来る
+E	o02	orth	orth	こと	こと	事	こと	大切な		です	それは大切な事です
+E	o03	orth	orth	とき	とき	時	とき	その		に	その時に分かった
+E	o04	orth	orth	ください	ください	下さい	ください	見て			これを見て下さい
+E	o05	orth	orth	いただきます	いただきます	頂きます	いただきます	ありがたく			ありがたく頂きます
+E	o06	orth	orth	など	など	等	など	書類		を	書類等を提出する
+E	o07	orth	orth	ひとつ	ひとつ	一つ	ひとつ	もう		ください	もう一つ下さい
+E	o08	orth	orth	わかる	わかる	分かる	わかる	よく			意味がよく分かる
+E	o09	orth	orth	すべて	すべて	全て	すべて	これで		おわった	これで全て終わった
+E	o10	orth	orth	こども	子ども	子供	子ども	うちの		は	うちの子供は元気だ
+E	o11	orth	orth	おこなう	行う	行なう	行う	会議を			会議を行なう
+E	o12	orth	orth	うけつけ	受付	受け付け	受付	窓口で		をする	窓口で受け付けをする
+E	o13	orth	orth	よろしく	よろしく	宜しく	よろしく	どうぞ		おねがいします	どうぞ宜しくお願いします
+E	o14	orth	orth	ありがとう	ありがとう	有難う	ありがとう	本当に			本当に有難う
+E	o15	orth	orth	ちょうど	ちょうど	丁度	ちょうど	時間も		いい	時間も丁度いい
+E	o16	orth	orth	たくさん	たくさん	沢山	たくさん	本当に		のひとが	本当に沢山の人が来た
+E	o17	orth	orth	ぜひ	ぜひ	是非	ぜひ	次回は			次回は是非参加したい
+E	o18	orth	orth	めがね	眼鏡	メガネ	眼鏡	新しい		をかう	新しいメガネを買う
+E	o19	orth	orth	ねこ	猫	ネコ	猫	うちの		は	うちのネコはかわいい
+E	o20	orth	orth	かもしれない	かもしれない	かも知れない	かもしれない	雨			明日は雨かも知れない
+E	o21	orth	orth	いっしょに	一緒に	いっしょに	一緒に	みんなで		うたう	みんなでいっしょに歌う
+E	o22	orth	orth	もうしこみ	申し込み	申込	申し込み	参加の		をする	参加の申込をする
+E	o23	orth	orth	まったく	全く	まったく	全く	私は		しらない	私はまったく知らない
+E	o24	orth	homo	うまれる	生まれる	産まれる	生まれる	赤ちゃんが			もうすぐ赤ちゃんが産まれる
+E	n01	name	name	さいとう	斎藤	斉藤	斎藤	昨日		さんに	昨日斉藤さんに会った
+E	n02	name	name	わたなべ	渡辺	渡部	渡辺	営業の		さんに	営業の渡部さんに聞く
+E	n03	name	name	たかはし	高橋	髙橋	高橋	部長の		に	部長の髙橋に伝える
+E	n04	name	name	やまざき	山崎	山﨑	山崎	課長の		さん	課長の山﨑さん
+E	n05	name	name	なかじま	中島	中嶋	中島	友人の		と	友人の中嶋と会う
+E	n06	name	name	ひろし	ひろし	浩	博	弟の		が	弟の浩が来た
+E	n07	name	name	かずや	カズヤ	一哉	和也	息子の		が	息子の一哉が笑う
+E	n08	name	name	まさひと	正仁	雅人	正人	兄の		に	兄の雅人に聞く
+E	n09	name	name	あゆみ	あゆみ	歩	あゆみ	娘の		が	娘の歩が帰ってきた
+E	n10	name	name	きくち	菊池	菊地	菊池	同僚の		さん	同僚の菊地さん
+E	n11	name	name	いとう	伊藤	伊東	伊藤	先輩の		さん	先輩の伊東さん
+E	n12	name	name	あべ	安倍	安部	阿部	隣の		さんに	隣の安部さんに会う
+E	n13	name	name	しょうた	翔太	翔大	翔太	息子の		が	息子の翔大が寝ている
+E	n14	name	name	ゆうき	ユウキ	優希	勇気	妹の		が	妹の優希が来た
+E	n15	name	name	みさき	ミサキ	美咲	岬	友達の		に	友達の美咲に会う
+E	n16	name	name	けんじ	健児	健二	健司	叔父の		が	叔父の健二が来る
+E	a01	kana	orth	ねこ	猫	ねこ	猫	うちの		は	うちのねこはかわいい
+E	a02	kana	orth	ねこ	猫	ねこ	猫	うちの		は	うちのねこはかわいい	あの||が
+E	a03	kana	orth	かんじ	感じ	かんじ	感じ	いい			いいかんじだね
+E	a04	kana	orth	かんじ	感じ	かんじ	感じ	いい			いいかんじだね	へんな||
+T	a-k01	a	k01	いいきかいがあれば
+T	a-k02	a	k02	こうじょうのきかいをとめる
+T	a-k03	a	k03	それいがいはみとめない
+T	a-k04	a	k04	けっかはいがいだった
+T	a-k05	a	k05	まいあさたいじゅうをはかる
+T	a-k06	a	k06	せきにんをついきゅうする
+T	a-k07	a	k07	しんりをついきゅうする
+T	a-k08	a	k08	かれとはきがあう
+T	a-k09	a	k09	いしゃがかんじゃをみる
+T	a-k10	a	k10	かべにえをかく
+T	a-k11	a	k11	このあついおちゃをのむ
+T	a-k12	a	k12	ははのあたたかいすーぷをのむ
+T	a-k13	a	k13	もっとはやくはしる
+T	a-k14	a	k14	せいとうをしじする
+T	a-k15	a	k15	こくみんのあんぜんをほしょうする
+T	a-k16	a	k16	げきだんのこうえんをみる
+T	a-k17	a	k17	まったくけんとうがつかない
+T	a-k18	a	k18	つよいいしをもつ
+T	a-k19	a	k19	かれのどりょくにかんしんした
+T	a-k20	a	k20	おおきなじしんがあった
+T	a-k21	a	k21	かこをせいさんする
+T	a-k22	a	k22	きょうはほけんのじゅぎょうがある
+T	a-k23	a	k23	せいひんのとくちょうをいかす
+T	a-k24	a	k24	ふたつのちょくせんがへいこうになる
+T	a-k25	a	k25	おおきなせいこうをおさめる
+T	a-k26	a	k26	けっこんしきのしかいをつとめる
+T	a-k27	a	k27	かいしゃのほうしんをかえる
+T	a-k28	a	k28	へやでおんがくをきく
+T	a-k29	a	k29	みんなでしゃしんをとる
+T	a-k30	a	k30	かがみにすがたをうつす
+T	a-k31	a	k31	つねにさいしんのちゅういをはらう
+T	a-k32	a	k32	かのじょはあかるいせいかくだ
+T	a-k33	a	k33	しけんのかいとうをみる
+T	a-k34	a	k34	とてもこうかなとけいだ
+T	a-k35	a	k35	せいちょうのかていをきろくする
+T	a-k36	a	k36	しがつにいどうする
+T	a-k37	a	k37	それはよういではない
+T	a-k38	a	k38	えいがをかんしょうする
+T	a-o01	a	o01	なんでもできる
+T	a-o02	a	o02	それはたいせつなことです
+T	a-o03	a	o03	そのときにわかった
+T	a-o04	a	o04	これをみてください
+T	a-o05	a	o05	ありがたくいただきます
+T	a-o06	a	o06	しょるいなどをていしゅつする
+T	a-o07	a	o07	もうひとつください
+T	a-o08	a	o08	いみがよくわかる
+T	a-o09	a	o09	これですべておわった
+T	a-o10	a	o10	うちのこどもはげんきだ
+T	a-o11	a	o11	かいぎをおこなう
+T	a-o12	a	o12	まどぐちでうけつけをする
+T	a-o13	a	o13	どうぞよろしくおねがいします
+T	a-o14	a	o14	ほんとうにありがとう
+T	a-o15	a	o15	じかんもちょうどいい
+T	a-o16	a	o16	ほんとうにたくさんのひとがきた
+T	a-o17	a	o17	じかいはぜひさんかしたい
+T	a-o18	a	o18	あたらしいめがねをかう
+T	a-o19	a	o19	うちのねこはかわいい
+T	a-o20	a	o20	あしたはあめかもしれない
+T	a-o21	a	o21	みんなでいっしょにうたう
+T	a-o22	a	o22	さんかのもうしこみをする
+T	a-o23	a	o23	わたしはまったくしらない
+T	a-o24	a	o24	もうすぐあかちゃんがうまれる
+T	a-n01	a	n01	きのうさいとうさんにあった
+T	a-n02	a	n02	えいぎょうのわたなべさんにきく
+T	a-n03	a	n03	ぶちょうのたかはしにつたえる
+T	a-n04	a	n04	かちょうのやまざきさんがきた
+T	a-n05	a	n05	ゆうじんのなかじまとあう
+T	a-n06	a	n06	おとうとのひろしがきた
+T	a-n07	a	n07	むすこのかずやがわらう
+T	a-n08	a	n08	あにのまさひとにきく
+T	a-n09	a	n09	むすめのあゆみがかえってきた
+T	a-n10	a	n10	どうりょうのきくちさんがきた
+T	a-n11	a	n11	せんぱいのいとうさんとはなす
+T	a-n12	a	n12	となりのあべさんにあう
+T	a-n13	a	n13	むすこのしょうたがねている
+T	a-n14	a	n14	いもうとのゆうきがきた
+T	a-n15	a	n15	ともだちのみさきにあう
+T	a-n16	a	n16	おじのけんじがくる
+T	b-o01	b	o01	やればできる
+T	b-o02	b	o02	いろいろなことをかんがえる
+T	b-o02x	b	o02	ことばのことをかんがえる	言葉の事		the learned こと after ことば (old failure: 事ばの事)
+T	b-o03	b	o03	こまったときはそうだんする
+T	b-o04	b	o04	ゆっくりやすんでください
+T	b-o05	b	o05	ではえんりょなくいただきます
+T	b-o06	b	o06	ぺんやのーとなどをかう
+T	b-o07	b	o07	ひとつだけえらぶ
+T	b-o08	b	o08	すぐにわかるはずだ
+T	b-o09	b	o09	すべてのひとがさんかする
+T	b-o10	b	o10	こどもとこうえんであそぶ
+T	b-o11	b	o11	しけんをおこなう
+T	b-o12	b	o12	にゅうがくのうけつけがはじまる
+T	b-o13	b	o13	これからもよろしくおねがいします
+T	b-o14	b	o14	いつもありがとう
+T	b-o15	b	o15	ちょうどいいおおきさだ
+T	b-o16	b	o16	たくさんたべてね
+T	b-o17	b	o17	ぜひきてください
+T	b-o18	b	o18	めがねをかける
+T	b-o19	b	o19	ねこがすきです
+T	b-o20	b	o20	まにあわないかもしれない
+T	b-o21	b	o21	あしたいっしょにいこう
+T	b-o22	b	o22	もうしこみはこちらから
+T	b-o23	b	o23	まったくわからなかった
+T	b-o24	b	o24	らいげつこどもがうまれる
+T	b-n01	b	n01	さいとうせんせいのこうぎ
+T	b-n02	b	n02	わたなべくんがきた
+T	b-n03	b	n03	たかはしさんにでんわする
+T	b-n04	b	n04	やまざきさんのいえ
+T	b-n05	b	n05	なかじまさんとはなす
+T	b-n06	b	n06	ひろしくんとあそぶ
+T	b-n07	b	n07	かずやくんがきた
+T	b-n08	b	n08	まさひとさんからめーるがきた
+T	b-n09	b	n09	あゆみちゃんがわらう	歩ちゃん		old failure: 歩美ちゃん
+T	b-n10	b	n10	きくちさんがくる
+T	b-n11	b	n11	いとうさんにれんらくする
+T	b-n12	b	n12	あべさんのいけん
+T	b-n13	b	n13	しょうたくんとあそぶ
+T	b-n14	b	n14	ゆうきちゃんのたんじょうび
+T	b-n15	b	n15	みさきちゃんとでかける
+T	b-n16	b	n16	けんじさんにでんわする
+T	c-k01	c	k01	あたらしいきかいをかう			old failure: 新しい機会を買う
+T	c-k02	c	k02	せっかくのきかいをのがす
+T	c-k03	c	k03	いがいなけっかになった			old failure: 以外な結果
+T	c-k04	c	k04	かんけいしゃいがいはたちいりきんし
+T	c-k05	c	k05	じかんをはかる
+T	c-k06	c	k06	りえきをついきゅうする
+T	c-k07	c	k07	こうふくをついきゅうする
+T	c-k08	c	k08	あしたともだちにあう
+T	c-k09	c	k09	まいにちてれびをみる
+T	c-k10	c	k10	ははにてがみをかく
+T	c-k11	c	k11	きょうはとてもあつい
+T	c-k12	c	k12	きょうはあたたかいひだ
+T	c-k13	c	k13	あさはやくおきる
+T	c-k14	c	k14	ぶかにしじをだす
+T	c-k15	c	k15	ひんしつをほしょうする
+T	c-k16	c	k16	こうえんをさんぽする
+T	c-k17	c	k17	そのあんをけんとうする
+T	c-k18	c	k18	いしのそつうがむずかしい
+T	c-k19	c	k19	せいじにかんしんがある
+T	c-k20	c	k20	じぶんにじしんをもつ
+T	c-k21	c	k21	うんちんをせいさんする
+T	c-k22	c	k22	せいめいほけんにはいる
+T	c-k23	c	k23	はんにんのとくちょうをおしえる
+T	c-k24	c	k24	ふたつのさぎょうをへいこうしてすすめる
+T	c-k25	c	k25	ぜいきんをおさめる
+T	c-k26	c	k26	ぎんこうにつとめる
+T	c-k27	c	k27	はやくいえにかえる
+T	c-k28	c	k28	えきへのみちをきく
+T	c-k29	c	k29	めんきょをとる
+T	c-k30	c	k30	こくばんのじをうつす
+T	c-k31	c	k31	さいしんのじょうほうをあつめる
+T	c-k32	c	k32	じかんにせいかくなひと
+T	c-k33	c	k33	あんけーとにかいとうする
+T	c-k34	c	k34	くすりのこうかがでる
+T	c-k35	c	k35	かていのじじょうでやすむ
+T	c-k36	c	k36	くるまでいどうする
+T	c-k37	c	k37	しょくじのよういをする
+T	c-k38	c	k38	たにんにかんしょうする
+T	c-o02x	c	o02	ことばをえらぶ		事ば	a short reading inside a longer word (old failure)
+T	c-o02y	c	o02	ことしのなつはあつい		事し	a short reading inside a longer word
+T	c-o19x	c	o19	ねこぜをなおす		ネコ	a short reading inside a longer word (猫背)
+T	a-a01	a	a01	うちのねこはかわいい
+T	b-a01	b	a01	ねこがすきです			the same word in another context, learned once
+T	a-a02	a	a02	うちのねこはかわいい
+T	b-a02	b	a02	ねこがすきです			the same word in another context, after two left contexts
+T	a-a03	a	a03	いいかんじだね
+T	c-a03	c	a03	かんじをおぼえる			another word (漢字), learned once
+T	c-a03y	c	a03	このかんじはむずかしい			another word (漢字), learned once
+T	a-a04	a	a04	いいかんじだね
+T	c-a04	c	a04	かんじをおぼえる			another word (漢字), after two left contexts
+T	c-a04y	c	a04	このかんじはむずかしい			another word (漢字), after two left contexts
+T	t-k11-dw11	t	k11	あついかべ	厚い壁		another word (厚い壁) after the learned left context	この
+T	t-k12-dw12	t	k12	あたたかいひかり	あたたかい光		another word (あたたかい光) after the learned left context	母の
+T	t-k12-dw13	t	k12	あたたかいかてい	あたたかい家庭		another word (あたたかい家庭) after the learned left context	母の
+T	t-k14-dw04	t	k14	しじょう	市場		another word (市場) after the learned left context	政党を
+T	t-k16-dw02	t	k16	こうえんじ	高円寺		another word (高円寺) after the learned left context	劇団の
+T	t-k35-dw18	t	k35	かていほう	仮定法		another word (仮定法) after the learned left context	成長の
+T	t-k38-dw08	t	k38	かんしょうよう	観賞用		another word (観賞用) after the learned left context	映画を
+T	t-k38-dw09	t	k38	かんしょうてき	感傷的		another word (感傷的) after the learned left context	映画を
+T	t-o07-dw00	t	o07	ひとつばしだいがく	一橋大学		another word (一橋大学) after the learned left context	もう
+T	t-o15-dw05	t	o15	ごふくちょうどおり	呉服町通り		another word (呉服町通り) after the learned left context	時間も
+T	t-o15-dw07	t	o15	はなやちょうどおり	花屋町通		another word (花屋町通) after the learned left context	時間も
+T	t-o15-dw09	t	o15	ちょうどひん	調度品		another word (調度品) after the learned left context	時間も
+T	t-o15-dw11	t	o15	ほんちょうどおり	本町通		another word (本町通) after the learned left context	時間も
+T	t-o15-dw12	t	o15	しちけんちょうどおり	七間町通り		another word (七間町通り) after the learned left context	時間も
+T	t-o17-dw13	t	o17	なまぜひがし	生瀬東		another word (生瀬東) after the learned left context	次回は
+T	t-o19-dw09	t	o19	ねこそぎ	根こそぎ		another word (根こそぎ) after the learned left context	うちの
+T	t-o19-dw17	t	o19	ねころび	寝転び		another word (寝転び) after the learned left context	うちの
+T	t-a01-dw06	t	a01	ねころがっ	寝転がっ		another word (寝転がっ) after the learned left context	うちの
+T	t-a01-dw10	t	a01	ねこそぎ	根こそぎ		another word (根こそぎ) after the learned left context	うちの
+T	t-a01-dw14	t	a01	ねころぶ	寝転ぶ		another word (寝転ぶ) after the learned left context	うちの
+T	t-a01-dw17	t	a01	ねころがる	寝転がる		another word (寝転がる) after the learned left context	うちの
+T	t-a01-dw18	t	a01	ねころび	寝転び		another word (寝転び) after the learned left context	うちの
+T	t-a02-dw06	t	a02	ねころがっ	寝転がっ		another word (寝転がっ) after the learned left context	うちの
+T	t-a02-dw10	t	a02	ねこそぎ	根こそぎ		another word (根こそぎ) after the learned left context	うちの
+T	t-a02-dw14	t	a02	ねころぶ	寝転ぶ		another word (寝転ぶ) after the learned left context	うちの
+T	t-a02-dw17	t	a02	ねころがる	寝転がる		another word (寝転がる) after the learned left context	うちの
+T	t-a02-dw18	t	a02	ねころび	寝転び		another word (寝転び) after the learned left context	うちの
+T	t-a03-dw15	t	a03	ないかんじょう	ない感情		another word (ない感情) after the learned left context	いい
+T	t-a03-dw18	t	a03	ないかんじゃ	ない患者		another word (ない患者) after the learned left context	いい
+T	t-a04-dw15	t	a04	ないかんじょう	ない感情		another word (ない感情) after the learned left context	いい
+T	t-a04-dw18	t	a04	ないかんじゃ	ない患者		another word (ない患者) after the learned left context	いい

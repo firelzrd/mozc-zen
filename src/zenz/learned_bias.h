@@ -1,0 +1,209 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#ifndef MOZC_ZENZ_LEARNED_BIAS_H_
+#define MOZC_ZENZ_LEARNED_BIAS_H_
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
+#include "zenz/reading_alignment.h"
+
+namespace mozc::zenz {
+
+// What zenz learns from the user (docs/design_doc/zenz_learning.md): a
+// surface the user prefers for a reading, pushed while decoding by a bonus
+// on the logits of the tokens that write it (§6). A soft bias: the context
+// may still decide otherwise.
+
+// The kind of a learned entry (§3): it decides how much the entry's
+// strength depends on the context (StrengthPolicy).
+enum class LearnedKind {
+  kName,          // a proper noun (people, places, organizations)
+  kDictionary,    // a user dictionary word that is not a proper noun
+  kOrthographic,  // the same word written otherwise (子供 / 子ども, 猫 / ねこ)
+  kHomophone,     // any other (機会 / 機械)
+};
+
+// A context an entry was recorded in (§4), as Mozc's segment learning keys
+// its features on the neighbouring segments.
+struct LearnedContext {
+  std::string left;   // the previous segment's surface, as committed
+  std::string left2;  // the surface of the segment before that
+  std::string right;  // the reading that followed (hiragana)
+};
+
+struct LearnedEntry {
+  std::string reading;  // hiragana (katakana is taken as hiragana)
+  // What zenz wrote for the reading before the user corrected it to
+  // `surface`; empty for dictionary words.
+  std::string original;
+  std::string surface;
+  LearnedKind kind = LearnedKind::kHomophone;
+  // Whether the entry applies only where zenz would write `original` (the
+  // trigger, §6): set by the classifier where the kind does not establish
+  // that the two are the same word (kHomophone, kOrthographic with an
+  // all-kana side). A triggered entry without an original never applies.
+  bool triggered = false;
+  std::vector<LearnedContext> contexts;  // none for dictionary words
+};
+
+// A segment of Mozc's conversion of the input: where it starts (in
+// characters of the input's reading) and its content key (the reading of
+// its content word). A user dictionary word (an entry without an original)
+// applies only where one of them has its reading (§6: where it is a word of
+// its own, not inside another).
+struct MozcSegment {
+  size_t start = 0;
+  std::string content_key;
+  bool operator==(const MozcSegment&) const = default;
+};
+
+// How one of an entry's contexts matches where the entry may start.
+struct ContextMatch {
+  bool left = false;   // the text before ends with its `left`
+  bool left2 = false;  // ... with its `left2` followed by its `left`
+  bool right = false;  // the reading after the entry's starts with `right`
+};
+
+// The strength policy (§5), the one place that decides how strongly an
+// entry is pushed: the bonus added to the logits of the tokens of its
+// surface (0: none) where its contexts match as `matches` (one per
+// `entry.contexts`, in order) says.
+double StrengthPolicy(const LearnedEntry& entry,
+                      absl::Span<const ContextMatch> matches);
+
+// Whether `reading` (hiragana) is made of function words only (the closed
+// list in learned_bias.cc): a right context that is does not count as a
+// match (StrengthPolicy), and a correction leaves out such a run its two
+// surfaces end with (zen/learning's DetectCorrections, zenz_learning.md
+// §2). The one list of function words.
+bool IsFunctionWordsOnly(absl::string_view reading);
+
+// The entries zenz decodes with (immutable, shared by the decodes).
+class LearnedBias {
+ public:
+  explicit LearnedBias(std::vector<LearnedEntry> entries);
+
+  const std::vector<LearnedEntry>& entries() const { return entries_; }
+  bool empty() const { return entries_.empty(); }
+
+  // A surface the output may go on with, and the bonus for its next token.
+  struct Target {
+    absl::string_view rest;  // the surface bytes not yet written
+    double bonus;
+  };
+
+  // The state of one output (the greedy output or a beam) for `reading`
+  // (the conversion's input). Its reading position is tracked; where an
+  // entry's reading starts at a position the output can end at, the tokens
+  // that write the entry's surface get its bonus (StrengthPolicy), until
+  // the output has written that surface once; one the bias started (the
+  // model would have written something else) is written to its end
+  // (Forced). A triggered entry starts
+  // only where zenz would write its original (the trigger): where the model's
+  // most probable next token, before any bonus, is a prefix of the
+  // original's bytes; once started, it goes on over its surface. Once
+  // the surface is written, the
+  // reading position is pinned to the end of the entry's reading (歩 for
+  // あゆみ leaves no み for 美) and the next token gets the same bonus if it
+  // writes the reading from there in kana. Copyable (beams are).
+  class Tracker {
+   public:
+    // `left_context`: the text before the conversion (for the contexts).
+    // `segments`: Mozc's conversion of `reading` (MozcSegment); none (no
+    // conversion at hand): the user dictionary's words do not apply.
+    Tracker(std::shared_ptr<const LearnedBias> bias, absl::string_view reading,
+            absl::string_view left_context = "",
+            absl::Span<const MozcSegment> segments = {});
+    // What the next token may continue, with its bonus. `top`: the bytes of
+    // the model's most probable next token, before any bonus (empty if it
+    // is the end of the output), for the trigger.
+    std::vector<Target> Targets(absl::string_view top) const;
+    // A token was output (its bytes; a character may take several tokens),
+    // where the most probable one was `top` (as for Targets).
+    void Append(absl::string_view piece, absl::string_view top);
+    // Whether a token may follow: after a pin, only one the reading allows
+    // from the pinned position (a token that does not complete a character
+    // is allowed); else any.
+    bool Fits(absl::string_view piece) const;
+    bool pinned() const { return pinned_; }
+    // The output's alignment to the reading, pinned (Fits is its CanAppend
+    // after a pin).
+    const ReadingPrefix& aligned() const { return aligned_; }
+    // The rest of a surface the bias started: its first token was not the
+    // model's own choice (the model's most probable token, before any
+    // bonus, did not begin the surface). The output goes on only with
+    // tokens that continue it, to its end (§6: no half-written 光る for
+    // 光瑠). Empty: none, the tokens are free.
+    absl::string_view Forced() const;
+
+   private:
+    struct Match {
+      int entry;
+      size_t written;  // bytes of the surface written
+      double bonus;
+      size_t end;  // the reading position where the entry's reading ends
+      bool forced = false;  // started by the bias (Forced)
+    };
+    // The matches under way and those that may start here, but for the
+    // entries already written.
+    std::vector<Match> Candidates(absl::string_view top) const;
+    bool Written(int entry) const;
+
+    struct Plan;  // per input: the entries starting at each reading position
+    std::shared_ptr<const LearnedBias> bias_;
+    std::shared_ptr<const Plan> plan_;
+    ReadingPrefix aligned_;
+    std::string partial_;  // bytes of a character not yet complete
+    bool pinned_ = false;
+    // After a pin: the bonus for the kana of the reading from kana_from_.
+    double kana_bonus_ = 0.0;
+    size_t kana_from_ = 0;
+    std::string text_;  // the left context and the output so far
+    std::vector<Match> matches_;
+    std::vector<int> written_;  // entries whose surface the output wrote
+  };
+
+ private:
+  std::vector<LearnedEntry> entries_;
+  // Per entry: its reading in hiragana code points.
+  std::vector<std::vector<char32_t>> readings_;
+  // The entries by the first character of their reading.
+  std::unordered_map<char32_t, std::vector<int>> by_first_;
+};
+
+}  // namespace mozc::zenz
+
+#endif  // MOZC_ZENZ_LEARNED_BIAS_H_

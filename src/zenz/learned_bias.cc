@@ -1,0 +1,375 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "zenz/learned_bias.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
+#include "base/util.h"
+#include "zenz/reading_alignment.h"
+
+namespace mozc::zenz {
+namespace {
+
+std::vector<char32_t> HiraganaCodepoints(absl::string_view s) {
+  std::vector<char32_t> out;
+  while (!s.empty()) {
+    size_t len = 0;
+    char32_t c = Util::Utf8ToCodepoint(s, &len);
+    if (c >= 0x30A1 && c <= 0x30F6) c -= 0x60;  // katakana -> hiragana
+    out.push_back(c);
+    s.remove_prefix(len > 0 ? len : 1);
+  }
+  return out;
+}
+
+bool EndsWith(absl::string_view text, absl::string_view suffix) {
+  return text.size() >= suffix.size() &&
+         text.substr(text.size() - suffix.size()) == suffix;
+}
+
+// Drops the model's tag characters (U+EE00 .. U+EEFF).
+std::string WithoutTags(absl::string_view s) {
+  std::string out;
+  while (!s.empty()) {
+    size_t len = 0;
+    const char32_t c = Util::Utf8ToCodepoint(s, &len);
+    len = len > 0 ? len : 1;
+    if (c < 0xEE00 || c > 0xEEFF) out.append(s.substr(0, len));
+    s.remove_prefix(len);
+  }
+  return out;
+}
+
+// The function words (§5: a right context made of them only does not
+// count; §2: a correction leaves them out at its end): a closed list of readings, the particles and the auxiliaries
+// and forms of する that follow a word, matched as a whole sequence
+// (IsFunctionWordsOnly). It is part of the strength policy and changes
+// with it.
+constexpr absl::string_view kFunctionWords[] = {
+    // particles
+    "が", "を", "に", "は", "へ", "と", "で", "や", "の", "も", "か", "ね",
+    "よ", "な", "から", "まで", "より",
+    // the copula and auxiliaries
+    "だ", "だった", "です", "でした", "ます", "ました", "ません", "た", "て",
+    "ない",
+    // する
+    "する", "した", "して", "します", "しました",
+};
+
+}  // namespace
+
+bool IsFunctionWordsOnly(absl::string_view reading) {
+  if (reading.empty()) return false;
+  // ok[i]: reading[0, i) is a sequence of function words.
+  std::vector<bool> ok(reading.size() + 1, false);
+  ok[0] = true;
+  for (size_t i = 0; i < reading.size(); ++i) {
+    if (!ok[i]) continue;
+    for (const absl::string_view w : kFunctionWords) {
+      if (reading.substr(i, w.size()) == w) ok[i + w.size()] = true;
+    }
+  }
+  return ok[reading.size()];
+}
+
+double StrengthPolicy(const LearnedEntry& entry,
+                      absl::Span<const ContextMatch> matches) {
+  // All the constants of the policy (zenz_learning.md §5); they change
+  // only with the evaluation (§8).
+  constexpr double kBonus = 3.0;
+  // The context weight by the best match among the entry's contexts.
+  constexpr double kBoth = 1.33;  // left and right, or two to the left
+  constexpr double kLeft = 1.0;
+  constexpr double kRightOnly = 0.67;
+  // No context matches: by kind; for kHomophone, a surface committed after
+  // this many different left contexts is a preference regardless of the
+  // context, with kNonePromoted.
+  constexpr double kNoneAnyContext = 1.0;  // kName, kDictionary, kOrthographic
+  constexpr double kNoneContextBound = 0.0;  // kHomophone
+  constexpr double kNonePromoted = 0.33;
+  constexpr size_t kPromotingLefts = 2;
+
+  double none = kNoneContextBound;
+  switch (entry.kind) {
+    case LearnedKind::kName:
+    case LearnedKind::kDictionary:
+    case LearnedKind::kOrthographic:
+      none = kNoneAnyContext;
+      break;
+    case LearnedKind::kHomophone: {
+      std::vector<absl::string_view> lefts;
+      for (const LearnedContext& c : entry.contexts) {
+        if (!c.left.empty() &&
+            std::find(lefts.begin(), lefts.end(), c.left) == lefts.end()) {
+          lefts.push_back(c.left);
+        }
+      }
+      if (lefts.size() >= kPromotingLefts) none = kNonePromoted;
+      break;
+    }
+  }
+
+  // The best match: both (or two to the left) > left > right only > none.
+  // A right context of function words only does not count.
+  enum Level { kNoMatch, kRight, kLeftMatch, kBothMatch };
+  Level best = kNoMatch;
+  for (size_t i = 0; i < matches.size() && i < entry.contexts.size(); ++i) {
+    const ContextMatch& m = matches[i];
+    const bool right =
+        m.right && !IsFunctionWordsOnly(entry.contexts[i].right);
+    const Level level = (m.left && right) || m.left2 ? kBothMatch
+                        : m.left                     ? kLeftMatch
+                        : right                      ? kRight
+                                                     : kNoMatch;
+    best = std::max(best, level);
+  }
+  double matched = 0.0;
+  switch (best) {
+    case kBothMatch:
+      matched = kBoth;
+      break;
+    case kLeftMatch:
+      matched = kLeft;
+      break;
+    case kRight:
+      matched = kRightOnly;
+      break;
+    case kNoMatch:
+      break;
+  }
+  // A matching context never weakens an entry. The count does not matter
+  // (learned at once, as Mozc's learning).
+  return kBonus * std::max(none, matched);
+}
+
+LearnedBias::LearnedBias(std::vector<LearnedEntry> entries)
+    : entries_(std::move(entries)) {
+  readings_.reserve(entries_.size());
+  for (size_t e = 0; e < entries_.size(); ++e) {
+    readings_.push_back(HiraganaCodepoints(entries_[e].reading));
+    if (readings_.back().empty() || entries_[e].surface.empty()) continue;
+    by_first_[readings_.back()[0]].push_back(static_cast<int>(e));
+  }
+}
+
+struct LearnedBias::Tracker::Plan {
+  struct Start {
+    int entry;
+    // Per context of the entry: whether the reading after the entry's
+    // starts with its `right`.
+    std::vector<bool> right;
+  };
+  // Per reading position: the entries whose reading starts there.
+  std::vector<std::vector<Start>> starts;
+  std::string hiragana;         // the reading
+  std::vector<size_t> offsets;  // its bytes per position (and the end)
+};
+
+LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
+                              absl::string_view reading,
+                              absl::string_view left_context,
+                              absl::Span<const MozcSegment> segments)
+    : bias_(std::move(bias)),
+      aligned_(reading),
+      text_(WithoutTags(left_context)) {
+  const std::vector<char32_t> r = HiraganaCodepoints(reading);
+  auto plan = std::make_shared<Plan>();
+  for (const char32_t c : r) {
+    plan->offsets.push_back(plan->hiragana.size());
+    Util::CodepointToUtf8Append(c, &plan->hiragana);
+  }
+  plan->offsets.push_back(plan->hiragana.size());
+  plan->starts.resize(r.size() + 1);
+  for (size_t p = 0; p < r.size(); ++p) {
+    const auto it = bias_->by_first_.find(r[p]);
+    if (it == bias_->by_first_.end()) continue;
+    for (const int e : it->second) {
+      const std::vector<char32_t>& key = bias_->readings_[e];
+      if (p + key.size() > r.size() ||
+          !std::equal(key.begin(), key.end(), r.begin() + p)) {
+        continue;
+      }
+      // A user dictionary word: only where Mozc's conversion has a segment
+      // of its reading.
+      if (bias_->entries_[e].original.empty() &&
+          std::none_of(segments.begin(), segments.end(),
+                       [&](const MozcSegment& s) {
+                         return s.start == p &&
+                                HiraganaCodepoints(s.content_key) == key;
+                       })) {
+        continue;
+      }
+      const size_t q = p + key.size();
+      Plan::Start start{e, {}};
+      for (const LearnedContext& c : bias_->entries_[e].contexts) {
+        const std::vector<char32_t> right = HiraganaCodepoints(c.right);
+        start.right.push_back(
+            !right.empty() && q + right.size() <= r.size() &&
+            std::equal(right.begin(), right.end(), r.begin() + q));
+      }
+      plan->starts[p].push_back(std::move(start));
+    }
+  }
+  plan_ = std::move(plan);
+}
+
+bool LearnedBias::Tracker::Written(int entry) const {
+  return std::find(written_.begin(), written_.end(), entry) != written_.end();
+}
+
+std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
+    absl::string_view top) const {
+  std::vector<Match> out;
+  for (const Match& m : matches_) {
+    if (!Written(m.entry)) out.push_back(m);
+  }
+  if (!partial_.empty()) return out;  // only at character boundaries
+  const absl::string_view text = text_;
+  std::vector<ContextMatch> context;
+  for (const size_t p : aligned_.Ends()) {
+    for (const Plan::Start& s : plan_->starts[p]) {
+      if (Written(s.entry)) continue;
+      bool known = false;
+      for (const Match& m : out) known |= m.entry == s.entry && m.written == 0;
+      if (known) continue;
+      const LearnedEntry& e = bias_->entries_[s.entry];
+      // The trigger: such a correction applies only where zenz would write
+      // what it corrected (its most probable token begins the original).
+      if (e.triggered &&
+          (top.empty() || e.original.empty() ||
+           absl::string_view(e.original).substr(0, top.size()) != top)) {
+        continue;
+      }
+      context.clear();
+      for (size_t i = 0; i < e.contexts.size(); ++i) {
+        const LearnedContext& c = e.contexts[i];
+        ContextMatch m;
+        m.left = !c.left.empty() && EndsWith(text, c.left);
+        m.left2 = m.left && !c.left2.empty() &&
+                  EndsWith(text.substr(0, text.size() - c.left.size()),
+                           c.left2);
+        m.right = s.right[i];
+        context.push_back(m);
+      }
+      const double bonus = StrengthPolicy(e, context);
+      if (bonus <= 0.0) continue;
+      out.push_back({s.entry, 0, bonus, p + bias_->readings_[s.entry].size()});
+    }
+  }
+  return out;
+}
+
+std::vector<LearnedBias::Target> LearnedBias::Tracker::Targets(
+    absl::string_view top) const {
+  std::vector<Target> out;
+  for (const Match& m : Candidates(top)) {
+    out.push_back(
+        {absl::string_view(bias_->entries_[m.entry].surface).substr(m.written),
+         m.bonus});
+  }
+  if (kana_bonus_ > 0.0 && partial_.empty()) {
+    out.push_back({absl::string_view(plan_->hiragana)
+                       .substr(plan_->offsets[kana_from_]),
+                   kana_bonus_});
+  }
+  return out;
+}
+
+void LearnedBias::Tracker::Append(absl::string_view piece,
+                                  absl::string_view top) {
+  std::vector<Match> next;
+  std::vector<size_t> pins;  // the ends of the surfaces this piece completes
+  double pin_bonus = 0.0;
+  for (Match m : Candidates(top)) {
+    const absl::string_view rest =
+        absl::string_view(bias_->entries_[m.entry].surface).substr(m.written);
+    // Kept while the surface goes on (one the output left is dropped).
+    if (piece.empty() || rest.substr(0, piece.size()) != piece) continue;
+    if (piece.size() == rest.size()) {  // written to its end
+      pins.push_back(m.end);
+      pin_bonus = std::max(pin_bonus, m.bonus);
+      if (!Written(m.entry)) written_.push_back(m.entry);
+      continue;
+    }
+    // Started here by the bias, not by the model: written to its end.
+    if (m.written == 0 &&
+        (top.empty() || rest.substr(0, top.size()) != top)) {
+      m.forced = true;
+    }
+    m.written += piece.size();
+    next.push_back(m);
+  }
+  matches_ = std::move(next);
+  partial_.append(piece.data(), piece.size());
+  if (!Util::IsValidUtf8(partial_)) return;
+  const std::string text = WithoutTags(partial_);
+  partial_.clear();
+  if (text.empty()) return;
+  aligned_.Append(text);
+  text_ += text;
+  kana_bonus_ = 0.0;
+  if (!pins.empty() && aligned_.Restrict(pins)) {
+    pinned_ = true;
+    // The reading goes on from the end of the entry's: its kana get the
+    // bonus for the next token (歩 then ち of あゆみちゃん, not 美).
+    const std::vector<size_t> ends = aligned_.Ends();
+    if (ends.size() == 1 && ends[0] < plan_->offsets.size() - 1) {
+      kana_from_ = ends[0];
+      kana_bonus_ = pin_bonus;
+    }
+  }
+}
+
+absl::string_view LearnedBias::Tracker::Forced() const {
+  for (const Match& m : matches_) {
+    if (m.forced) {
+      return absl::string_view(bias_->entries_[m.entry].surface)
+          .substr(m.written);
+    }
+  }
+  return {};
+}
+
+bool LearnedBias::Tracker::Fits(absl::string_view piece) const {
+  if (!pinned_) return true;
+  const std::string bytes = partial_ + std::string(piece);
+  if (!Util::IsValidUtf8(bytes)) return true;
+  const std::string text = WithoutTags(bytes);
+  return text.empty() || aligned_.CanAppend(text);
+}
+
+}  // namespace mozc::zenz

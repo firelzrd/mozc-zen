@@ -41,6 +41,7 @@
 
 #include "absl/strings/string_view.h"
 #include "composer/composer.h"
+#include "engine/commit_record.h"
 #include "live/live_driver.h"
 #include "live/live_editor.h"
 #include "protocol/commands.pb.h"
@@ -269,6 +270,19 @@ class EngineConverterInterface {
   // candidates while converting.
   virtual std::vector<live::Span> GetLiveSpans(
       const composer::Composer& composer) const = 0;
+  // What was shown before the user changed it (zenz_learning.md §2: S0), as
+  // spans over the preedit: while converting, what the conversion showed
+  // first (under live conversion, what the live suggestion was); else what
+  // is shown (GetLiveSpans).
+  virtual std::vector<live::Span> GetLiveShownFirst(
+      const composer::Composer& composer) const = 0;
+  // Commits the live editor's blocks `record.committed` (zenz_learning.md
+  // §2): learned as a conversion of them (Mozc's learning, after the
+  // supplemental model's learning takes `record`, with the history before
+  // it), they become the history. The state does not change (composing).
+  virtual void CommitLiveBlocks(const composer::Composer& composer,
+                                const commands::Context& context,
+                                CommitRecord record) = 0;
 
   // Move the focus of candidates.
   virtual void CandidateNext(const composer::Composer& composer) = 0;
