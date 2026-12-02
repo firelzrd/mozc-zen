@@ -33,7 +33,7 @@
 
 load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
-load("//:build_defs.bzl", "mozc_cc_library", "mozc_cc_test")
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library", "mozc_cc_test")
 
 package(default_visibility = ["//:__subpackages__"])
 
@@ -212,5 +212,20 @@ mozc_cc_test(
         "//zen:file_change_check",
         "//zen:zenz_switcher",
         "//zenz:learned_bias",
+    ],
+)
+
+# The entries built from a profile's user dictionary, for evaluation
+# (experiments/zenz/bench/learned_bias_eval.cc).
+mozc_cc_binary(
+    name = "user_dictionary_entries_main",
+    srcs = ["user_dictionary_entries_main.cc"],
+    deps = [
+        ":bias_builder",
+        "//base:system_util",
+        "//data_manager/oss:oss_data_manager",
+        "//engine:modules",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/status:statusor",
     ],
 )
