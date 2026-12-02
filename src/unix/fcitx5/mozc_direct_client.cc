@@ -49,9 +49,6 @@ mozc::SessionHandler* GetSessionHandler() {
 }  // namespace
 
 MozcDirectClient::MozcDirectClient() : id_(0) {
-  // Initialize direct_mode_keys_
-  direct_mode_keys_ = mozc::KeyInfoUtil::ExtractSortedDirectModeKeys(
-      *mozc::config::ConfigHandler::GetSharedConfig());
   InitRequestForSvsJapanese(true);
 }
 
@@ -185,6 +182,12 @@ bool MozcDirectClient::DeleteSession() {
 
 bool MozcDirectClient::IsDirectModeCommand(
     const mozc::commands::KeyEvent& key) const {
+  std::shared_ptr<const mozc::config::Config> config =
+      mozc::config::ConfigHandler::GetSharedConfig();
+  if (config != direct_mode_config_) {
+    direct_mode_keys_ = mozc::KeyInfoUtil::ExtractSortedDirectModeKeys(*config);
+    direct_mode_config_ = std::move(config);
+  }
   return mozc::KeyInfoUtil::ContainsKey(direct_mode_keys_, key);
 }
 

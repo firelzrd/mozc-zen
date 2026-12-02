@@ -53,7 +53,7 @@ fcitx5 を再起動し（ログインし直すか、デスクトップのセッ�
 - 音声認識のモデル（表示のみ）とスレッド数
 
 設定はほかの設定と一緒に ~/.config/mozc-zen/config1.db に保存されます。
-「AI」タブの設定（エンジンを使うかどうか、モデル、スレッド数、GPU と NPU のアクセラレーション）の変更は、fcitx5 を再起動したときに反映されます。
+「AI」タブの設定（エンジンを使うかどうか、モデル、スレッド数、GPU と NPU のアクセラレーション）の変更は、fcitx5 を再起動したときに反映されます。「Mozc Zen」タブの設定は、再起動せずに（次に入力欄を選んだときに）反映されます。
 ~/.config/mozc-zen/request_flags（1 行に「名前=値」、fcitx5 の起動時に読みます）には、試験的な設定（mixed_conversion、auto_partial_suggestion、zero_query_suggestion、candidate_page_size）を書けます。
 
 ライブ変換のキー

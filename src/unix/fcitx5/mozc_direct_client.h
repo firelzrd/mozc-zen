@@ -68,8 +68,11 @@ class MozcDirectClient : public MozcClientInterface {
   uint64_t id_;
   std::unique_ptr<mozc::commands::Request> request_;
   ServerStatus server_status_ = SERVER_INVALID_SESSION;
-  // List of key combinations used in the direct input mode.
-  std::vector<mozc::KeyInformation> direct_mode_keys_;
+  // The keys that act while the IME is off, from the config they were
+  // taken from (taken again when it changes: the keymap, Mozc Zen's
+  // Henkan / Muhenkan).
+  mutable std::vector<mozc::KeyInformation> direct_mode_keys_;
+  mutable std::shared_ptr<const mozc::config::Config> direct_mode_config_;
   mozc::commands::Capability client_capability_;
 };
 }  // namespace fcitx
