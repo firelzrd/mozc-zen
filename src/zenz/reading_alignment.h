@@ -60,16 +60,13 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
     absl::string_view reading, absl::string_view value,
     absl::Span<const std::string> span_keys);
 
-// Whether all of `text` (not empty) is punctuation or brackets, which in
-// AlignToSpans only stand for themselves.
-bool IsPunctuationOrBrackets(absl::string_view text);
-
 // Whether an output written so far can still become a conversion of
 // `reading` that AlignToSpans accepts, for decoding: by its rules kana,
 // punctuation and brackets must match the reading, a Latin run consumes
 // reading as a whole (a run not finished yet can end at any position its
-// length allows so far), other characters consume 1 to 6 reading characters. Sentence punctuation that was not typed
-// (。、！？!?.,) is also accepted at the end, where the caller strips it
+// length allows so far), other characters consume 1 to 6 reading
+// characters. Sentence punctuation that was not typed (。、！？!?.,) is also
+// accepted at the end, where the caller strips it
 // (ZenzSupplementalModel's StripAddedPunctuation). Whether the output covers
 // the whole reading is not checked.
 class ReadingPrefix {
@@ -81,6 +78,26 @@ class ReadingPrefix {
   // Appends `text`; afterwards CanAppend("") is false if it could not be.
   void Append(absl::string_view text);
 
+  // The next token of a decoder that keeps its output alignable, given the
+  // texts of the most probable tokens, most probable first (std::nullopt
+  // for the end of the output, an empty text for a token that leaves a
+  // character incomplete): the first one if it can be appended. Otherwise
+  // the end (-1) if the output already covers the reading with at most
+  // three reading characters per character, and none for a typed symbol
+  // (the model runs on past the reading: "の自社制作" and then "の" for
+  // "のじしゃせいさく"); else the most probable of the others that is the
+  // end or continues the output, read that way, with kana or typed
+  // punctuation, which stand for the reading itself (none where the output
+  // cannot be read that way: the model has gone astray, e.g. xsmall's
+  // "総称" for "））ノコウカン（ソウ"); -1 if none does.
+  // Ending the output short of the reading would leave the rest of the
+  // reading to the characters written so far, which can stretch over up to
+  // six reading characters each: for "がからのときに" the model writes
+  // "が辛" and then "い" (99.9%, 辛い), and "が辛" aligns with 辛 for
+  // からのときに; the next best, "の", goes on to "が辛の時に". Kanji are no
+  // replacement: they stretch the same way.
+  int Choose(absl::Span<const std::optional<std::string>> texts) const;
+
  private:
   struct State {
     std::vector<bool> reach;  // reading positions the output can end at
@@ -90,10 +107,14 @@ class ReadingPrefix {
     size_t run = 0;
     bool Empty() const;
   };
-  State Step(const State& from, absl::string_view text) const;
+  // `natural`: at most three reading characters per character, and no
+  // typed symbol for anything but itself.
+  State Step(const State& from, absl::string_view text, bool natural) const;
 
   std::vector<char32_t> reading_;
   State state_;
+  // As state_, naturally (Step).
+  State natural_;
 };
 
 // Returns `value` with each punctuation / bracket character written in the

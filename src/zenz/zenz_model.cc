@@ -38,6 +38,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <utility>
@@ -1306,15 +1307,16 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   std::vector<double> token_probs;
   bool ended = false;
   // The output only goes on while it can still align to the reading (the
-  // caller drops a conversion that does not, reading_alignment.h): the model
-  // sometimes goes astray. Punctuation or a bracket that was not typed
-  // stands for nothing (xsmall writes "正意識" and then "/" sixteen times
-  // for "セイイシキ（", "/" at 56% before "（" at 38%): the most probable
-  // one that was typed is taken instead, or the end. Anything else that
-  // does not fit ends the output, which the caller still uses if it covers
-  // the reading (the model runs on past it: "の自社制作のためにの" for
-  // "ノジシャセイサク").
-  constexpr int kMaxRejected = 32;
+  // caller drops a conversion that does not, reading_alignment.h): a token
+  // that cannot align ends the output where it covers the reading, else is
+  // replaced by the most probable kana or typed symbol that can (or the
+  // end), among the kMaxRanked most probable (ReadingPrefix::Choose). The
+  // model sometimes goes astray: xsmall writes "正意識" and then "/" sixteen
+  // times for "セイイシキ（" ("/" at 56% before "（" at 38%), runs on past
+  // the reading ("の自社制作のためにの" for "ノジシャセイサク"), or reads a
+  // kanji as a word the reading does not go on with ("が辛" and then "い"
+  // for "ガカラノトキニ").
+  constexpr int kMaxRanked = 32;
   ReadingPrefix aligned(reading);
   std::string partial;  // the bytes of a character not yet complete
   // The text `t` completes (empty if a character is still incomplete).
@@ -1322,36 +1324,29 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     const std::string text = partial + m.Piece(t);
     return Util::IsValidUtf8(text) ? StripTags(text) : std::string();
   };
-  auto fits = [&](llama_token t) {
-    return m.IsEnd(t) || aligned.CanAppend(text_of(t));
-  };
-  auto is_symbol = [&](llama_token t) {
-    const std::string text = text_of(t);
-    return !text.empty() && IsPunctuationOrBrackets(text);
-  };
+  std::vector<llama_token> ranked;
+  std::vector<std::optional<std::string>> texts;
   // The token to output (-1: none, the end).
   auto pick = [&](const float* lg) {
     llama_token t =
         static_cast<llama_token>(std::max_element(lg, lg + m.n_vocab) - lg);
-    if (!fits(t)) {
-      std::vector<llama_token> rejected = {t};
-      const bool symbol = is_symbol(t);
-      t = -1;
-      while (symbol && static_cast<int>(rejected.size()) < kMaxRejected) {
-        llama_token next = -1;
-        for (int i = 0; i < m.n_vocab; ++i) {
-          if ((next < 0 || lg[i] > lg[next]) &&
-              std::find(rejected.begin(), rejected.end(), i) ==
-                  rejected.end()) {
-            next = i;
-          }
-        }
-        if (m.IsEnd(next) || (is_symbol(next) && fits(next))) {
-          t = next;
-          break;
-        }
-        rejected.push_back(next);
+    // The most probable token, unless it does not align (as Choose).
+    if (!m.IsEnd(t) && !aligned.CanAppend(text_of(t))) {
+      const int n = std::min(kMaxRanked, m.n_vocab);
+      ranked.resize(m.n_vocab);
+      std::iota(ranked.begin(), ranked.end(), 0);
+      std::partial_sort(ranked.begin(), ranked.begin() + n, ranked.end(),
+                        [lg](llama_token a, llama_token b) {
+                          return lg[a] > lg[b] || (lg[a] == lg[b] && a < b);
+                        });
+      texts.clear();
+      for (int i = 0; i < n; ++i) {
+        texts.push_back(m.IsEnd(ranked[i])
+                            ? std::nullopt
+                            : std::make_optional(text_of(ranked[i])));
       }
+      const int k = aligned.Choose(texts);
+      t = k < 0 ? -1 : ranked[k];
     }
     const double p = t < 0 ? 0.0 : std::exp(lg[t] - LogSumExp(lg, m.n_vocab));
     return std::make_pair(t, p);

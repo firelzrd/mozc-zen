@@ -189,17 +189,6 @@ TEST(ReadingAlignmentTest, TypedLatinKeepsItsWidth) {
   EXPECT_EQ((*spans)[0].value, "ｇｏｏｇｌｅで");
 }
 
-TEST(ReadingAlignmentTest, PunctuationOrBrackets) {
-  EXPECT_TRUE(IsPunctuationOrBrackets("/"));
-  EXPECT_TRUE(IsPunctuationOrBrackets("（"));
-  EXPECT_TRUE(IsPunctuationOrBrackets("」。"));
-  EXPECT_FALSE(IsPunctuationOrBrackets(""));
-  EXPECT_FALSE(IsPunctuationOrBrackets("々"));
-  EXPECT_FALSE(IsPunctuationOrBrackets("あ"));
-  EXPECT_FALSE(IsPunctuationOrBrackets("A"));
-  EXPECT_FALSE(IsPunctuationOrBrackets("（あ"));
-}
-
 // Appends `pieces` in turn while they fit; how many did.
 int Fitting(absl::string_view reading, std::vector<std::string> pieces) {
   ReadingPrefix prefix(reading);
@@ -289,6 +278,65 @@ TEST(ReadingPrefixTest, UntypedSentencePunctuationOnlyAtTheEnd) {
   EXPECT_EQ(Fitting("はい、たべる", {"はい", "、", "食べる"}), 3);
   // Brackets are not sentence punctuation.
   EXPECT_EQ(Fitting("たべる", {"食べる", "」"}), 1);
+}
+
+// ReadingPrefix::Choose after `written`, from `texts` (most probable first;
+// std::nullopt is the end).
+int Chosen(absl::string_view reading, std::vector<std::string> written,
+           std::vector<std::optional<std::string>> texts) {
+  ReadingPrefix prefix(reading);
+  for (const std::string& piece : written) prefix.Append(piece);
+  return prefix.Choose(texts);
+}
+
+TEST(ReadingPrefixTest, ChooseGoesOnWithTheReading) {
+  // The small and xsmall models' greedy output for がからのときに: "が辛",
+  // then "い" (99.9%) for 辛い, which the reading does not go on with.
+  // Ending the output there would pass "が辛" off as the whole conversion,
+  // 辛 standing for からのときに; the most probable kana that aligns goes on.
+  constexpr absl::string_view kReading = "がからのときに";
+  ASSERT_TRUE(
+      AlignToSpans(kReading, "が辛", {std::string(kReading)}).has_value());
+  EXPECT_EQ(Chosen(kReading, {"が", "辛"}, {"い", "そ", "の", std::nullopt}),
+            2);
+  // The most probable token when it aligns, the end included.
+  EXPECT_EQ(Chosen(kReading, {"が", "辛"}, {"の", "い"}), 0);
+  EXPECT_EQ(Chosen(kReading, {"が", "辛"}, {std::nullopt, "の"}), 0);
+  // The end when it comes before anything else that aligns.
+  EXPECT_EQ(Chosen(kReading, {"が", "辛"}, {"い", std::nullopt, "の"}), 1);
+  // Not kanji, which stretch as 辛 does, nor a token that leaves a
+  // character incomplete (it may become one).
+  EXPECT_EQ(Chosen(kReading, {"が", "辛"}, {"い", "野", "", "の"}), 3);
+  // None.
+  EXPECT_EQ(Chosen(kReading, {"が", "辛"}, {"い", "そ"}), -1);
+  EXPECT_EQ(Chosen(kReading, {"が", "辛"}, {}), -1);
+  // Typed punctuation stands for itself: the slashes xsmall writes for
+  // セイイシキ（ give way to the bracket.
+  EXPECT_EQ(Chosen("せいいしき（", {"正意識"}, {"/", "（"}), 1);
+  // Nothing where the output so far cannot be read naturally: xsmall's
+  // "総称し" for "））のこうかん（そうしょうして" stands for the brackets,
+  // and its "ょうして" would make it align.
+  EXPECT_EQ(Chosen("））のこうかん（そうしょうして", {"総称", "し"},
+                   {"ゃ", "ょ"}),
+            -1);
+}
+
+TEST(ReadingPrefixTest, ChooseEndsPastTheReading) {
+  // The output covers the reading with at most three reading characters
+  // per character: what the model writes next runs on past the reading
+  // ("の自社制作のためにの" for のじしゃせいさく), even if a kana fits by
+  // reading the kanji shorter (xsmall writes "シュウ" after "の復讐").
+  EXPECT_EQ(Chosen("のじしゃせいさく", {"の", "自社制作"},
+                   {"の", "く", std::nullopt}),
+            -1);
+  EXPECT_EQ(Chosen("のふくしゅう", {"の", "復讐"}, {"の", "シュウ"}), -1);
+  EXPECT_EQ(Chosen("た", {"た"}, {"の", std::nullopt}), -1);
+  // Three for one: covered (から for 辛 while からの is typed).
+  EXPECT_EQ(Chosen("がからの", {"が", "辛"}, {"い", "の"}), -1);
+  // Untyped sentence punctuation at the end is the model's own choice, not
+  // a replacement.
+  EXPECT_EQ(Chosen("たべる", {"食べる"}, {"。"}), 0);
+  EXPECT_EQ(Chosen("たべるの", {"食べ"}, {"な", "。", "る"}), 2);
 }
 
 }  // namespace

@@ -29,6 +29,7 @@
 
 #include "zenz/reading_alignment.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -70,6 +71,10 @@ namespace {
 // the set of reading positions the output can end at (ReadingPrefix), and a
 // run not finished yet simply ends anywhere its length allows so far.
 constexpr size_t kMaxReadingPerChar = 6;
+// What a character usually stands for at most (一 いち, 辛 から, 承
+// うけたまわ is rare), for telling whether an output covers the reading
+// (ReadingPrefix::Choose).
+constexpr size_t kNaturalReadingPerChar = 3;
 constexpr size_t kLatinCharsPerReading = 3;
 
 std::vector<char32_t> ToCodepoints(absl::string_view s) {
@@ -161,19 +166,12 @@ bool IsSentencePunctuation(char32_t c) {
 
 }  // namespace
 
-bool IsPunctuationOrBrackets(absl::string_view text) {
-  const std::vector<char32_t> cps = ToCodepoints(text);
-  for (const char32_t c : cps) {
-    if (!IsSymbol(c)) return false;
-  }
-  return !cps.empty();
-}
-
 ReadingPrefix::ReadingPrefix(absl::string_view reading)
     : reading_(ToCodepoints(reading)) {
   state_.reach.assign(reading_.size() + 1, false);
   state_.trail.assign(reading_.size() + 1, false);
   state_.reach[0] = true;
+  natural_ = state_;
 }
 
 bool ReadingPrefix::State::Empty() const {
@@ -184,7 +182,10 @@ bool ReadingPrefix::State::Empty() const {
 }
 
 ReadingPrefix::State ReadingPrefix::Step(const State& from,
-                                         absl::string_view text) const {
+                                         absl::string_view text,
+                                         const bool natural) const {
+  const size_t max_per_char =
+      natural ? kNaturalReadingPerChar : kMaxReadingPerChar;
   const size_t R = reading_.size();
   State state = from;
   for (const char32_t c : ToCodepoints(text)) {
@@ -195,8 +196,10 @@ ReadingPrefix::State ReadingPrefix::Step(const State& from,
       if (!state.reach[i]) continue;
       if (i < R && Matches(c, reading_[i])) next.reach[i + 1] = true;
       if (min_consumed >= 0) {
-        for (size_t k = min_consumed; k <= kMaxReadingPerChar && i + k <= R;
+        for (size_t k = min_consumed; k <= max_per_char && i + k <= R;
              ++k) {
+          // Naturally, nothing stands for a typed symbol but itself.
+          if (natural && k > 0 && IsSymbol(reading_[i + k - 1])) break;
           next.reach[i + k] = true;
         }
       }
@@ -213,11 +216,35 @@ ReadingPrefix::State ReadingPrefix::Step(const State& from,
 }
 
 bool ReadingPrefix::CanAppend(absl::string_view text) const {
-  return !Step(state_, text).Empty();
+  return !Step(state_, text, false).Empty();
 }
 
 void ReadingPrefix::Append(absl::string_view text) {
-  state_ = Step(state_, text);
+  state_ = Step(state_, text, false);
+  natural_ = Step(natural_, text, true);
+}
+
+int ReadingPrefix::Choose(
+    absl::Span<const std::optional<std::string>> texts) const {
+  if (texts.empty()) return -1;
+  if (!texts[0].has_value() || CanAppend(*texts[0])) return 0;
+  const size_t R = reading_.size();
+  if (natural_.reach[R] || natural_.trail[R]) return -1;
+  for (size_t i = 1; i < texts.size(); ++i) {
+    if (!texts[i].has_value()) return i;  // the end
+    const std::vector<char32_t> cps = ToCodepoints(*texts[i]);
+    if (cps.empty() || !std::all_of(cps.begin(), cps.end(), [](char32_t c) {
+          return IsKana(c) || IsSymbol(c);
+        })) {
+      continue;
+    }
+    const State next = Step(natural_, *texts[i], true);
+    if (std::find(next.reach.begin(), next.reach.end(), true) !=
+        next.reach.end()) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 std::string MatchSymbolForms(absl::string_view value,
