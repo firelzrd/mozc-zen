@@ -355,6 +355,8 @@ void MozcEngine::SwapVoiceWhenIdle() {
 }
 
 void MozcEngine::WatchConfigFile() {
+  // The config's time as it is now: a change from here on is a save.
+  ReloadConfigFile();
   configWatchFd_ = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
   if (configWatchFd_ < 0) {
     FCITX_WARN() << "no inotify: settings apply at the next focus";
