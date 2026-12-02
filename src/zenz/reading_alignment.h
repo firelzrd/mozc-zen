@@ -42,6 +42,11 @@ namespace mozc::zenz {
 struct AlignedSpan {
   std::string key;    // reading (hiragana)
   std::string value;  // surface
+  // Of a conversion by the model, the characters of `value` it did not
+  // write itself (docs/design_doc/zenz_learning.md §2: kana appended to its
+  // last result, a user dictionary word put back, ...), one per character;
+  // empty: none. AlignToSpans leaves it empty.
+  std::vector<bool> unwritten;
 };
 
 // Splits `value`, a conversion of `reading`, into pieces corresponding to

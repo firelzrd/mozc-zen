@@ -85,6 +85,11 @@ std::string StripAddedPunctuation(absl::string_view key, std::string value) {
 
 namespace {
 
+// Whether the model did not write character `i` of `result`.
+bool Unwritten(const ZenzModel::GreedyResult& result, size_t i) {
+  return i < result.unwritten.size() && result.unwritten[i];
+}
+
 // `result` (a conversion of `reading`) cut to the conversion of `prefix`, a
 // prefix of `reading`: whole aligned pieces up to the cut, then the rest of
 // `prefix` in kana (a piece cut inside a kanji run, e.g. 会議 -> かい).
@@ -114,12 +119,14 @@ std::optional<ZenzModel::GreedyResult> TruncateToReading(
       out.char_probs.push_back(value_chars + i < result.char_probs.size()
                                    ? result.char_probs[value_chars + i]
                                    : 1.0);
+      out.unwritten.push_back(Unwritten(result, value_chars + i));
     }
     value_chars += n;
   }
   const absl::string_view kana = absl::string_view(prefix).substr(key_bytes);
   out.value.append(kana);
   out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
+  out.unwritten.resize(Util::CharsLen(out.value), true);
   return out;
 }
 
@@ -157,6 +164,7 @@ ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
           out.char_probs.push_back(value_chars + i < result.char_probs.size()
                                        ? result.char_probs[value_chars + i]
                                        : 1.0);
+          out.unwritten.push_back(Unwritten(result, value_chars + i));
         }
         key_bytes += p.key.size();
       }
@@ -171,6 +179,7 @@ ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
   const absl::string_view kana = absl::string_view(key).substr(key_bytes);
   out.value.append(kana);
   out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
+  out.unwritten.resize(Util::CharsLen(out.value), true);
   return out;
 }
 
@@ -526,10 +535,12 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
         ZenzModel::GreedyResult interim = a.done;
         const absl::string_view added =
             absl::string_view(key).substr(a.done_job->key.size());
+        interim.unwritten.resize(Util::CharsLen(interim.value), false);
         interim.value.append(added);
         interim.char_probs.resize(interim.char_probs.size() +
                                       Util::CharsLen(added),
                                   1.0);
+        interim.unwritten.resize(Util::CharsLen(interim.value), true);
         a.pending = std::move(job);
         a.cancel = true;  // the running decode is outdated
         return interim;
@@ -707,6 +718,27 @@ bool IsHiragana(absl::string_view s) {
 
 using Aligned = ZenzSupplementalModel::Aligned;
 
+// `span` as a span the model did not write (zenz_learning.md §2).
+void MarkUnwritten(AlignedSpan& span) {
+  span.unwritten.assign(Util::CharsLen(span.value), true);
+}
+
+// The characters of `a`'s spans the model did not write (empty: none).
+std::vector<bool> UnwrittenOf(const Aligned& a) {
+  std::vector<bool> unwritten;
+  bool any = false;
+  for (const AlignedSpan& s : a.spans) {
+    const size_t length = Util::CharsLen(s.value);
+    for (size_t i = 0; i < length; ++i) {
+      const bool u = i < s.unwritten.size() && s.unwritten[i];
+      unwritten.push_back(u);
+      any = any || u;
+    }
+  }
+  if (!any) unwritten.clear();
+  return unwritten;
+}
+
 prediction::Result MakeResult(const prediction::Result& base,
                               const std::string& key, const Aligned& a) {
   converter::InnerSegmentBoundaryBuilder builder;
@@ -718,6 +750,7 @@ prediction::Result MakeResult(const prediction::Result& base,
   r.value = a.value;
   r.inner_segment_boundary = builder.Build(key, a.value);
   r.attributes |= converter::Attribute::SUPPLEMENTAL_MODEL;
+  r.model_unwritten = UnwrittenOf(a);
   r.post_correction_prob = a.prob;
   r.cost = base.cost - 1;
   return r;
@@ -747,9 +780,13 @@ Aligned GateBySpan(const std::string& key, const std::vector<Aligned>& beam,
     const bool keep = IsHiragana(s.value) ||
                       (total > 0 && agree[k] / total >= threshold);
     // A span left in kana is written as the preedit shows it ("？", not
-    // the query's "?").
-    gated.spans.push_back(
-        {s.key, keep ? s.value : MatchSymbolForms(s.key, preedit)});
+    // the query's "?"), and not by the model.
+    AlignedSpan g = s;
+    if (!keep) {
+      g.value = MatchSymbolForms(s.key, preedit);
+      MarkUnwritten(g);
+    }
+    gated.spans.push_back(std::move(g));
     gated.value += gated.spans.back().value;
   }
   return gated;
@@ -860,6 +897,7 @@ std::vector<AlignedSpan> BasePiece(const std::vector<std::string>& key_chars,
     if (begin < end) {
       const std::string k = JoinChars(key_chars, begin, end);
       spans.push_back({k, k});
+      MarkUnwritten(spans.back());
     }
   };
   size_t pos = 0;     // in characters of the key, where Mozc's segment begins
@@ -871,6 +909,7 @@ std::vector<AlignedSpan> BasePiece(const std::vector<std::string>& key_chars,
         JoinChars(key_chars, pos, end) == seg.GetKey()) {
       kana(done, pos);
       spans.push_back({std::string(seg.GetKey()), std::string(seg.GetValue())});
+      MarkUnwritten(spans.back());
       done = end;
     }
     pos = end;
@@ -933,6 +972,7 @@ bool ZenzSupplementalModel::AppendTypedPiece(
   // Strip punctuation that was not typed (with its probabilities).
   const std::string stripped = StripAddedPunctuation(key, g.value);
   g.char_probs.resize(Util::CharsLen(stripped));
+  if (!g.unwritten.empty()) g.unwritten.resize(Util::CharsLen(stripped));
   g.value = stripped;
   if (g.value.empty()) return false;
   std::optional<std::vector<AlignedSpan>> spans =
@@ -945,13 +985,23 @@ bool ZenzSupplementalModel::AppendTypedPiece(
     for (size_t i = pos; i < pos + len && i < g.char_probs.size(); ++i) {
       conf *= g.char_probs[i];
     }
+    // The characters an interim result has from the input, not the model.
+    for (size_t i = pos; i < pos + len && i < g.unwritten.size(); ++i) {
+      if (!g.unwritten[i]) continue;
+      s.unwritten.resize(len, false);
+      s.unwritten[i - pos] = true;
+    }
     pos += len;
     top.prob *= conf;
     s.value = MatchSymbolForms(s.value, preedit);
     const bool keep =
         IsHiragana(s.value) || conf >= options_.span_confidence_threshold;
-    gated.spans.push_back(
-        {s.key, keep ? s.value : MatchSymbolForms(s.key, preedit)});
+    AlignedSpan kept = s;
+    if (!keep) {
+      kept.value = MatchSymbolForms(s.key, preedit);
+      MarkUnwritten(kept);
+    }
+    gated.spans.push_back(std::move(kept));
     gated.value += gated.spans.back().value;
     top.spans.push_back(s);
     top.value += s.value;
@@ -1126,8 +1176,10 @@ void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
   if (kept.empty()) return;
   for (const auto& [k, value] : kept) {
     top.spans[k].value = value;
+    MarkUnwritten(top.spans[k]);
     if (k < gated.spans.size() && gated.spans[k].key == top.spans[k].key) {
       gated.spans[k].value = value;
+      MarkUnwritten(gated.spans[k]);
     }
   }
   top.value.clear();
@@ -1204,8 +1256,10 @@ void ZenzSupplementalModel::DropSuppressedWords(const prediction::Result& base,
   if (suppressed.empty()) return;
   for (const auto& [k, mozc] : suppressed) {
     top.spans[k].value = mozc;
+    MarkUnwritten(top.spans[k]);
     if (k < gated.spans.size() && gated.spans[k].key == top.spans[k].key) {
       gated.spans[k].value = mozc;
+      MarkUnwritten(gated.spans[k]);
     }
   }
   top.value.clear();
@@ -1301,7 +1355,9 @@ bool ZenzSupplementalModel::ConvertKeystroke(
       for (auto& entry : piece_of.earlier) entry.second += piece_key;
     }
     if (piece.spoken.has_value()) {
+      // As recognized, not written by the model.
       top.spans.push_back({piece_key, *piece.spoken});
+      MarkUnwritten(top.spans.back());
       gated.spans.push_back(top.spans.back());
       top.value += *piece.spoken;
       gated.value += *piece.spoken;
