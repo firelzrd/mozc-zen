@@ -42,6 +42,7 @@
 #include "config/config_handler.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
+#include "zen/zen_settings.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace mozc {
@@ -79,10 +80,11 @@ void ZenCompletions::OnOutput(commands::Command* command, bool overlay) {
   // The composition: its reading and how it is shown; none while
   // converting (the candidates are the choice) or typing romaji.
   std::string reading, display;
-  bool composing = !overlay && output->has_preedit() &&
-                   config::ConfigHandler::GetSharedConfig()
-                       ->zen_config()
-                       .completion();
+  const config::Config::ZenConfig& zen =
+      config::ConfigHandler::GetSharedConfig()->zen_config();
+  // (asked only while the user uses zenz, read as it is now)
+  bool composing = !overlay && output->has_preedit() && ZenzUsed(zen) &&
+                   zen.completion();
   if (composing) {
     for (const commands::Preedit::Segment& segment :
          output->preedit().segment()) {

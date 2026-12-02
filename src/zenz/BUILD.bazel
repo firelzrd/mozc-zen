@@ -173,6 +173,7 @@ mozc_cc_library(
         "//engine:supplemental_model_interface",
         "//prediction:result",
         "//request:conversion_request",
+        "//rewriter:rewriter_interface",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/strings",

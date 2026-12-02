@@ -208,6 +208,13 @@ void SessionHandler::UpdateSessions(
 
   if (request) {
     request_ = std::move(request);
+  } else if (is_config_updated && request_filter_ && request_) {
+    // Mozc Zen: the settings the filter applies come from the config, so a
+    // new config applies to the current request too (a user's switch takes
+    // effect without reloading anything).
+    auto filtered = std::make_unique<commands::Request>(*request_);
+    request_filter_(*filtered);
+    request_ = std::move(filtered);
   }
 
   if (is_key_manager_updated) {

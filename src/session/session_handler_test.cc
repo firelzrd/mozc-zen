@@ -530,6 +530,45 @@ TEST_F(SessionHandlerTest, ConfigTest) {
   }
 }
 
+// Mozc Zen: the request filter takes settings from the config, so a new
+// config filters the current request again (a user's switch applies without
+// reloading anything), keeping what the client set.
+TEST_F(SessionHandlerTest, ANewConfigFiltersTheRequestAgain) {
+  SessionHandler handler(CreateMockDataEngine());
+  std::vector<bool> zenz_seen;  // zen_config().zenz() at each filtering
+  bool client_field_kept = true;
+  handler.SetRequestFilter([&](commands::Request& request) {
+    zenz_seen.push_back(
+        config::ConfigHandler::GetSharedConfig()->zen_config().zenz());
+    client_field_kept = client_field_kept && request.zero_query_suggestion();
+  });
+  {
+    commands::Command command;
+    command.mutable_input()->set_type(commands::Input::SET_REQUEST);
+    command.mutable_input()->mutable_request()->set_zero_query_suggestion(
+        true);
+    EXPECT_TRUE(handler.EvalCommand(&command));
+  }
+  ASSERT_EQ(zenz_seen.size(), 1);
+  config::Config config = config::ConfigHandler::GetCopiedConfig();
+  for (const bool zenz : {false, true}) {
+    commands::Command command;
+    command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+    config.mutable_zen_config()->set_zenz(zenz);
+    *command.mutable_input()->mutable_config() = config;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    ASSERT_FALSE(zenz_seen.empty());
+    EXPECT_EQ(zenz_seen.back(), zenz);
+  }
+  EXPECT_EQ(zenz_seen.size(), 3);
+  EXPECT_TRUE(client_field_kept);
+  // No new config: not filtered again.
+  commands::Command command;
+  command.mutable_input()->set_type(commands::Input::GET_CONFIG);
+  EXPECT_TRUE(handler.EvalCommand(&command));
+  EXPECT_EQ(zenz_seen.size(), 3);
+}
+
 TEST_F(SessionHandlerTest, UpdateComposition) {
   config::Config config = config::ConfigHandler::GetCopiedConfig();
   config::ConfigHandler::SetConfig(config);

@@ -416,6 +416,11 @@ message Config {
     // pauses, npu_speculation_delay_ms after a keystroke's conversion.
     optional bool npu_speculate_space = 21 [default = true];
     optional int32 npu_speculation_delay_ms = 22 [default = 0];
+    // The engines on this machine (the settings tool's AI tab; later the
+    // system's): neural conversion runs only if this and `zenz` are on,
+    // speech recognition only if voice_available and `voice` are.
+    optional bool zenz_available = 23 [default = true];
+    optional bool voice_available = 24 [default = true];
   }
   optional ZenConfig zen_config = 500;
 

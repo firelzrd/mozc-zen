@@ -66,6 +66,16 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_test(
+    name = "zen_settings_test",
+    srcs = ["zen_settings_test.cc"],
+    deps = [
+        ":zen_settings",
+        "//protocol:config_cc_proto",
+        "//testing:gunit_main",
+    ],
+)
+
 mozc_cc_library(
     name = "zen_completions",
     srcs = ["zen_completions.cc"],
@@ -75,6 +85,7 @@ mozc_cc_library(
         "//config:config_handler",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
+        ":zen_settings",
         "//zenz:zenz_supplemental_model",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/strings",

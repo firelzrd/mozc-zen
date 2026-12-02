@@ -48,14 +48,18 @@ struct ZenNpuBoxes {
 // Elsewhere both are disabled and unchecked, whatever is stored.
 ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate);
 
-// Which settings of the Mozc Zen and AI tabs can be changed, from the
-// boxes they depend on (a disabled one keeps showing its value): the
-// options of a feature only while it is on; what zenz does (completion,
-// Space computed ahead) and the AI tab's conversion group only while
-// neural conversion is on; Space computed ahead also only with the NPU;
-// the AI tab's speech recognition group only while voice input is on.
+// Which settings of the Mozc Zen and AI tabs can be changed, from the boxes
+// they depend on (a disabled one keeps showing its value). The AI tab's
+// engine switches (the machine's) depend on no user setting, and an
+// engine's settings only on its switch (and the NPU on its support). In the
+// Mozc Zen tab, neural conversion and what it does (completion, Space
+// computed ahead) only while the AI tab's conversion is on, voice input
+// while its speech recognition is on; the options of a feature only while
+// it is on; Space computed ahead also only with the NPU.
 struct ZenTabBoxes {
   bool npu_supported = false;
+  bool zenz_available = true;   // the AI tab's conversion switch
+  bool voice_available = true;  // the AI tab's speech recognition switch
   bool zenz = false;
   bool completion = false;
   bool auto_commit = false;
@@ -64,11 +68,13 @@ struct ZenTabBoxes {
   bool speculate = false;  // as stored
 };
 struct ZenTabState {
+  bool zenz_enabled = false;
   bool completion_enabled = false;
   bool completion_options_enabled = false;
   bool auto_commit_chars_enabled = false;
+  bool voice_enabled = false;
   bool voice_options_enabled = false;
-  bool ai_conversion_enabled = false;
+  bool ai_conversion_enabled = false;  // the AI tab's engine settings
   bool ai_voice_enabled = false;
   ZenNpuBoxes npu;  // the NPU boxes (also off and disabled if unsupported)
 };

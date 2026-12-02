@@ -98,9 +98,11 @@ TEST(ZenTabStateTest, OptionsFollowTheirFeature) {
                 .auto_commit = true, .voice = true, .npu = true,
                 .speculate = true};
   ZenTabState s = ZenTabStateOf(b);
+  EXPECT_TRUE(s.zenz_enabled);
   EXPECT_TRUE(s.completion_enabled);
   EXPECT_TRUE(s.completion_options_enabled);
   EXPECT_TRUE(s.auto_commit_chars_enabled);
+  EXPECT_TRUE(s.voice_enabled);
   EXPECT_TRUE(s.voice_options_enabled);
   EXPECT_TRUE(s.ai_conversion_enabled);
   EXPECT_TRUE(s.ai_voice_enabled);
@@ -114,22 +116,51 @@ TEST(ZenTabStateTest, OptionsFollowTheirFeature) {
   EXPECT_TRUE(s.completion_enabled);
   EXPECT_FALSE(s.completion_options_enabled);
   EXPECT_FALSE(s.auto_commit_chars_enabled);
+  EXPECT_TRUE(s.voice_enabled);
   EXPECT_FALSE(s.voice_options_enabled);
-  EXPECT_FALSE(s.ai_voice_enabled);
 }
 
 TEST(ZenTabStateTest, WithoutZenzNothingOfZenz) {
   const ZenTabState s = ZenTabStateOf(
       {.npu_supported = true, .zenz = false, .completion = true, .npu = true,
        .speculate = true});
+  EXPECT_TRUE(s.zenz_enabled);
   EXPECT_FALSE(s.completion_enabled);
   EXPECT_FALSE(s.completion_options_enabled);
-  EXPECT_FALSE(s.ai_conversion_enabled);
-  EXPECT_FALSE(s.npu.npu_enabled);
+  // The AI tab depends on no user setting.
+  EXPECT_TRUE(s.ai_conversion_enabled);
+  EXPECT_TRUE(s.npu.npu_enabled);
   EXPECT_FALSE(s.npu.speculate_enabled);
   // still showing the stored values
   EXPECT_TRUE(s.npu.npu_checked);
   EXPECT_TRUE(s.npu.speculate_checked);
+}
+
+TEST(ZenTabStateTest, TheEnginesOnThisMachineComeFirst) {
+  const ZenTabState s = ZenTabStateOf(
+      {.npu_supported = true, .zenz_available = false, .voice_available = false,
+       .zenz = true, .completion = true, .voice = true, .npu = true,
+       .speculate = true});
+  EXPECT_FALSE(s.zenz_enabled);
+  EXPECT_FALSE(s.completion_enabled);
+  EXPECT_FALSE(s.completion_options_enabled);
+  EXPECT_FALSE(s.npu.speculate_enabled);
+  EXPECT_FALSE(s.voice_enabled);
+  EXPECT_FALSE(s.voice_options_enabled);
+  // The engines' own settings follow their switches.
+  EXPECT_FALSE(s.ai_conversion_enabled);
+  EXPECT_FALSE(s.ai_voice_enabled);
+  EXPECT_FALSE(s.npu.npu_enabled);
+  EXPECT_TRUE(s.npu.npu_checked);  // still showing the stored values
+}
+
+TEST(ZenTabStateTest, UserSwitchesLeaveTheAiTabAlone) {
+  const ZenTabState s = ZenTabStateOf(
+      {.npu_supported = true, .zenz = false, .completion = false,
+       .auto_commit = false, .voice = false, .npu = true, .speculate = true});
+  EXPECT_TRUE(s.ai_conversion_enabled);
+  EXPECT_TRUE(s.ai_voice_enabled);
+  EXPECT_TRUE(s.npu.npu_enabled);
 }
 
 TEST(ZenTabStateTest, SpeculationNeedsTheNpu) {
@@ -147,7 +178,6 @@ TEST(ZenTabStateTest, UnsupportedNpuStaysOffAndDisabled) {
   EXPECT_FALSE(s.npu.npu_enabled);
   EXPECT_FALSE(s.npu.speculate_checked);
   EXPECT_FALSE(s.npu.speculate_enabled);
-  EXPECT_TRUE(s.ai_conversion_enabled);
 }
 
 }  // namespace

@@ -319,7 +319,7 @@ KeySym MozcState::HoldKeySym(HoldKeys::Key key) const {
 
 HoldKeys::Context MozcState::HoldContext() const {
   return {.ime_on = composition_mode_ != mozc::commands::DIRECT,
-          .voice_available = engine_->voice() != nullptr,
+          .voice_available = engine_->voiceUsed(),
           .completion_available = !completion_value_.empty(),
           .peek_available = has_peek_,
           .choosing_candidate = choosing_candidate_};

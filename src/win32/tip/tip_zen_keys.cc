@@ -167,9 +167,16 @@ void ReadSettings(TipTextService* text_service, ITfContext* context) {
   zen.voice_key = zen_config.voice_key();
   zen.completion_key = zen_config.completion_key();
   zen.peek_key = zen_config.peek_key();
-  zen.voice_enabled = zen_config.voice() && !zen.voice_key.empty();
-  zen.completion_enabled =
-      zen_config.completion() && !zen.completion_key.empty();
+  // The engine follows the machine's switch only (the voice process is
+  // started and warmed up whatever the user's is); this user's switch says
+  // whether its keys send it requests (zen_settings.h: VoiceEngineOn,
+  // VoiceUsed, ZenzUsed).
+  zen.voice_engine = zen_config.voice_available();
+  zen.voice_enabled = zen.voice_engine && zen_config.voice() &&
+                      !zen.voice_key.empty();
+  zen.completion_enabled = zen_config.zenz_available() && zen_config.zenz() &&
+                           zen_config.completion() &&
+                           !zen.completion_key.empty();
   zen.hold_ms = zen_config.hold_ms() > 0 ? zen_config.hold_ms() : 250;
 }
 
@@ -382,7 +389,7 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
   TipThreadContext::Zen& zen = ZenOf(text_service);
   if (open && is_key_down) {
     ReadSettings(text_service, context);
-    if (zen.voice_enabled) PrepareVoice(text_service);
+    if (zen.voice_engine) PrepareVoice(text_service);
   }
   const HoldKeys::Key key = KeyOf(zen, wparam, lparam);
   ZenLog("testkey vk=%u lparam=%08lx down=%d key=%d open=%d",

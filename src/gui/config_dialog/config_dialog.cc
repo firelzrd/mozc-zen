@@ -594,7 +594,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
   zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
   zen_npu_speculate_ =
-      new QCheckBox(tr("Compute the conversion of Space ahead (on the NPU)"));
+      new QCheckBox(tr("(NPU) Compute the conversion of Space ahead"));
   zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
@@ -613,14 +613,14 @@ void ConfigDialog::SetUpZenTab() {
   zen_voice_min_level_ = ZenSpinBox(1, 500, QStringLiteral(" \u2030"));
   zen_peek_key_ = new QComboBox;
   FillZenKeys(zen_peek_key_);
-  zen_auto_commit_ =
-      new QCheckBox(tr("Commit finished sentences of long input by themselves"));
+  zen_auto_commit_ = new QCheckBox(
+      tr("Commit the finished sentences of long input automatically"));
   zen_auto_commit_chars_ = ZenSpinBox(20, 230, tr(" characters"));
   zen_auto_commit_chars_->setSingleStep(10);
   zen_henkan_muhenkan_ = new QCheckBox(
       tr("Henkan turns the IME on and Muhenkan off (whatever the keymap)"));
-  zen_cut_guide_ = new QCheckBox(
-      tr("Show how to cancel the cut point while it is placed"));
+  zen_cut_guide_ =
+      new QCheckBox(tr("Show the key that cancels the cut point"));
 
   // A setting that changes only when the input method restarts: an
   // information icon after it says so (in a tooltip, as the setting's own).
@@ -675,10 +675,18 @@ void ConfigDialog::SetUpZenTab() {
   // user's), next-phrase completion.
   conversion->addRow(under(restarts(zen_npu_speculate_)));
   conversion->addRow(under(zen_completion_));
-  zen_completion_threshold_label_ = under_label(tr("Offer completions from:"));
+  zen_completion_threshold_label_ =
+      under_label(tr("Confidence from which completions are offered:"));
+  // (completion_threshold: offered when the probability is at least it)
+  const QString threshold_note =
+      tr("A completion is offered when its probability is at least this "
+         "value: a higher value offers fewer, surer completions.");
+  zen_completion_threshold_label_->setToolTip(threshold_note);
+  zen_completion_threshold_->setToolTip(threshold_note);
   conversion->addRow(zen_completion_threshold_label_,
                      under(zen_completion_threshold_));
-  zen_completion_key_label_ = under_label(tr("Hold to accept a completion:"));
+  zen_completion_key_label_ =
+      under_label(tr("Key that accepts a completion (held):"));
   conversion->addRow(zen_completion_key_label_, under(zen_completion_key_));
   QFormLayout* editing = group(form, tr("Committing and editing"));
   editing->addRow(zen_auto_commit_);
@@ -686,42 +694,65 @@ void ConfigDialog::SetUpZenTab() {
       under_label(tr("When the input is longer than:"));
   editing->addRow(zen_auto_commit_chars_label_, under(zen_auto_commit_chars_));
   editing->addRow(zen_cut_guide_);
-  // Keys: turning the IME on / off, and the keys held (the hold time is
-  // theirs: the reading, completion, voice).
+  // Keys: turning the IME on / off, the key that shows the reading (as soon
+  // as it is pressed: zen/hold_keys.cc PeekKey, no hold time), and the hold
+  // time of the keys held (completion, voice).
   QFormLayout* keys = group(form, tr("Keys"));
   keys->addRow(zen_henkan_muhenkan_);
-  keys->addRow(tr("Hold time:"), zen_hold_ms_);
-  keys->addRow(tr("Hold to show the reading:"), zen_peek_key_);
+  keys->addRow(tr("Key that shows the reading while pressed:"),
+               zen_peek_key_);
+  keys->addRow(tr("Hold time (completion, voice input):"), zen_hold_ms_);
   QFormLayout* voice = group(form, tr("Voice input"));
-  voice->addRow(restarts(zen_voice_));
+  // (this user's switch: applies at once, the engine stays loaded)
+  voice->addRow(zen_voice_);
   zen_voice_key_label_ = under_label(tr("Hold to talk:"));
   voice->addRow(zen_voice_key_label_, under(zen_voice_key_));
-  zen_voice_min_level_label_ =
-      under_label(tr("Silence level (quieter recordings are dropped):"));
+  zen_voice_min_level_label_ = under_label(tr("Volume counted as silence:"));
+  const QString silence_note =
+      tr("A recording whose loudest moment is quieter than this is dropped "
+         "as silence.");
+  zen_voice_min_level_label_->setToolTip(silence_note);
+  zen_voice_min_level_->setToolTip(silence_note);
   voice->addRow(zen_voice_min_level_label_, under(zen_voice_min_level_));
 
-  // AI: how and where the models run.
-  zen_ai_conversion_ = new QGroupBox(tr("Conversion (zenz)"));
+  // AI: the engines on this machine. Each group starts with its switch
+  // (the machine's, depending on no user setting): while it is on the
+  // engine is loaded, whatever the Mozc Zen tab says (which only says
+  // whether this user uses it); its settings follow it.
+  auto engine_group = [&](const QString& title, QCheckBox* available,
+                          QWidget*& contents) {
+    QFormLayout* rows = group(ai, title);
+    rows->addRow(restarts(available));
+    contents = new QWidget;
+    auto* contents_rows = new QFormLayout(contents);
+    contents_rows->setContentsMargins(indent, 0, 0, 0);
+    rows->addRow(contents);
+    return contents_rows;
+  };
+  zen_zenz_available_ =
+      new QCheckBox(tr("Use neural conversion on this computer"));
   {
-    auto* rows = new QFormLayout(zen_ai_conversion_);
+    QFormLayout* rows = engine_group(tr("Conversion (zenz)"),
+                                     zen_zenz_available_, zen_ai_conversion_);
     rows->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
     rows->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
     rows->addRow(restarts(zen_gpu_));
     rows->addRow(restarts(zen_npu_));
   }
-  ai->addRow(zen_ai_conversion_);
-  zen_ai_voice_ = new QGroupBox(tr("Speech recognition"));
+  zen_voice_available_ =
+      new QCheckBox(tr("Use speech recognition on this computer"));
   {
-    auto* rows = new QFormLayout(zen_ai_voice_);
+    QFormLayout* rows = engine_group(tr("Speech recognition"),
+                                     zen_voice_available_, zen_ai_voice_);
     rows->addRow(tr("Speech recognition model:"), zen_voice_model_);
     rows->addRow(tr("Speech recognition CPU threads:"),
                  restarts(zen_voice_threads_));
   }
-  ai->addRow(zen_ai_voice_);
 
   // What can be changed follows the boxes it depends on (across the tabs).
-  for (QCheckBox* box : {zen_zenz_, zen_completion_, zen_auto_commit_,
-                         zen_voice_, zen_npu_}) {
+  for (QCheckBox* box :
+       {zen_zenz_available_, zen_voice_available_, zen_zenz_, zen_completion_,
+        zen_auto_commit_, zen_voice_, zen_npu_}) {
     connect(box, &QCheckBox::toggled, this,
             [this] { UpdateZenEnabled(); });
   }
@@ -757,12 +788,16 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
   zen_cut_guide_->setChecked(zen.cut_guide());
   zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
+  zen_zenz_available_->setChecked(zen.zenz_available());
+  zen_voice_available_->setChecked(zen.voice_available());
   UpdateZenEnabled();
 }
 
 void ConfigDialog::UpdateZenEnabled() {
   const ZenTabState state = ZenTabStateOf({
       .npu_supported = kNpuSupported,
+      .zenz_available = zen_zenz_available_->isChecked(),
+      .voice_available = zen_voice_available_->isChecked(),
       .zenz = zen_zenz_->isChecked(),
       .completion = zen_completion_->isChecked(),
       .auto_commit = zen_auto_commit_->isChecked(),
@@ -770,6 +805,7 @@ void ConfigDialog::UpdateZenEnabled() {
       .npu = zen_npu_->isChecked(),
       .speculate = zen_npu_speculate_->isChecked(),
   });
+  zen_zenz_->setEnabled(state.zenz_enabled);
   zen_completion_->setEnabled(state.completion_enabled);
   for (QWidget* w : {static_cast<QWidget*>(zen_completion_threshold_),
                      static_cast<QWidget*>(zen_completion_threshold_label_),
@@ -779,6 +815,7 @@ void ConfigDialog::UpdateZenEnabled() {
   }
   zen_auto_commit_chars_->setEnabled(state.auto_commit_chars_enabled);
   zen_auto_commit_chars_label_->setEnabled(state.auto_commit_chars_enabled);
+  zen_voice_->setEnabled(state.voice_enabled);
   for (QWidget* w : {static_cast<QWidget*>(zen_voice_key_),
                      static_cast<QWidget*>(zen_voice_key_label_),
                      static_cast<QWidget*>(zen_voice_min_level_),
@@ -801,6 +838,8 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   zen->set_gpu(zen_gpu_->isChecked());
   ZenNpuBoxesToConfig(kNpuSupported, zen_npu_->isChecked(),
                       zen_npu_speculate_->isChecked(), zen);
+  zen->set_zenz_available(zen_zenz_available_->isChecked());
+  zen->set_voice_available(zen_voice_available_->isChecked());
   zen->set_completion(zen_completion_->isChecked());
   zen->set_completion_threshold_percent(zen_completion_threshold_->value());
   zen->set_completion_key(

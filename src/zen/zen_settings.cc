@@ -52,6 +52,7 @@ void ReadZenConfig(ZenSettings& settings) {
       config::ConfigHandler::GetSharedConfig()->zen_config();
   auto flag = [](bool on) { return std::string(on ? "1" : "0"); };
   settings["live_conversion"] = flag(zen.live_conversion());
+  settings["zenz_available"] = flag(zen.zenz_available());
   settings["zenz"] = flag(zen.zenz());
   settings["zenz_model"] =
       zen.zenz_model() == config::Config::ZenConfig::XSMALL ? "xsmall"
@@ -67,6 +68,7 @@ void ReadZenConfig(ZenSettings& settings) {
   settings["completion"] = flag(zen.completion());
   settings["completion_threshold"] =
       std::to_string(zen.completion_threshold_percent() / 100.0);
+  settings["voice_available"] = flag(zen.voice_available());
   settings["voice"] = flag(zen.voice());
   settings["voice_hold_ms"] = std::to_string(zen.hold_ms());
   settings["voice_threads"] = std::to_string(zen.voice_threads());
@@ -75,6 +77,32 @@ void ReadZenConfig(ZenSettings& settings) {
 }
 
 }  // namespace
+
+bool ZenzEngineOn(const config::Config::ZenConfig& zen) {
+  return zen.zenz_available();
+}
+bool ZenzUsed(const config::Config::ZenConfig& zen) {
+  return ZenzEngineOn(zen) && zen.zenz();
+}
+bool VoiceEngineOn(const config::Config::ZenConfig& zen) {
+  return zen.voice_available();
+}
+bool VoiceUsed(const config::Config::ZenConfig& zen) {
+  return VoiceEngineOn(zen) && zen.voice();
+}
+
+bool ZenzEngineOn(const ZenSettings& settings) {
+  return ZenSettingIsOn(settings, "zenz_available", true);
+}
+bool ZenzUsed(const ZenSettings& settings) {
+  return ZenzEngineOn(settings) && ZenSettingIsOn(settings, "zenz", true);
+}
+bool VoiceEngineOn(const ZenSettings& settings) {
+  return ZenSettingIsOn(settings, "voice_available", true);
+}
+bool VoiceUsed(const ZenSettings& settings) {
+  return VoiceEngineOn(settings) && ZenSettingIsOn(settings, "voice", true);
+}
 
 ZenSettings ReadZenSettings() {
   ZenSettings settings;

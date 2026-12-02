@@ -113,7 +113,8 @@ class TipThreadContext {
     bool voice_shown = false;
     bool peek_shown = false;
     // The settings, read now and then from the server.
-    bool voice_enabled = false;
+    bool voice_engine = false;   // the machine's: the voice process runs
+    bool voice_enabled = false;  // this user's: the voice key records
     bool completion_enabled = false;
     std::string voice_key;
     std::string completion_key;

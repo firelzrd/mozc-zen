@@ -715,6 +715,54 @@
         <translation>NPU acceleration (experimental)</translation>
     </message>
     <message>
+        <source>(NPU) Compute the conversion of Space ahead</source>
+        <translation>(NPU) Compute the conversion of Space ahead</translation>
+    </message>
+    <message>
+        <source>Commit the finished sentences of long input automatically</source>
+        <translation>Commit the finished sentences of long input automatically</translation>
+    </message>
+    <message>
+        <source>Show the key that cancels the cut point</source>
+        <translation>Show the key that cancels the cut point</translation>
+    </message>
+    <message>
+        <source>Confidence from which completions are offered:</source>
+        <translation>Confidence from which completions are offered:</translation>
+    </message>
+    <message>
+        <source>A completion is offered when its probability is at least this value: a higher value offers fewer, surer completions.</source>
+        <translation>A completion is offered when its probability is at least this value: a higher value offers fewer, surer completions.</translation>
+    </message>
+    <message>
+        <source>Key that accepts a completion (held):</source>
+        <translation>Key that accepts a completion (held):</translation>
+    </message>
+    <message>
+        <source>Key that shows the reading while pressed:</source>
+        <translation>Key that shows the reading while pressed:</translation>
+    </message>
+    <message>
+        <source>Hold time (completion, voice input):</source>
+        <translation>Hold time (completion, voice input):</translation>
+    </message>
+    <message>
+        <source>Volume counted as silence:</source>
+        <translation>Volume counted as silence:</translation>
+    </message>
+    <message>
+        <source>A recording whose loudest moment is quieter than this is dropped as silence.</source>
+        <translation>A recording whose loudest moment is quieter than this is dropped as silence.</translation>
+    </message>
+    <message>
+        <source>Use neural conversion on this computer</source>
+        <translation>Use neural conversion on this computer</translation>
+    </message>
+    <message>
+        <source>Use speech recognition on this computer</source>
+        <translation>Use speech recognition on this computer</translation>
+    </message>
+    <message>
         <source>Conversion</source>
         <comment>settings group</comment>
         <translation>Conversion</translation>
@@ -752,40 +800,8 @@
         <translation>Not installed</translation>
     </message>
     <message>
-        <source>Compute the conversion of Space ahead (on the NPU)</source>
-        <translation>Compute the conversion of Space ahead (on the NPU)</translation>
-    </message>
-    <message>
-        <source>Offer completions from:</source>
-        <translation>Offer completions from:</translation>
-    </message>
-    <message>
-        <source>Hold to accept a completion:</source>
-        <translation>Hold to accept a completion:</translation>
-    </message>
-    <message>
         <source>Hold to talk:</source>
         <translation>Hold to talk:</translation>
-    </message>
-    <message>
-        <source>Hold time:</source>
-        <translation>Hold time:</translation>
-    </message>
-    <message>
-        <source>Speech recognition threads:</source>
-        <translation>Speech recognition threads:</translation>
-    </message>
-    <message>
-        <source>Silence level (quieter recordings are dropped):</source>
-        <translation>Silence level (quieter recordings are dropped):</translation>
-    </message>
-    <message>
-        <source>Hold to show the reading:</source>
-        <translation>Hold to show the reading:</translation>
-    </message>
-    <message>
-        <source>Commit finished sentences of long input by themselves</source>
-        <translation>Commit finished sentences of long input by themselves</translation>
     </message>
     <message>
         <source> characters</source>
@@ -794,10 +810,6 @@
     <message>
         <source>Henkan turns the IME on and Muhenkan off (whatever the keymap)</source>
         <translation>Henkan turns the IME on and Muhenkan off (whatever the keymap)</translation>
-    </message>
-    <message>
-        <source>Show how to cancel the cut point while it is placed</source>
-        <translation>Show how to cancel the cut point while it is placed</translation>
     </message>
     <message>
         <source>When the input is longer than:</source>

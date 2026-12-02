@@ -282,13 +282,12 @@ MozcEngine::MozcEngine(Instance* instance)
       }
     });
   });
-  // Voice input (settings in request_flags): voice=0 turns it off;
-  // voice_hold_ms (default 250), voice_threads (default 2), voice_min_level
+  // Speech recognition: loaded and warmed up while the machine's switch is
+  // on (voice_available), whatever the user's (voice, which voiceUsed()
+  // reads as it is now); voice_threads (default 2), voice_min_level
   // (loudest 20 ms RMS below which a recording is silence, default 0.016).
   const mozc::zen::ZenSettings settings = mozc::zen::ReadZenSettings();
-  // completion=0 turns next-phrase completions off.
-  completion_enabled_ = mozc::zen::ZenSettingIsOn(settings, "completion", true);
-  if (mozc::zen::ZenSettingIsOn(settings, "voice", true)) {
+  if (mozc::zen::VoiceEngineOn(settings)) {
     mozc::voice::VoiceInput::Options options;
     options.model_dir = VoiceModelDir();
     // Silero VAD: the recording is cut in pauses (see voice_input.cc).
@@ -310,6 +309,15 @@ MozcEngine::~MozcEngine() {
 
 mozc::config::Config::ZenConfig MozcEngine::zenConfig() const {
   return mozc::config::ConfigHandler::GetSharedConfig()->zen_config();
+}
+
+bool MozcEngine::voiceUsed() const {
+  return voice_ != nullptr && mozc::zen::VoiceUsed(zenConfig());
+}
+
+bool MozcEngine::completionEnabled() const {
+  const mozc::config::Config::ZenConfig zen = zenConfig();
+  return mozc::zen::ZenzUsed(zen) && zen.completion();
 }
 
 KeySym MozcEngine::ZenKey(const std::string& name) {

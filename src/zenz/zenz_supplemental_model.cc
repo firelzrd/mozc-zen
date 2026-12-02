@@ -57,6 +57,7 @@
 #include "converter/inner_segment.h"
 #include "prediction/result.h"
 #include "request/conversion_request.h"
+#include "rewriter/rewriter_interface.h"
 #include "zenz/reading_alignment.h"
 #include "zenz/zenz_model.h"
 
@@ -1207,10 +1208,15 @@ void ZenzSupplementalModel::PostCorrectKeystroke(
   results = std::move(zenz_results);
 }
 
+bool ZenzSupplementalModel::Requested(const ConversionRequest& request) {
+  return RewriterInterface::DisableLegacyRewriter(
+      request, RewriterInterface::kDisableCollocation);
+}
+
 std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
     const ConversionRequest& request, const prediction::Result& base,
     const bool start) const {
-  if (!model_ || base.key.empty()) return std::nullopt;
+  if (!model_ || base.key.empty() || !Requested(request)) return std::nullopt;
   std::vector<std::string> span_keys;
   for (const auto& seg : base.inner_segments()) {
     span_keys.emplace_back(seg.GetKey());
@@ -1234,7 +1240,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
 
 std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
     const ConversionRequest& request, const prediction::Result& base) const {
-  if (!model_ || base.key.empty()) return std::nullopt;
+  if (!model_ || base.key.empty() || !Requested(request)) return std::nullopt;
   std::vector<std::string> span_keys;
   for (const auto& seg : base.inner_segments()) {
     span_keys.emplace_back(seg.GetKey());
@@ -1253,7 +1259,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
 void ZenzSupplementalModel::PostCorrect(
     const ConversionRequest& request,
     std::vector<prediction::Result>& results) const {
-  if (!model_ || results.empty()) return;
+  if (!model_ || results.empty() || !Requested(request)) return;
   const bool is_conversion =
       request.request_type() == ConversionRequest::CONVERSION;
   if (!is_conversion && !options_.enable_for_prediction) {

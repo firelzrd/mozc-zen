@@ -167,8 +167,11 @@ class MozcEngine final : public InputMethodEngineV2 {
 
   void SyncData(bool force);
 
-  // Voice input (Space held down); nullptr when unavailable.
+  // The speech recognition engine; nullptr when unavailable (it follows
+  // the machine's switch only: zen_settings.h).
   mozc::voice::VoiceInput* voice() const { return voice_.get(); }
+  // Voice input (Space held down): the engine, used by this user, as now.
+  bool voiceUsed() const;
   // How long Space must be held to start voice input.
   // Mozc Zen's settings (the Mozc Zen tab of the settings tool), as now.
   mozc::config::Config::ZenConfig zenConfig() const;
@@ -176,7 +179,8 @@ class MozcEngine final : public InputMethodEngineV2 {
   // A key held for one of Mozc Zen's actions (FcitxKey_None: none).
   static KeySym ZenKey(const std::string& name);
   // Next-phrase completions (Tab held down accepts).
-  bool completionEnabled() const { return completion_enabled_; }
+  // (as now: zenz used by this user, and its completions)
+  bool completionEnabled() const;
   // Runs `task` on the event loop, from any thread, unless the engine is
   // gone by then.
   void RunOnEventLoop(std::function<void()> task);
@@ -204,7 +208,6 @@ class MozcEngine final : public InputMethodEngineV2 {
   std::shared_ptr<EventDispatcher> dispatcher_;
   std::shared_ptr<bool> alive_;
   std::unique_ptr<mozc::voice::VoiceInput> voice_;
-  bool completion_enabled_ = true;
 
   SimpleAction configToolAction_, dictionaryToolAction_, addWordAction_,
       aboutAction_;

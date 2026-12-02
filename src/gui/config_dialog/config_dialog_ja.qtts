@@ -738,6 +738,54 @@
         <translation>NPU アクセラレーション（実験的）</translation>
     </message>
     <message>
+        <source>(NPU) Compute the conversion of Space ahead</source>
+        <translation>(NPU) Space の変換を先回りして計算する</translation>
+    </message>
+    <message>
+        <source>Commit the finished sentences of long input automatically</source>
+        <translation>長い入力の書き終えた文を自動で確定</translation>
+    </message>
+    <message>
+        <source>Show the key that cancels the cut point</source>
+        <translation>区切り取り消しのキーを案内</translation>
+    </message>
+    <message>
+        <source>Confidence from which completions are offered:</source>
+        <translation>補完を出し始める確信度:</translation>
+    </message>
+    <message>
+        <source>A completion is offered when its probability is at least this value: a higher value offers fewer, surer completions.</source>
+        <translation>補完の確からしさがこの値以上のときに、補完を出します。値を高くすると、より確かな補完だけが少なく出ます。</translation>
+    </message>
+    <message>
+        <source>Key that accepts a completion (held):</source>
+        <translation>補完を受け入れるキー(長押し):</translation>
+    </message>
+    <message>
+        <source>Key that shows the reading while pressed:</source>
+        <translation>押している間、読みを表示するキー:</translation>
+    </message>
+    <message>
+        <source>Hold time (completion, voice input):</source>
+        <translation>長押しの時間（補完、音声入力）:</translation>
+    </message>
+    <message>
+        <source>Volume counted as silence:</source>
+        <translation>無音とみなす音量:</translation>
+    </message>
+    <message>
+        <source>A recording whose loudest moment is quieter than this is dropped as silence.</source>
+        <translation>いちばん大きいところでもこの音量に届かない録音は、無音として捨てます。</translation>
+    </message>
+    <message>
+        <source>Use neural conversion on this computer</source>
+        <translation>このパソコンでニューラル変換を使う</translation>
+    </message>
+    <message>
+        <source>Use speech recognition on this computer</source>
+        <translation>このパソコンで音声認識を使う</translation>
+    </message>
+    <message>
         <source>Conversion</source>
         <comment>settings group</comment>
         <translation>変換</translation>
@@ -775,40 +823,8 @@
         <translation>インストールされていません</translation>
     </message>
     <message>
-        <source>Compute the conversion of Space ahead (on the NPU)</source>
-        <translation>Space の変換を先回りして計算する（NPU を使用）</translation>
-    </message>
-    <message>
-        <source>Offer completions from:</source>
-        <translation>補完を出す確かさの下限:</translation>
-    </message>
-    <message>
-        <source>Hold to accept a completion:</source>
-        <translation>長押しで補完を採用するキー:</translation>
-    </message>
-    <message>
         <source>Hold to talk:</source>
         <translation>長押しで話すキー:</translation>
-    </message>
-    <message>
-        <source>Hold time:</source>
-        <translation>長押しと判定する時間:</translation>
-    </message>
-    <message>
-        <source>Speech recognition threads:</source>
-        <translation>音声認識のスレッド数:</translation>
-    </message>
-    <message>
-        <source>Silence level (quieter recordings are dropped):</source>
-        <translation>無音とみなす音量（これより静かな録音は捨てる）:</translation>
-    </message>
-    <message>
-        <source>Hold to show the reading:</source>
-        <translation>押している間、読みを表示するキー:</translation>
-    </message>
-    <message>
-        <source>Commit finished sentences of long input by themselves</source>
-        <translation>長い入力の、書き終えた文を自動で確定</translation>
     </message>
     <message>
         <source> characters</source>
@@ -817,10 +833,6 @@
     <message>
         <source>Henkan turns the IME on and Muhenkan off (whatever the keymap)</source>
         <translation>「変換」キーでIMEをオン、「無変換」キーでオフにする（キー設定によらず）</translation>
-    </message>
-    <message>
-        <source>Show how to cancel the cut point while it is placed</source>
-        <translation>区切りを置いている間、取り消しのキーを表示する</translation>
     </message>
     <message>
         <source>When the input is longer than:</source>

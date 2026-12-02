@@ -193,7 +193,9 @@ void ApplyZenRequest(commands::Request& request) {
       ZenSettingIsOn(settings, "auto_partial_suggestion", false);
   const bool zero_query_suggestion =
       ZenSettingIsOn(settings, "zero_query_suggestion", true);
-  const bool zenz = ZenSettingIsOn(settings, "zenz", true);
+  // This user's switch: whether the sessions send requests to zenz (the
+  // engine itself follows the machine's: CreateZenSessionHandler).
+  const bool zenz = ZenzUsed(settings);
   const bool live_conversion =
       ZenSettingIsOn(settings, "live_conversion", true);
   int candidate_page_size = 9;
@@ -211,10 +213,18 @@ void ApplyZenRequest(commands::Request& request) {
     request.set_candidate_page_size(candidate_page_size);
   }
   // The converter consults the supplemental model (zenz) only on this path.
+  // Also the mark of a session using zenz (ZenzSupplementalModel::
+  // Requested): cleared when the user's switch is off, as this filter is
+  // applied again when the config changes.
+  commands::DecoderExperimentParams& params =
+      *request.mutable_decoder_experiment_params();
   if (zenz && !ZenzModelPath().empty()) {
-    request.mutable_decoder_experiment_params()
-        ->set_disable_legacy_rewriter_in_all_conversion_mode(
-            RewriterInterface::kDisableCollocation);
+    params.set_disable_legacy_rewriter_in_all_conversion_mode(
+        RewriterInterface::kDisableCollocation);
+  } else {
+    params.set_disable_legacy_rewriter_in_all_conversion_mode(
+        params.disable_legacy_rewriter_in_all_conversion_mode() &
+        ~RewriterInterface::kDisableCollocation);
   }
   LOG(INFO) << "request flags (" << path << "): mixed_conversion="
             << mixed_conversion
@@ -228,8 +238,9 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     bool serve_completions) {
   engine::ModulesPresetBuilder builder;
   const std::string zenz_path = ZenzModelPath();
-  if (!zenz_path.empty() &&
-      ZenSettingIsOn(ReadZenSettings(), "zenz", /*default_value=*/true)) {
+  // The engine follows only the machine's switch (zen_settings.h): loaded
+  // whatever the user's is, which gates the requests (ApplyZenRequest).
+  if (!zenz_path.empty() && ZenzEngineOn(ReadZenSettings())) {
     zenz::ZenzModel::Options model_options;
     model_options.n_threads = ZenzThreads();
     model_options.gpu = ZenzGpu();

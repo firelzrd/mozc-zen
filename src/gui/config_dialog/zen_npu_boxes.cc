@@ -41,15 +41,18 @@ ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate) {
 
 ZenTabState ZenTabStateOf(const ZenTabBoxes& b) {
   ZenTabState s;
-  s.completion_enabled = b.zenz;
-  s.completion_options_enabled = b.zenz && b.completion;
+  const bool zenz = b.zenz_available && b.zenz;
+  s.zenz_enabled = b.zenz_available;
+  s.completion_enabled = zenz;
+  s.completion_options_enabled = zenz && b.completion;
   s.auto_commit_chars_enabled = b.auto_commit;
-  s.voice_options_enabled = b.voice;
-  s.ai_conversion_enabled = b.zenz;
-  s.ai_voice_enabled = b.voice;
+  s.voice_enabled = b.voice_available;
+  s.voice_options_enabled = b.voice_available && b.voice;
+  s.ai_conversion_enabled = b.zenz_available;
+  s.ai_voice_enabled = b.voice_available;
   s.npu = ZenNpuBoxesShown(b.npu_supported, b.npu, b.speculate);
-  s.npu.npu_enabled = s.npu.npu_enabled && b.zenz;
-  s.npu.speculate_enabled = s.npu.speculate_enabled && b.zenz;
+  s.npu.npu_enabled = s.npu.npu_enabled && b.zenz_available;
+  s.npu.speculate_enabled = s.npu.speculate_enabled && zenz;
   return s;
 }
 

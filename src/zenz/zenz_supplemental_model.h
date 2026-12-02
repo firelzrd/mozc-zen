@@ -118,6 +118,11 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   ~ZenzSupplementalModel() override;
 
   bool IsAvailable() const override { return model_ != nullptr; }
+  // Whether this request's session uses zenz: the user's switch, which
+  // ApplyZenRequest (zen_engine.cc) turns into kDisableCollocation. The
+  // model is loaded either way (it follows the machine's switch); a session
+  // not using it sends it nothing.
+  static bool Requested(const ConversionRequest& request);
 
   // Makes keystroke decoding asynchronous: a keystroke that appends to the
   // reading returns at once with the last result plus the new kana, decoding

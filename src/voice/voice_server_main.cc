@@ -175,6 +175,11 @@ VoiceInput::Options ZenVoiceOptions() {
 
 int main(int argc, char** argv) {
   mozc::InitMozc(argv[0], &argc, &argv);
+  // No engine while the machine's switch is off (zen_settings.h).
+  if (!mozc::zen::VoiceEngineOn(mozc::zen::ReadZenSettings())) {
+    LOG(INFO) << "speech recognition is off on this machine";
+    return 0;
+  }
   std::unique_ptr<mozc::voice::VoiceInput> voice =
       mozc::voice::VoiceInput::Create(mozc::voice::ZenVoiceOptions());
   if (voice == nullptr) {
