@@ -30,12 +30,14 @@
 #ifndef MOZC_ZEN_ENGINE_SETTINGS_H_
 #define MOZC_ZEN_ENGINE_SETTINGS_H_
 
-// What the engines (zenz, speech recognition) are built with: the settings
-// of the AI tab (and their environment variables), compared to tell
-// whether a new config needs a new engine (EngineReloader). Settings read
-// at each use (this user's: the Mozc Zen tab's switches, the completion
-// threshold, the silence level, Space computed ahead) are not part of them,
-// so changing those reloads nothing.
+// What the engines (zenz, speech recognition) are built with: whether one
+// is wanted at all (its use switch: engine_use.h), and the settings of the
+// AI tab (and their environment variables), compared to tell whether a new
+// config needs a new engine, or none (EngineReloader). Each engine's from
+// its own settings only: a change for one never reloads the other.
+// Settings read at each use (the completion threshold, the silence level,
+// Space computed ahead, the keys) are not part of them, so changing those
+// reloads nothing.
 
 #include <optional>
 #include <string>
@@ -59,7 +61,8 @@ struct ZenzEngineSettings {
   bool operator==(const ZenzEngineSettings&) const = default;
 };
 
-// nullopt: no zenz engine (the machine's switch is off, or no model).
+// nullopt: no zenz engine (not wanted: neural conversion is not used; or
+// no model).
 std::optional<ZenzEngineSettings> ZenzEngineSettingsOf(
     const ZenSettings& settings);
 
@@ -78,8 +81,8 @@ struct VoiceEngineSettings {
   bool operator==(const VoiceEngineSettings&) const = default;
 };
 
-// nullopt: no speech recognition engine (the machine's switch is off, or
-// no model). The model: $MOZC_ZEN_VOICE_MODEL, or reazon-k2 among the Mozc
+// nullopt: no speech recognition engine (not wanted: speech recognition
+// is not used; or no model). The model: $MOZC_ZEN_VOICE_MODEL, or reazon-k2 among the Mozc
 // Zen data.
 std::optional<VoiceEngineSettings> VoiceEngineSettingsOf(
     const ZenSettings& settings);

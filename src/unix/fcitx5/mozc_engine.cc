@@ -297,9 +297,10 @@ MozcEngine::MozcEngine(Instance* instance)
       }
     });
   });
-  // Speech recognition: loaded and warmed up while the machine's switch is
-  // on (voice_available), whatever the user's (voice, which voiceUsed()
-  // reads as it is now); rebuilt when its settings change (UpdateVoice).
+  // Speech recognition: loaded and warmed up in the background while it
+  // is wanted (the user's switch, voice: zen/engine_use.h), closed when it
+  // is turned off; rebuilt when its settings change (UpdateVoice). Its own
+  // reloader: neural conversion's switch never touches it.
   voiceReloader_ = std::make_unique<mozc::zen::EngineReloader<
       mozc::zen::VoiceEngineSettings, mozc::voice::VoiceInput>>(
       BuildVoice, [this](std::shared_ptr<mozc::voice::VoiceInput> voice) {

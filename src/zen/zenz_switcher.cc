@@ -43,19 +43,14 @@ namespace mozc {
 namespace zen {
 
 ZenzSwitcher::ZenzSwitcher(Build build, ReleaseNpu release_npu)
-    : reloader_(
-          [this, build = std::move(build),
-           release_npu = std::move(release_npu)](
-              const ZenzEngineSettings& settings) {
+    : release_npu_(std::move(release_npu)),
+      reloader_(
+          [this, build = std::move(build)](const ZenzEngineSettings& settings) {
             // The NPU handed over: the model in use closes its context
             // before the new one opens one.
             if (settings.npu && !settings.gpu) {
               if (const std::shared_ptr<Model> current = Current()) {
-                if (release_npu) {
-                  release_npu(*current);
-                } else {
-                  current->ReleaseNpu();
-                }
+                ReleaseNpuOf(*current);
               }
             }
             return build(settings);
@@ -81,12 +76,29 @@ void ZenzSwitcher::Install(std::shared_ptr<Model> model) {
     }
     old = std::move(current_);
     current_ = std::move(model);
-    // The old one's results are not shown any more.
-    if (old != nullptr) old->SetUpdateCallback(nullptr);
+  }
+  if (old != nullptr) {
+    // Out of use: its background work (results no one would see) stops
+    // now; a call already made on it (a keystroke's conversion, Space)
+    // finishes with its answer, and the model is destroyed after it
+    // (Retire). (Outside the lock: a completion dropped is answered.)
+    old->StopBackground();
+    // Closed (no engine wanted): the NPU is let go of now (after the call
+    // on it, if any), not when the model is destroyed, so that a model
+    // built soon after (switched on again) can open it.
+    if (!on) ReleaseNpuOf(*old);
   }
   LOG(INFO) << "zenz: " << (on ? "new model in use" : "no model");
   ++installs_;
   reloader_.Retire(std::move(old));
+}
+
+void ZenzSwitcher::ReleaseNpuOf(Model& model) const {
+  if (release_npu_) {
+    release_npu_(model);
+  } else {
+    model.ReleaseNpu();
+  }
 }
 
 std::shared_ptr<ZenzSwitcher::Model> ZenzSwitcher::Current() const {

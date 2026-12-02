@@ -35,6 +35,10 @@
 // built and loaded in the background (EngineReloader); the one in use keeps
 // serving until the new one is ready, then calls go to the new one. With no
 // model (off, or none ready yet) it is unavailable: Mozc's own results.
+// A model put out of use (replaced, or closed) answers the calls already
+// made on it and is destroyed after them; its background work (warm-up,
+// keystroke decodes queued, Space computed ahead, completions) is cancelled
+// at once (ZenzSupplementalModel::StopBackground).
 //
 // Threads: the calls of the engine and of the frontend (any thread) take
 // the model in use under the lock and call it without the lock, holding it
@@ -74,7 +78,8 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   // Before a model that will want the NPU is built (npu on, GPU off), the
   // one in use releases it first (NPU hardware contexts are few; two
   // engines must not need one each): it goes on on the CPU until the new
-  // one is put in use.
+  // one is put in use. A model closed (no model wanted any more) releases
+  // it at once, too.
   explicit ZenzSwitcher(Build build, ReleaseNpu release_npu = nullptr);
   ~ZenzSwitcher() override;
 
@@ -108,6 +113,7 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
  private:
   std::shared_ptr<Model> Current() const;
   void Install(std::shared_ptr<Model> model);
+  void ReleaseNpuOf(Model& model) const;
 
   mutable std::mutex mutex_;
   // Guarded by mutex_.
@@ -116,6 +122,7 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
   const dictionary::DictionaryInterface* dictionary_ = nullptr;
   std::atomic<uint64_t> installs_ = 0;
+  const ReleaseNpu release_npu_;
   // Last: its thread stops first.
   EngineReloader<ZenzEngineSettings, Model> reloader_;
 };
