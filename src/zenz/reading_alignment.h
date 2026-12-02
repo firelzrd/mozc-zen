@@ -84,6 +84,8 @@ class ReadingPrefix {
   std::vector<size_t> Ends() const;
   // Keeps only the positions in `ends` the output can end at (and drops
   // the trailing punctuation state); false, and unchanged, if there is none.
+  // The Latin run the output ends with goes on (a property of the output,
+  // as in AlignToSpans: "Wi" pinned, then "-Fi").
   bool Restrict(absl::Span<const size_t> ends);
 
  private:

@@ -302,5 +302,23 @@ TEST(ReadingPrefixTest, Restrict) {
   EXPECT_TRUE(p.CanAppend("ちゃん"));
 }
 
+TEST(ReadingPrefixTest, RestrictKeepsTheLatinRun) {
+  ReadingPrefix p("わいふぁい");
+  p.Append("Wi");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{1, 2, 3, 4, 5}));
+  ASSERT_TRUE(p.Restrict(std::vector<size_t>{2}));
+  // The run goes on: the joiner continues it (a new run could not start
+  // with it), and its third character is not one that must consume.
+  EXPECT_TRUE(p.CanAppend("-"));
+  p.Append("-Fi");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{3, 4, 5}));
+  ASSERT_TRUE(AlignToSpans("わいふぁい", "Wi-Fi", {"わい", "ふぁい"}));
+  // After a pin at the end of kana, a joiner is punctuation.
+  ReadingPrefix q("わいふぁい");
+  q.Append("わい");
+  ASSERT_TRUE(q.Restrict(std::vector<size_t>{2}));
+  EXPECT_FALSE(q.CanAppend("-"));
+}
+
 }  // namespace
 }  // namespace mozc::zenz
