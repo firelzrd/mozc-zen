@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -230,6 +231,36 @@ TEST(UserDictionaryUtilTest, ValidateDictionaryName) {
 
   EXPECT_EQ(ExtendedErrorCode::DICTIONARY_NAME_CONTAINS_INVALID_CHARACTER,
             ValidateDictionaryName("a\nbc").raw_code());
+}
+
+// Mozc Zen: an entry without a priority (older files) is MEDIUM, and the
+// priority survives serialization.
+TEST(UserDictionaryUtilTest, PriorityDefaultAndRoundTrip) {
+  using Entry = UserDictionary::Entry;
+  Entry entry;
+  entry.set_key("よみ");
+  entry.set_value("読み");
+  entry.set_pos(UserDictionary::NOUN);
+  EXPECT_FALSE(entry.has_priority());
+  EXPECT_EQ(entry.priority(), Entry::MEDIUM);
+  // The bytes of an entry of a file written before the field.
+  Entry old;
+  ASSERT_TRUE(old.ParseFromString(entry.SerializeAsString()));
+  EXPECT_EQ(old.priority(), Entry::MEDIUM);
+
+  for (const Entry::Priority priority :
+       {Entry::LOW, Entry::MEDIUM, Entry::HIGH}) {
+    entry.set_priority(priority);
+    Entry parsed;
+    ASSERT_TRUE(parsed.ParseFromString(entry.SerializeAsString()));
+    EXPECT_EQ(parsed.priority(), priority);
+    EXPECT_EQ(ToPriority(GetStringPriority(priority)), priority);
+  }
+  EXPECT_EQ(GetStringPriority(Entry::LOW), "低");
+  EXPECT_EQ(GetStringPriority(Entry::MEDIUM), "中");
+  EXPECT_EQ(GetStringPriority(Entry::HIGH), "高");
+  EXPECT_EQ(ToPriority(""), Entry::MEDIUM);
+  EXPECT_EQ(ToPriority("high"), Entry::MEDIUM);
 }
 
 }  // namespace

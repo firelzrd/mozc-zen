@@ -45,7 +45,8 @@
 // ENTRIES rows: scope ("*" for every case, else a case id), reading,
 // original (empty for a dictionary word), surface, kind (name, dict, orth,
 // homo), triggered (1: only where zenz writes the original, 0: anywhere),
-// then contexts as ctx=LEFT|LEFT2|RIGHT; rows starting with "#" are
+// then contexts as ctx=LEFT|LEFT2|RIGHT and "forced" (LearnedEntry::forced:
+// a user dictionary word of high priority); rows starting with "#" are
 // skipped.
 // Output rows: id, mode, g (greedy) or b<k> (beam k), value, score (the
 // greedy one: its character probabilities, the beam's: its log prob).
@@ -131,6 +132,7 @@ std::map<std::string, std::vector<LearnedEntry>> ReadEntries(
     }
     e.triggered = c[5] == "1";
     for (size_t i = 6; i < c.size(); ++i) {
+      if (c[i] == "forced") e.forced = true;
       if (c[i].rfind("ctx=", 0) != 0) continue;
       const std::vector<std::string> p = Split(c[i].substr(4), '|');
       LearnedContext ctx;

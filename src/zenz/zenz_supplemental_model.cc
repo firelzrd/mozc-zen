@@ -1027,13 +1027,16 @@ bool ZenzSupplementalModel::AppendTypedPiece(
 
 namespace {
 
-// Finds a token with the value.
+// Finds a token with the value, but for those with any of the attributes
+// `excluded`.
 class HasValue : public dictionary::DictionaryInterface::Callback {
  public:
-  explicit HasValue(absl::string_view value) : value_(value) {}
+  explicit HasValue(absl::string_view value,
+                    dictionary::Token::AttributesBitfield excluded = 0)
+      : value_(value), excluded_(excluded) {}
   ResultType OnToken(absl::string_view, absl::string_view,
                      dictionary::Token token) override {
-    if (token.value == value_) {
+    if (token.value == value_ && !(token.attributes & excluded_)) {
       found_ = true;
       return TRAVERSE_DONE;
     }
@@ -1043,6 +1046,7 @@ class HasValue : public dictionary::DictionaryInterface::Callback {
 
  private:
   const absl::string_view value_;
+  const dictionary::Token::AttributesBitfield excluded_;
   bool found_ = false;
 };
 
@@ -1055,12 +1059,14 @@ std::vector<composer::SpokenSpan> ZenzSupplementalModel::UserWordSpans(
   // A user word as the content of one of Mozc's segments: Mozc favors user
   // words, and its segments tell where one applies (a reading inside a
   // longer word is left alone). One-character readings are too ambiguous.
+  // Words of low priority are not kept (zenz_learning.md §7.5).
   size_t pos = 0;  // in characters of the key
   for (const auto& seg : base.inner_segments()) {
     const absl::string_view content_key = seg.GetContentKey();
     const absl::string_view content_value = seg.GetContentValue();
     if (Util::CharsLen(content_key) >= 2 && content_key != content_value) {
-      HasValue callback(content_value);
+      HasValue callback(content_value,
+                        dictionary::Token::USER_PRIORITY_LOW);
       user_dictionary_->LookupExact(content_key, &callback);
       if (callback.found() &&
           !user_dictionary_->IsSuppressedEntry(content_key, content_value)) {

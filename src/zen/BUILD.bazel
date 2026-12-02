@@ -176,6 +176,7 @@ mozc_cc_test(
         "//engine:supplemental_model_interface",
         "//prediction:result",
         "//protocol:commands_cc_proto",
+        "//config:config_handler",
         "//protocol:config_cc_proto",
         "//request:conversion_request",
         "//rewriter:rewriter_interface",

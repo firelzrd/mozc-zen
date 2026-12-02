@@ -428,6 +428,10 @@ message Config {
     // that is not there: automatic (zenz/gpu_device.h).
     optional string gpu_device = 25 [default = ""];
     optional string gpu_device_pci = 26 [default = ""];
+    // Live conversion, once the cut or the blocks were used: Enter commits
+    // up to the block the user is at, the rest stays as shown and another
+    // Enter commits it. Off: Enter commits all that is shown.
+    optional bool enter_commits_to_block = 27 [default = false];
   }
   optional ZenConfig zen_config = 500;
 

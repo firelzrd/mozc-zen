@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -49,6 +50,12 @@ struct Token {
     // If you are going to add new attributes, make sure that they have larger
     // values than LABEL_SIZE!! The attributes having less values than it are
     // tightly integrated with the system dictionary codec.
+
+    // Mozc Zen: the priority of a user dictionary word other than the
+    // default (UserDictionary::Entry::Priority), with USER_DICTIONARY. Only
+    // the neural conversion (zenz) reads it.
+    USER_PRIORITY_LOW = 1 << 4,
+    USER_PRIORITY_HIGH = 1 << 5,
 
     // SUFFIX_DICTIONARY (1 << 6) is deleted.
     // The following attribute is not stored in the system dictionary but is

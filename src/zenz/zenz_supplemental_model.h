@@ -221,6 +221,11 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // decodes in the background and Space computed ahead); one without
   // (completions) passes none, so dictionary words do not apply there.
   static std::vector<MozcSegment> MozcSegments(const prediction::Result& base);
+  // User dictionary words that are the content of one of the segments of
+  // Mozc's conversion `base`, as spans of the reading (where KeepUserWords
+  // puts them back); not those of low priority (zenz_learning.md §7.5).
+  std::vector<composer::SpokenSpan> UserWordSpans(
+      const prediction::Result& base) const;
 
  private:
   struct Async;
@@ -250,10 +255,6 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
       bool only_cached = false) const;
   // A conversion of the whole reading for the keystroke path, with spoken
   // parts kept as recognized; `top` is ungated, `gated` the live display.
-  // User dictionary words that are the content of one of the segments of
-  // Mozc's conversion `base`, as spans of the reading.
-  std::vector<composer::SpokenSpan> UserWordSpans(
-      const prediction::Result& base) const;
   // Puts the user words of `base` back into `top` and `gated` where zenz
   // converted their segment otherwise (see SetDictionaries). Where zenz
   // has another word of the reading, the two sentences are compared

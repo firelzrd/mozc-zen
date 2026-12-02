@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -194,6 +195,26 @@ absl::Status ValidateDictionaryName(const absl::string_view dictionary_name) {
 
 std::string GetUserDictionaryFileName() {
   return ConfigFileStream::GetFileName(kUserDictionaryFile);
+}
+
+absl::string_view GetStringPriority(
+    const user_dictionary::UserDictionary::Entry::Priority priority) {
+  switch (priority) {
+    case user_dictionary::UserDictionary::Entry::LOW:
+      return "低";
+    case user_dictionary::UserDictionary::Entry::HIGH:
+      return "高";
+    case user_dictionary::UserDictionary::Entry::MEDIUM:
+      break;
+  }
+  return "中";
+}
+
+user_dictionary::UserDictionary::Entry::Priority ToPriority(
+    const absl::string_view text) {
+  if (text == "低") return user_dictionary::UserDictionary::Entry::LOW;
+  if (text == "高") return user_dictionary::UserDictionary::Entry::HIGH;
+  return user_dictionary::UserDictionary::Entry::MEDIUM;
 }
 
 }  // namespace user_dictionary

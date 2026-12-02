@@ -37,6 +37,9 @@ SEND_KEY	ON
 RESET_CONTEXT
 SWITCH_COMPOSITION_MODE	HIRAGANA
 SET_REQUEST	enable_live_conversion	true
+# Enter commits up to the current block (zen_config.enter_commits_to_block);
+# Enter as by default, committing all: at the end.
+SET_CONFIG	zen_config	enter_commits_to_block	true
 # The keys are the conversion keymap's (MS-IME here): Shift+Left / Right
 # resize, so they move the cut; Left / Right move between the blocks.
 # What the blocks commit is learned (as a conversion's commit): each case
@@ -247,3 +250,55 @@ SEND_KEY	Shift Left
 EXPECT_PREEDIT_IN_DETAIL	わたしのなま	得
 SEND_KEY	ESC
 SEND_KEY	ESC
+
+# Enter as by default (enter_commits_to_block off): one Enter commits all
+# that is shown, wherever the cut or the focus is.
+SET_CONFIG	zen_config	enter_commits_to_block	false
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
+SEND_KEY	Enter
+EXPECT_RESULT	私の名前
+EXPECT_PREEDIT
+
+# The block being cut, in its reading, as shown.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
+SEND_KEY	Enter
+EXPECT_RESULT	わたしの名前
+EXPECT_PREEDIT
+
+# At the first phrase, moving between the phrases shown.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamaehanakanodesu
+SEND_KEY	Left
+SEND_KEY	Left
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
+SEND_KEY	Enter
+EXPECT_RESULT	私の名前は中ノです
+EXPECT_PREEDIT
+
+# CommitOnlyFirstSegment (Ctrl+Down) still commits up to the block.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+SEND_KEY	Ctrl Down
+EXPECT_RESULT	私
+EXPECT_PREEDIT_IN_DETAIL	の	名前
+SEND_KEY	Enter
+EXPECT_RESULT	の名前
+EXPECT_PREEDIT

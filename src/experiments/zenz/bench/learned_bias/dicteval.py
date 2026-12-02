@@ -44,8 +44,10 @@ alone (the entries of a case are its word's):
       word), "inside" where the word's reading is inside a longer reading.
 
 dicteval.py make   -> d/dict_in.tsv, d/dict_entries.tsv,
-                      d/dict_entries_swapped.tsv (kName <-> kDictionary)
-dicteval.py score NONE ON SWAPPED
+                      d/dict_entries_swapped.tsv (kName <-> kDictionary),
+                      d/dict_entries_high.tsv (all of high priority,
+                      forced: zenz_learning.md §7.5)
+dicteval.py score NONE ON [SWAPPED]
 """
 import os
 import sys
@@ -121,12 +123,13 @@ def make():
         for cid, e, kind, left, reading, refs in C:
             f.write(f"{cid}\t{left}\t{reading}\n")
     swap = {"name": "dict", "dict": "name"}
-    for name, k in (("dict_entries", lambda k: k),
-                    ("dict_entries_swapped", lambda k: swap[k])):
+    for name, k, extra in (("dict_entries", lambda k: k, ""),
+                           ("dict_entries_swapped", lambda k: swap[k], ""),
+                           ("dict_entries_high", lambda k: k, "\tforced")):
         with open(D + name + ".tsv", "w") as f:
             for cid, e, *_ in C:
                 f.write(f"{cid}\t{e['reading']}\t\t{e['surface']}\t"
-                        f"{k(e['kind'])}\t0\n")
+                        f"{k(e['kind'])}\t0{extra}\n")
     print(len(C), "cases of", len(read_words()), "words", file=sys.stderr)
 
 
@@ -135,9 +138,9 @@ def length_bucket(reading):
     return "2" if n <= 2 else "3" if n == 3 else ">=4"
 
 
-def score(none_path, on_path, swapped_path):
-    base, on, swapped = (ctxeval.load(p) for p in
-                         (none_path, on_path, swapped_path))
+def score(none_path, on_path, swapped_path=None):
+    base, on = (ctxeval.load(p) for p in (none_path, on_path))
+    swapped = ctxeval.load(swapped_path) if swapped_path else None
     C = cases()
     right = triggereval.right
     # (case kind, group) -> [cases, right without, right with, changed, harm]
@@ -149,7 +152,7 @@ def score(none_path, on_path, swapped_path):
         b, o = base.get(cid), on.get(cid)
         if b is None or o is None:
             continue
-        differ += swapped.get(cid) != o
+        differ += swapped is not None and swapped.get(cid) != o
         for group in ("all", "len " + length_bucket(e["reading"]),
                       "kind " + e["kind"], "cat " + e["category"]):
             t = tab[(kind, group)]
@@ -165,8 +168,11 @@ def score(none_path, on_path, swapped_path):
         elif right(b, refs) and not right(o, refs):
             harms[kind].append((cid, e["reading"], e["surface"], reading,
                                 refs[0], b, o))
-    print(f"{len(C)} cases; kind swapped (kName <-> kDictionary): "
-          f"{differ} outputs differ")
+    if swapped is None:
+        print(f"{len(C)} cases")
+    else:
+        print(f"{len(C)} cases; kind swapped (kName <-> kDictionary): "
+              f"{differ} outputs differ")
     for kind, title in (("b", "b: the word's own sentence (right: has it)"),
                         ("s", "s: corpus sentences with the reading"),
                         ("w_same", "w same: a homophone written otherwise"),

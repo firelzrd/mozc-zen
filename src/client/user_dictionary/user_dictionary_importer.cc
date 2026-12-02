@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -143,6 +144,13 @@ bool ConvertEntry(const RawEntry& from, UserDictionary::Entry* to) {
   // Sets locale field.
   if (!locale.empty()) {
     to->set_locale(locale);
+  }
+
+  // Mozc Zen: the priority, if not the default.
+  if (const UserDictionary::Entry::Priority priority =
+          user_dictionary::ToPriority(from.priority);
+      priority != UserDictionary::Entry::MEDIUM) {
+    to->set_priority(priority);
   }
 
   // Validation.
@@ -318,6 +326,9 @@ bool TextInputIterator::Next(RawEntry* entry) {
         }
         if (values.size() >= 4) {
           entry->comment = std::move(values[3]);
+        }
+        if (ime_type_ == MOZC && values.size() >= 5) {
+          entry->priority = std::move(values[4]);
         }
         return true;
         break;

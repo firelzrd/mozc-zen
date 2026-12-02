@@ -34,6 +34,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/string_view.h"
@@ -77,6 +78,11 @@ struct LearnedEntry {
   // all-kana side). A triggered entry without an original never applies.
   bool triggered = false;
   std::vector<LearnedContext> contexts;  // none for dictionary words
+  // A user dictionary word of high priority (§7.5): where it may start and
+  // the output is surely there, it is written rather than pushed, its
+  // surface forced from its first token (Tracker::Forced), at each of its
+  // starts. LearnedBias clears it for entries that share their reading.
+  bool forced = false;
 };
 
 // A segment of Mozc's conversion of the input: where it starts (in
@@ -129,7 +135,8 @@ class LearnedBias {
   // (the conversion's input). Its reading position is tracked; where an
   // entry's reading starts at a position the output can end at, the tokens
   // that write the entry's surface get its bonus (StrengthPolicy), until
-  // the output has written that surface once; one the bias started (the
+  // the output has written that surface once (a forced entry: at each of
+  // its starts); one the bias started (the
   // model would have written something else) is written to its end
   // (Forced). A triggered entry starts
   // only where zenz would write its original (the trigger): where the model's
@@ -166,7 +173,9 @@ class LearnedBias {
     // model's own choice (the model's most probable token, before any
     // bonus, did not begin the surface). The output goes on only with
     // tokens that continue it, to its end (§6: no half-written 光る for
-    // 光瑠). Empty: none, the tokens are free.
+    // 光瑠). Else, where no surface is being written, the whole surface of
+    // a forced entry (LearnedEntry::forced) that starts here: it is
+    // written from its first token. Empty: none, the tokens are free.
     absl::string_view Forced() const;
 
    private:
@@ -174,13 +183,16 @@ class LearnedBias {
       int entry;
       size_t written;  // bytes of the surface written
       double bonus;
+      size_t start;  // the reading position where the entry's reading starts
       size_t end;  // the reading position where the entry's reading ends
       bool forced = false;  // started by the bias (Forced)
     };
     // The matches under way and those that may start here, but for the
     // entries already written.
     std::vector<Match> Candidates(absl::string_view top) const;
-    bool Written(int entry) const;
+    // Whether the output wrote the entry's surface: a forced entry's at
+    // `start`, any other's anywhere (§6: until written; §7.5).
+    bool Written(int entry, size_t start) const;
 
     struct Plan;  // per input: the entries starting at each reading position
     std::shared_ptr<const LearnedBias> bias_;
@@ -193,7 +205,8 @@ class LearnedBias {
     size_t kana_from_ = 0;
     std::string text_;  // the left context and the output so far
     std::vector<Match> matches_;
-    std::vector<int> written_;  // entries whose surface the output wrote
+    // The entries whose surface the output wrote, with where they started.
+    std::vector<std::pair<int, size_t>> written_;
   };
 
  private:

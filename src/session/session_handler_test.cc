@@ -1159,6 +1159,8 @@ TEST_F(SessionHandlerTest, OneSpaceOnAVoiceWordGivesWhatWasRecognized) {
     config::Config config;
     config::ConfigHandler::GetDefaultConfig(&config);
     config.set_session_keymap(config::Config::MSIME);
+    // Enter commits up to the block.
+    config.mutable_zen_config()->set_enter_commits_to_block(true);
     *command.mutable_input()->mutable_config() = config;
     ASSERT_TRUE(handler.EvalCommand(&command));
   }

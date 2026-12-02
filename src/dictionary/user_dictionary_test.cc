@@ -34,6 +34,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -636,6 +637,48 @@ TEST_F(UserDictionaryTest, GetWordsAsLookupExact) {
   EXPECT_THAT(words, ::testing::UnorderedElementsAreArray(exact));
   EXPECT_EQ(words.size(), 3);
   EXPECT_TRUE(user_dic->IsSuppressedEntry("key", "suppressed"));
+}
+
+// The priority of an entry (Mozc Zen) is in the attributes of its tokens:
+// none for the default (medium), so Mozc's own lookups see them as before.
+TEST_F(UserDictionaryTest, PriorityInTheAttributes) {
+  std::unique_ptr<UserDictionary> user_dic(CreateDictionary());
+  user_dic->WaitForReloader();
+
+  using Entry = user_dictionary::UserDictionary::Entry;
+  user_dictionary::UserDictionaryStorage storage;
+  user_dictionary::UserDictionary* dic = storage.add_dictionaries();
+  auto add = [&](absl::string_view value, std::optional<Entry::Priority> p) {
+    Entry* entry = dic->add_entries();
+    entry->set_key("key");
+    entry->set_value(value);
+    entry->set_pos(user_dictionary::UserDictionary::NOUN);
+    if (p.has_value()) entry->set_priority(*p);
+    entry->set_comment("comment");
+  };
+  add("unset", std::nullopt);
+  add("medium", Entry::MEDIUM);
+  add("low", Entry::LOW);
+  add("high", Entry::HIGH);
+  user_dic->Load(storage);
+
+  std::map<std::string, Token::AttributesBitfield> got;
+  for (const Token& token : user_dic->GetWords()) {
+    got[token.value] = token.attributes;
+  }
+  EXPECT_EQ(got["unset"], Token::USER_DICTIONARY);
+  EXPECT_EQ(got["medium"], Token::USER_DICTIONARY);
+  EXPECT_EQ(got["low"], Token::USER_DICTIONARY | Token::USER_PRIORITY_LOW);
+  EXPECT_EQ(got["high"], Token::USER_DICTIONARY | Token::USER_PRIORITY_HIGH);
+  // The same by the lookups.
+  CollectTokenCallback callback;
+  user_dic->LookupExact("key", &callback);
+  ASSERT_EQ(callback.tokens().size(), 4);
+  for (const Token& token : callback.tokens()) {
+    EXPECT_EQ(token.attributes, got[token.value]) << token.value;
+  }
+  // The comment after the priority is intact.
+  EXPECT_EQ(LookupComment(*user_dic, "key", "high"), "comment");
 }
 
 TEST_F(UserDictionaryTest, TestLookupWithNoPos) {

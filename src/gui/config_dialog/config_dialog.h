@@ -124,6 +124,7 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QComboBox* zen_peek_key_ = nullptr;
   QCheckBox* zen_auto_commit_ = nullptr;
   QSpinBox* zen_auto_commit_chars_ = nullptr;
+  QCheckBox* zen_enter_commits_to_block_ = nullptr;
   QCheckBox* zen_cut_guide_ = nullptr;
   QCheckBox* zen_henkan_muhenkan_ = nullptr;
 

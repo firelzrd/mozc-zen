@@ -73,8 +73,10 @@
 #include "gui/base/util.h"
 #include "gui/config_dialog/combobox_delegate.h"
 #include "gui/dictionary_tool/dictionary_search_index.h"
+#include "gui/dictionary_tool/entry_priority.h"
 #include "gui/dictionary_tool/find_dialog.h"
 #include "gui/dictionary_tool/import_dialog.h"
+#include "gui/dictionary_tool/priority_delegate.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 #ifdef _WIN32
@@ -317,6 +319,16 @@ CreateTextLineIterator(user_dictionary::EncodingType encoding_type,
 
   return nullptr;
 }
+
+// Sets the priority of `entry`, leaving the field out for the default (as
+// in the entries written before it).
+void SetPriority(const EntryPriority priority, UserDictionary::Entry* entry) {
+  if (priority == UserDictionary::Entry::MEDIUM) {
+    entry->clear_priority();
+  } else {
+    entry->set_priority(priority);
+  }
+}
 }  // namespace
 
 DictionaryTool::DictionaryTool(QWidget* parent)
@@ -440,16 +452,29 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   delegate->SetItemList(pos_list);
   dic_content_->setItemDelegateForColumn(2, delegate);
 
+  // The priority of the words (Mozc Zen): an icon per word.
+  priority_delegate_ = new PriorityDelegate(
+      2,
+      QUtf8(dictionary::UserPos::GetStringPosType(
+          user_dictionary::UserDictionary::SUPPRESSION_WORD)),
+      this);
+  dic_content_->setItemDelegateForColumn(3, priority_delegate_);
+
   // Set the default POS. It should be "名詞".
   default_pos_ = pos_list[pos_list_provider_.GetPosListDefaultIndex()];
   DCHECK(default_pos_ == "名詞") << "The default POS is not 名詞";
 
   // Set up the main table widget for dictionary contents.
-  dic_content_->setColumnCount(4);
+  dic_content_->setColumnCount(5);
   QStringList header_labels;
-  header_labels << tr("Reading") << tr("Word") << tr("Category")
+  // The priority (column 3, Mozc Zen) has no header text.
+  header_labels << tr("Reading") << tr("Word") << tr("Category") << QString()
                 << tr("Comment");
   dic_content_->setHorizontalHeaderLabels(header_labels);
+  // It is shown first, at the left as status icons are; the columns keep
+  // their indexes (the entries' fields, and the text files, are in the
+  // same order as before).
+  dic_content_->horizontalHeader()->moveSection(3, 0);
 
   if constexpr (port::IsAppleBase()) {
     // This is a workaround for MacOSX.
@@ -549,6 +574,15 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   dic_content_->setColumnWidth(0, static_cast<int>(width() * 0.18));
   dic_content_->setColumnWidth(1, static_cast<int>(width() * 0.18));
   dic_content_->setColumnWidth(2, static_cast<int>(width() * 0.18));
+  // The priority column: as narrow as its icon with some room around it
+  // (PriorityDelegate draws it 60% of the row's height), fixed.
+  const int priority_width = GetTableHeight(dic_content_);
+  dic_content_->horizontalHeader()->setMinimumSectionSize(
+      std::min(priority_width,
+               dic_content_->horizontalHeader()->minimumSectionSize()));
+  dic_content_->horizontalHeader()->setSectionResizeMode(3,
+                                                          QHeaderView::Fixed);
+  dic_content_->setColumnWidth(3, priority_width);
 
   sort_state_.sorted = false;
 
@@ -678,7 +712,8 @@ void DictionaryTool::SetupDicContentEditor(const DictionaryInfo& dic_info) {
           i, 2,
           new QTableWidgetItem(
               QUtf8(dictionary::UserPos::GetStringPosType(entry.pos()))));
-      dic_content_->setItem(i, 3, new QTableWidgetItem(QUtf8(entry.comment())));
+      dic_content_->setItem(i, 3, PriorityDelegate::NewItem(entry.priority()));
+      dic_content_->setItem(i, 4, new QTableWidgetItem(QUtf8(entry.comment())));
       progress->setValue(i);
     }
   }
@@ -1061,7 +1096,9 @@ void DictionaryTool::AddWord() {
   dic_content_->setItem(row, 0, new QTableWidgetItem(QString()));
   dic_content_->setItem(row, 1, new QTableWidgetItem(QString()));
   dic_content_->setItem(row, 2, new QTableWidgetItem(default_pos_));
-  dic_content_->setItem(row, 3, new QTableWidgetItem(QString()));
+  dic_content_->setItem(row, 3,
+                        PriorityDelegate::NewItem(UserDictionary::Entry::MEDIUM));
+  dic_content_->setItem(row, 4, new QTableWidgetItem(QString()));
 
   if (row + 1 >= max_entry_size_) {
     new_word_button_->setEnabled(false);
@@ -1174,6 +1211,30 @@ void DictionaryTool::EditPos(const absl::string_view pos) {
   dic_content_->setEnabled(true);
 }
 
+void DictionaryTool::EditPriority(const EntryPriority priority) {
+  const QList<QTableWidgetItem*> items = dic_content_->selectedItems();
+  if (items.empty()) {
+    return;
+  }
+
+  setUpdatesEnabled(false);
+  for (int i = 0; i < items.size(); ++i) {
+    const int row = items[i]->row();
+    if (dic_content_->isRowHidden(row)) {
+      continue;  // hidden by the search
+    }
+    QTableWidgetItem* item = dic_content_->item(row, 3);
+    // A suppression word has no priority (its POS decides).
+    if (item == nullptr ||
+        priority_delegate_->IsSuppression(dic_content_->indexFromItem(item))) {
+      continue;
+    }
+    item->setData(PriorityDelegate::kPriorityRole, static_cast<int>(priority));
+  }
+  setUpdatesEnabled(true);
+  dic_content_->setEnabled(true);
+}
+
 void DictionaryTool::MoveTo(int dictionary_row) {
   UserDictionary* target_dict = nullptr;
   uint64_t target_dict_id = 0;
@@ -1230,7 +1291,9 @@ void DictionaryTool::MoveTo(int dictionary_row) {
         // absl::string_view.
         entry->set_pos(dictionary::UserPos::ToPosType(
             dic_content_->item(row, 2)->text().toStdString()));
-        entry->set_comment(dic_content_->item(row, 3)->text().toStdString());
+        SetPriority(PriorityDelegate::PriorityOf(dic_content_->item(row, 3)),
+                    entry);
+        entry->set_comment(dic_content_->item(row, 4)->text().toStdString());
         user_dictionary::SanitizeEntry(entry);
         progress->setValue(progress_index);
         ++progress_index;
@@ -1274,7 +1337,7 @@ void DictionaryTool::EditComment() {
     if (dic_content_->isRowHidden(row)) {
       continue;  // hidden by the search
     }
-    dic_content_->setItem(row, 3, new QTableWidgetItem(new_comment));
+    dic_content_->setItem(row, 4, new QTableWidgetItem(new_comment));
   }
 
   setUpdatesEnabled(true);
@@ -1304,6 +1367,16 @@ void DictionaryTool::OnItemChanged(QTableWidgetItem* item) {
 }
 
 void DictionaryTool::OnHeaderClicked(int logicalIndex) {
+  if (logicalIndex == 3) {
+    // The priority sorts by its key, which follows the POS (a suppression
+    // word first).
+    for (int row = 0; row < dic_content_->rowCount(); ++row) {
+      if (QTableWidgetItem* item = dic_content_->item(row, 3)) {
+        priority_delegate_->SetSortKey(item,
+                                       dic_content_->item(row, 2)->text());
+      }
+    }
+  }
   if (sort_state_.sorted && sort_state_.column == logicalIndex &&
       sort_state_.order == Qt::AscendingOrder) {
     dic_content_->sortItems(logicalIndex, Qt::DescendingOrder);
@@ -1379,6 +1452,10 @@ void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
   for (size_t i = 0; i < pos_list.size(); ++i) {
     change_pos_actions[i] = change_category_to->addAction(QUtf8(pos_list[i]));
   }
+  // The priority of the selected words (Mozc Zen).
+  QAction* high_priority_action = menu->addAction(tr("High priority"));
+  QAction* medium_priority_action = menu->addAction(tr("Medium priority"));
+  QAction* low_priority_action = menu->addAction(tr("Low priority"));
   QAction* edit_comment_action = menu->addAction(tr("Edit comment"));
 
   QAction* selected_action = menu->exec(QCursor::pos());
@@ -1389,6 +1466,12 @@ void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
     DeleteWord();
   } else if (selected_action == edit_comment_action) {
     EditComment();
+  } else if (selected_action == high_priority_action) {
+    EditPriority(user_dictionary::UserDictionary::Entry::HIGH);
+  } else if (selected_action == medium_priority_action) {
+    EditPriority(user_dictionary::UserDictionary::Entry::MEDIUM);
+  } else if (selected_action == low_priority_action) {
+    EditPriority(user_dictionary::UserDictionary::Entry::LOW);
   } else {
     bool found = false;
     for (int i = 0; i < change_pos_actions.size(); ++i) {
@@ -1471,7 +1554,8 @@ void DictionaryTool::SyncToStorage() {
     // absl::string_view.
     entry->set_pos(dictionary::UserPos::ToPosType(
         dic_content_->item(i, 2)->text().toStdString()));
-    entry->set_comment(dic_content_->item(i, 3)->text().toStdString());
+    SetPriority(PriorityDelegate::PriorityOf(dic_content_->item(i, 3)), entry);
+    entry->set_comment(dic_content_->item(i, 4)->text().toStdString());
     user_dictionary::SanitizeEntry(entry);
   }
   InvalidateSearchIndex(current_dic_id_);

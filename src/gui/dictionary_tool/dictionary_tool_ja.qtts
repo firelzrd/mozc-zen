@@ -375,6 +375,21 @@ The target dictionary can have maximum %1 entries.</source>
         <translation>コメントを編集</translation>
     </message>
     <message>
+        <location filename="dictionary_tool.cc" line="1447"/>
+        <source>High priority</source>
+        <translation>高優先度</translation>
+    </message>
+    <message>
+        <location filename="dictionary_tool.cc" line="1448"/>
+        <source>Medium priority</source>
+        <translation>中優先度</translation>
+    </message>
+    <message>
+        <location filename="dictionary_tool.cc" line="1449"/>
+        <source>Low priority</source>
+        <translation>低優先度</translation>
+    </message>
+    <message>
         <location filename="dictionary_tool.cc" line="1336"/>
         <source>Rename...</source>
         <translation>辞書名を変更...</translation>
