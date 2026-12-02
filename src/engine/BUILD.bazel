@@ -454,6 +454,7 @@ mozc_cc_library(
     deps = [
         "//base/strings:japanese",
         ":candidate_list",
+        ":commit_record",
         ":engine_converter_interface",
         ":engine_output",
         "//base:port",
@@ -491,8 +492,10 @@ mozc_cc_test(
     visibility = ["//converter:__subpackages__"],
     deps = [
         ":candidate_list",
+        ":commit_record",
         ":engine_converter",
         ":engine_converter_interface",
+        ":supplemental_model_mock",
         "//base:port",
         "//base:util",
         "//composer",

@@ -47,6 +47,7 @@
 #include "converter/converter_interface.h"
 #include "converter/segments.h"
 #include "engine/candidate_list.h"
+#include "engine/commit_record.h"
 #include "engine/engine_converter_interface.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -403,6 +404,18 @@ class EngineConverter : public EngineConverterInterface,
                                                    const std::string& reading,
                                                    bool start) const;
 
+  // Mozc Zen (zenz_learning.md §2): what the conversion shows first, as
+  // what was shown before the user changed it (S0).
+  void SaveShown();
+  // The spans committed of the conversion segments [begin, end) with the
+  // candidates selected.
+  std::vector<CommitRecord::Committed> CommittedSpans(size_t begin,
+                                                      size_t end) const;
+  // Hands the commit `record` made under `request` to the supplemental
+  // model's learning, with the history before it; before Mozc's learning
+  // (FinishConversion) takes it.
+  void Learn(const ConversionRequest& request, CommitRecord record) const;
+
   void FillConversion(commands::Preedit* preedit) const;
   void FillResult(commands::Result* result) const;
   void FillCandidateWindow(commands::CandidateWindow* candidate_window) const;
@@ -477,6 +490,12 @@ class EngineConverter : public EngineConverterInterface,
   // The client's context for the live editor's conversions
   // (SetLiveContext()).
   commands::Context live_context_;
+
+  // Mozc Zen: what the conversion showed first (SaveShown), over the reading
+  // converted, and how many characters of that reading were committed
+  // (CommitFirstSegment and the like); empty when not converting.
+  std::vector<CommitRecord::Shown> shown_;
+  size_t shown_committed_ = 0;
 
   // Mutable values of |config_|.  These values may be changed temporarily per
   // session.

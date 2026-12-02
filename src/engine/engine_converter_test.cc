@@ -61,7 +61,9 @@
 #include "converter/segments_matchers.h"
 #include "data_manager/testing/mock_data_manager.h"
 #include "engine/candidate_list.h"
+#include "engine/commit_record.h"
 #include "engine/engine_converter_interface.h"
+#include "engine/supplemental_model_mock.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -87,6 +89,7 @@ using ::testing::Mock;
 using ::testing::Pointee;
 using ::testing::Property;
 using ::testing::Return;
+using ::testing::SaveArg;
 using ::testing::SaveArgPointee;
 using ::testing::SetArgPointee;
 
@@ -1500,6 +1503,131 @@ TEST_F(EngineConverterTest, CommitFirstSegment) {
   EXPECT_EQ(size, Util::CharsLen(kKamabokono));
   EXPECT_TRUE(converter.IsActive());
   EXPECT_SELECTED_CANDIDATE_INDICES_EQ(converter, expected_indices);
+}
+
+// Mozc Zen: committed spans as "reading:surface" (a "*" after the chosen
+// ones), shown spans as "reading:surface" with "/" before the characters
+// written by the model, if any are.
+std::string CommittedText(const CommitRecord& record) {
+  std::string out;
+  for (const CommitRecord::Committed& c : record.committed) {
+    if (!out.empty()) out += "|";
+    out += c.reading + ":" + c.surface + (c.chosen ? "*" : "");
+  }
+  return out;
+}
+
+std::string ShownText(const CommitRecord& record) {
+  std::string out;
+  for (const CommitRecord::Shown& s : record.shown) {
+    if (!out.empty()) out += "|";
+    out += s.reading + ":" + s.surface;
+    if (!s.by_model.empty()) {
+      out += "/";
+      for (const bool b : s.by_model) out += b ? "1" : "0";
+    }
+  }
+  return out;
+}
+
+// What the conversion showed first (zenz's, where it marked it) is handed
+// with the commit to the supplemental model's learning
+// (zenz_learning.md §2), before Mozc's learning.
+TEST_F(EngineConverterTest, ACommitIsHandedToTheLearning) {
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  Segments segments;
+  SetKamaboko(&segments);
+  // zenz's conversion, but for the last character of 陰謀.
+  segments.mutable_conversion_segment(0)->mutable_candidate(0)->attributes |=
+      converter::Attribute::SUPPLEMENTAL_MODEL;
+  converter::Candidate* inbou =
+      segments.mutable_conversion_segment(1)->mutable_candidate(0);
+  inbou->attributes |= converter::Attribute::SUPPLEMENTAL_MODEL;
+  inbou->model_unwritten = {false, true};
+  // What was committed before.
+  Segment* history = segments.push_front_segment();
+  history->set_segment_type(Segment::HISTORY);
+  history->set_key("きょうは");
+  history->add_candidate()->value = "今日は";
+  composer_->InsertCharacterPreedit("かまぼこのいんぼう");
+  EXPECT_CALL(*mock_converter, StartConversion(_, _))
+      .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+  ASSERT_TRUE(converter.Convert(*composer_));
+
+  converter.SegmentFocusRight();
+  converter.CandidateNext(*composer_);
+  CommitRecord record;
+  {
+    ::testing::InSequence sequence;
+    EXPECT_CALL(model, Learn(_, _)).WillOnce(SaveArg<1>(&record));
+    EXPECT_CALL(*mock_converter, FinishConversion(_, _));
+  }
+  Context context;
+  context.set_preceding_text("今日は");
+  converter.Commit(*composer_, context);
+  EXPECT_EQ(record.source, CommitRecord::Source::kSpace);
+  EXPECT_EQ(ShownText(record), "かまぼこの:かまぼこの/11111|いんぼう:陰謀/10");
+  EXPECT_EQ(record.shown_offset, 0);
+  EXPECT_EQ(CommittedText(record), "かまぼこの:かまぼこの*|いんぼう:印房*");
+  EXPECT_EQ(record.following, "");
+  EXPECT_EQ(record.history, std::vector<std::string>({"今日は"}));
+  EXPECT_EQ(record.preceding_text, "今日は");
+}
+
+TEST_F(EngineConverterTest, AFirstSegmentCommittedIsHandedToTheLearning) {
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  Segments segments;
+  SetKamaboko(&segments);
+  composer_->InsertCharacterPreedit("かまぼこのいんぼう");
+  EXPECT_CALL(*mock_converter, StartConversion(_, _))
+      .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+  ASSERT_TRUE(converter.Convert(*composer_));
+  converter.CandidateNext(*composer_);
+
+  // The first segment, then the rest.
+  CommitRecord first, rest;
+  EXPECT_CALL(model, Learn(_, _))
+      .WillOnce(SaveArg<1>(&first))
+      .WillOnce(SaveArg<1>(&rest));
+  Segments submitted = segments;
+  Segment* kamabokono = submitted.mutable_conversion_segment(0);
+  kamabokono->move_candidate(1, 0);
+  kamabokono->set_segment_type(Segment::SUBMITTED);
+  EXPECT_CALL(*mock_converter, CommitSegments(_, _))
+      .WillOnce(DoAll(SetArgPointee<0>(submitted), Return(true)));
+  size_t size = 0;
+  converter.CommitFirstSegment(*composer_, Context::default_instance(), &size);
+  // Not the model's (no mark): its spans shown, none of it the model's.
+  EXPECT_EQ(ShownText(first), "かまぼこの:かまぼこの|いんぼう:陰謀");
+  EXPECT_EQ(CommittedText(first), "かまぼこの:カマボコの*");
+  EXPECT_EQ(first.following, "いんぼう");
+  EXPECT_TRUE(first.history.empty());
+
+  converter.Commit(*composer_, Context::default_instance());
+  EXPECT_EQ(ShownText(rest), "かまぼこの:かまぼこの|いんぼう:陰謀");
+  EXPECT_EQ(rest.shown_offset, 5);
+  EXPECT_EQ(CommittedText(rest), "いんぼう:陰謀*");
+  EXPECT_EQ(rest.history, std::vector<std::string>({"カマボコの"}));
+}
+
+TEST_F(EngineConverterTest, NothingHandedWithoutAConversion) {
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  EXPECT_CALL(model, Learn(_, _)).Times(0);
+  // A reading committed as it is.
+  composer_->InsertCharacterPreedit("かまぼこ");
+  converter.CommitPreedit(*composer_, Context::default_instance());
 }
 
 TEST_F(EngineConverterTest, CommitHeadToFocusedSegments) {
