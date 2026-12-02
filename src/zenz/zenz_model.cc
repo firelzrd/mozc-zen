@@ -49,6 +49,7 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
@@ -73,7 +74,10 @@
 #endif  // MOZC_LLAMA_BACKEND_DL
 #ifdef __linux__
 // The NPU engine (MOZC_ZENZ_NPU), loaded at run time when present.
+#include <dirent.h>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <unistd.h>
 #define MOZC_ZENZ_NPU 1
 #include "zenz/npu_weights.h"
 #include "zenz/zenz_npu_api.h"
@@ -719,6 +723,38 @@ bool ZenzModel::Impl::LoadNpuWeights(Npu* n, const std::string& gguf_path,
   return true;
 }
 
+namespace {
+
+// XRT opens the NPU (/dev/accel/accelN) without O_CLOEXEC. fcitx5 restarts
+// itself by exec (its menu's Restart, fcitx5 -r in place), so the device
+// file and the hardware context on it would survive into the new image,
+// where nothing can close them: the NPU then stays taken and the new image
+// cannot use it ("Resume failed: -22" from amdxdna) until the process
+// exits. Marks every open NPU device file close-on-exec.
+void CloseNpuOnExec() {
+  DIR* dir = opendir("/proc/self/fd");
+  if (dir == nullptr) return;
+  const int own = dirfd(dir);
+  while (const dirent* entry = readdir(dir)) {
+    char* end = nullptr;
+    const long fd = std::strtol(entry->d_name, &end, 10);
+    if (end == entry->d_name || *end != '\0' || fd == own) continue;
+    const std::string link = absl::StrCat("/proc/self/fd/", entry->d_name);
+    char target[64];
+    const ssize_t n = readlink(link.c_str(), target, sizeof(target) - 1);
+    if (n <= 0) continue;
+    target[n] = '\0';
+    if (!absl::StartsWith(target, "/dev/accel/")) continue;
+    const int flags = fcntl(static_cast<int>(fd), F_GETFD);
+    if (flags >= 0 && !(flags & FD_CLOEXEC)) {
+      fcntl(static_cast<int>(fd), F_SETFD, flags | FD_CLOEXEC);
+    }
+  }
+  closedir(dir);
+}
+
+}  // namespace
+
 void ZenzModel::Impl::OpenNpu(const std::string& gguf_path,
                               const std::string& root) {
   auto exists = [](const std::string& path) {
@@ -784,6 +820,7 @@ void ZenzModel::Impl::OpenNpu(const std::string& gguf_path,
     } else if (!LoadNpuWeights(n.get(), gguf_path, &error)) {
       // (error set)
     } else {
+      CloseNpuOnExec();
       n->n_slots = n_slots(n->npu);
       n->n_ctx = n_ctx(n->npu);
       n->tokens.resize(n->n_slots);
