@@ -40,6 +40,7 @@
 #include "absl/log/check.h"
 #include "absl/random/random.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "base/file/temp_dir.h"
 #include "base/file_stream.h"
@@ -224,6 +225,10 @@ TEST_F(UserDictionaryStorageTest, ExportTest) {
     // "名詞"
     entry->set_pos(UserDictionary::NOUN);
     entry->set_comment(prefix + "comment");
+    // Mozc Zen: the priority goes through the export too.
+    using Entry = UserDictionaryStorage::UserDictionaryEntry;
+    if (i % 3 == 1) entry->set_priority(Entry::LOW);
+    if (i % 3 == 2) entry->set_priority(Entry::HIGH);
   }
 
   TempDirectory temp_dir = testing::MakeTempDirectoryOrDie();
@@ -244,6 +249,12 @@ TEST_F(UserDictionaryStorageTest, ExportTest) {
     ifs.read(&file_string[0], file_string.size());
     ifs.close();
   }
+  // Mozc's four columns, and a fifth for a priority other than 中.
+  EXPECT_TRUE(absl::StrContains(file_string, "0key\t0value\t名詞\t0comment\n"));
+  EXPECT_TRUE(
+      absl::StrContains(file_string, "1key\t1value\t名詞\t1comment\t低\n"));
+  EXPECT_TRUE(
+      absl::StrContains(file_string, "2key\t2value\t名詞\t2comment\t高\n"));
   user_dictionary::StringTextLineIterator iter(file_string);
 
   UserDictionaryStorage::UserDictionary dic2;

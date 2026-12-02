@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -278,6 +279,41 @@ TEST(UserDictionaryImporter, ImportFromCommentTextTest) {
     EXPECT_EQ(user_dic.entries(2).value(), "鈴木");
     EXPECT_EQ(user_dic.entries(2).pos(),
               user_dictionary::UserDictionary::PERSONAL_NAME);
+  }
+}
+
+// Mozc Zen: the priority as a fifth column of Mozc's format (低 / 中 / 高;
+// anything else, or none, is 中); other formats have none.
+TEST(UserDictionaryImporter, ImportPriorityTest) {
+  using Entry = user_dictionary::UserDictionary::Entry;
+  constexpr absl::string_view kInput =
+      "きょうと\t京都\t名詞\t\t高\n"
+      "おおさか\t大阪\t地名\tコメント\t低\n"
+      "なら\t奈良\t地名\tコメント\t中\n"
+      "こうべ\t神戸\t地名\tコメント\n"
+      "すずき\t鈴木\t人名\t\tなにか\n";
+  {
+    StringTextLineIterator iter(kInput);
+    user_dictionary::UserDictionary user_dic;
+    EXPECT_OK(ImportFromTextLineIterator(MOZC, &iter, &user_dic));
+    ASSERT_EQ(user_dic.entries_size(), 5);
+    EXPECT_EQ(user_dic.entries(0).priority(), Entry::HIGH);
+    EXPECT_EQ(user_dic.entries(1).priority(), Entry::LOW);
+    EXPECT_EQ(user_dic.entries(1).comment(), "コメント");
+    for (int i = 2; i < 5; ++i) {
+      EXPECT_FALSE(user_dic.entries(i).has_priority());
+      EXPECT_EQ(user_dic.entries(i).priority(), Entry::MEDIUM);
+    }
+  }
+  {
+    const std::string kMsImeInput(absl::StrCat("!Microsoft IME\n", kInput));
+    StringTextLineIterator iter(kMsImeInput);
+    user_dictionary::UserDictionary user_dic;
+    EXPECT_OK(ImportFromTextLineIterator(MSIME, &iter, &user_dic));
+    ASSERT_EQ(user_dic.entries_size(), 5);
+    for (const Entry& entry : user_dic.entries()) {
+      EXPECT_EQ(entry.priority(), Entry::MEDIUM);
+    }
   }
 }
 

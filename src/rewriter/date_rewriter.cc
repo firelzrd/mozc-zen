@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -1635,7 +1636,7 @@ std::vector<std::string> GetExtraFormats(
   cb.OnToken([&](absl::string_view key, absl::string_view actual_key,
                  const dictionary::Token& token) {
     using enum dictionary::DictionaryInterface::Callback::ResultType;
-    if (token.attributes != dictionary::Token::USER_DICTIONARY) {
+    if (!(token.attributes & dictionary::Token::USER_DICTIONARY)) {
       return TRAVERSE_CONTINUE;
     }
     extra_formats.push_back(ConvertExtraFormat(token.value));

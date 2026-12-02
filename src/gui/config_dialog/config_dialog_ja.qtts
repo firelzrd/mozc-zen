@@ -883,8 +883,8 @@
         <translation>なし</translation>
     </message>
     <message>
-        <source>Could not ask the input method to clear the history. To clear it by hand, quit fcitx5 and delete segment.db, boundary.db and .history.db in %1.</source>
-        <translation>入力メソッドに学習履歴の消去を依頼できませんでした。手動で消去するには、fcitx5 を終了してから %1 にある segment.db、boundary.db、.history.db を削除してください。</translation>
+        <source>Could not ask the input method to clear the history. To clear it by hand, quit fcitx5 and delete segment.db, boundary.db, .history.db and zen_learning.db in %1.</source>
+        <translation>入力メソッドに学習履歴の消去を依頼できませんでした。手動で消去するには、fcitx5 を終了してから %1 にある segment.db、boundary.db、.history.db、zen_learning.db を削除してください。</translation>
     </message>
     <message>
         <location filename="config_dialog.cc" line="764"/>

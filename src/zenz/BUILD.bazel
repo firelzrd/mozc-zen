@@ -264,6 +264,8 @@ mozc_cc_test(
         ":zenz_model",
         ":zenz_supplemental_model",
         "//converter:inner_segment",
+        "//dictionary:dictionary_token",
+        "//zen/learning:fake_user_dictionary",
         "@com_google_absl//absl/strings",
         "//prediction:result",
         "//protocol:commands_cc_proto",

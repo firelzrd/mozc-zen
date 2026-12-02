@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -44,12 +45,16 @@ struct RawEntry {
   std::string value;
   std::string pos;  // Mozc extension: pos can encode locale. e.g. 名詞:en
   std::string comment;
+  // Mozc Zen: the priority (user_dictionary::GetStringPriority), a fifth
+  // column of Mozc's format that other IMEs and Mozc ignore; empty: 中.
+  std::string priority;
 
   void Clear() {
     key.clear();
     value.clear();
     pos.clear();
     comment.clear();
+    priority.clear();
   }
 };
 

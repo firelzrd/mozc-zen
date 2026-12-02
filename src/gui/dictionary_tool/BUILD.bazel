@@ -136,6 +136,25 @@ mozc_cc_library(
     ],
 )
 
+# The priority column's rules (Mozc Zen).
+mozc_cc_library(
+    name = "entry_priority",
+    srcs = ["entry_priority.cc"],
+    hdrs = ["entry_priority.h"],
+    deps = ["//protocol:user_dictionary_storage_cc_proto"],
+)
+
+mozc_cc_test(
+    name = "entry_priority_test",
+    size = "small",
+    srcs = ["entry_priority_test.cc"],
+    deps = [
+        ":entry_priority",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "//testing:gunit_main",
+    ],
+)
+
 mozc_cc_test(
     name = "dictionary_search_index_test",
     size = "small",
@@ -154,6 +173,7 @@ mozc_cc_qt_library(
         "dictionary_tool_libmain.cc",
         "find_dialog.cc",
         "import_dialog.cc",
+        "priority_delegate.cc",
         "zero_width_splitter.cc",
         ":moc_dictionary_content_table_widget",
         ":moc_dictionary_tool",
@@ -167,6 +187,7 @@ mozc_cc_qt_library(
         "dictionary_tool.h",
         "find_dialog.h",
         "import_dialog.h",
+        "priority_delegate.h",
         "zero_width_splitter.h",
         ":uic_dictionary_tool",
         ":uic_find_dialog",
@@ -174,6 +195,7 @@ mozc_cc_qt_library(
     ],
     deps = [
         ":dictionary_search_index",
+        ":entry_priority",
         "//base:file_stream",
         "//base:file_util",
         "//base:port",

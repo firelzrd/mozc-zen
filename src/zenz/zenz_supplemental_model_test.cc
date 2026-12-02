@@ -42,11 +42,13 @@
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
 #include "converter/inner_segment.h"
+#include "dictionary/dictionary_token.h"
 #include "prediction/result.h"
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
 #include "testing/gunit.h"
+#include "zen/learning/fake_user_dictionary.h"
 #include "zenz/learned_bias.h"
 
 namespace mozc::zenz {
@@ -192,6 +194,43 @@ TEST(ZenzSupplementalModelTest, MozcSegments) {
   single.value = "歩美";
   EXPECT_EQ(ZenzSupplementalModel::MozcSegments(single),
             (std::vector<MozcSegment>{{0, "あゆみ"}}));
+}
+
+// The user words KeepUserWords puts back: where Mozc's conversion has one
+// as a segment's content word, but not one of low priority (§7.5).
+TEST(ZenzSupplementalModelTest, UserWordSpansLeaveOutLowPriority) {
+  using dictionary::Token;
+  prediction::Result base;
+  base.key = "あゆみちゃんがわらう";
+  base.value = "歩美ちゃんが笑う";
+  base.inner_segment_boundary =
+      converter::InnerSegmentBoundaryBuilder()
+          .Add(std::string("あゆみちゃんが").size(),
+               std::string("歩美ちゃんが").size(),
+               std::string("あゆみ").size(), std::string("歩美").size())
+          .Add(std::string("わらう").size(), std::string("笑う").size(),
+               std::string("わらう").size(), std::string("笑う").size())
+          .Build(base.key, base.value);
+  auto word = [](Token::AttributesBitfield priority) {
+    return Token("あゆみ", "歩美", 0, 1, 1, Token::USER_DICTIONARY | priority);
+  };
+  ZenzSupplementalModel zenz(nullptr, ZenzSupplementalModel::Options());
+  zen::FakeUserDictionary user_dictionary;
+  zenz.SetDictionaries(&user_dictionary, nullptr);
+  for (const Token::AttributesBitfield priority :
+       {Token::NONE, Token::USER_PRIORITY_HIGH}) {
+    user_dictionary.SetWords({word(priority)});
+    const std::vector<composer::SpokenSpan> spans = zenz.UserWordSpans(base);
+    ASSERT_EQ(spans.size(), 1);
+    EXPECT_EQ(spans[0].start, 0);
+    EXPECT_EQ(spans[0].reading, "あゆみ");
+    EXPECT_EQ(spans[0].value, "歩美");
+  }
+  user_dictionary.SetWords({word(Token::USER_PRIORITY_LOW)});
+  EXPECT_TRUE(zenz.UserWordSpans(base).empty());
+  // The same word of low and of medium priority: kept.
+  user_dictionary.SetWords({word(Token::USER_PRIORITY_LOW), word(Token::NONE)});
+  EXPECT_EQ(zenz.UserWordSpans(base).size(), 1);
 }
 
 TEST(ZenzSupplementalModelTest, KeepsTheLearnedBias) {

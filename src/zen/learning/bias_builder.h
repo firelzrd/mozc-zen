@@ -46,9 +46,10 @@ namespace mozc::zen {
 // (PosMatcher::IsUniqueNoun), else kDictionary; no original, not
 // triggered, no context. The words conversion uses: those LookupExact
 // gives (UserDictionaryInterface::GetWords; no suggestion-only words), but
-// not those a suppression word suppresses. One entry per reading and
-// surface (kName if any of its tokens is a proper noun), in the
-// dictionary's order.
+// not those a suppression word suppresses, nor those of low priority
+// (§7.5); those of high priority are forced (LearnedEntry::forced). One
+// entry per reading and surface (kName if any of its tokens is a proper
+// noun, forced if any is of high priority), in the dictionary's order.
 std::vector<zenz::LearnedEntry> UserDictionaryEntries(
     const dictionary::UserDictionaryInterface& user_dictionary,
     dictionary::PosMatcher pos_matcher);

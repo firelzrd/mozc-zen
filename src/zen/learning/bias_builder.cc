@@ -54,6 +54,9 @@ std::vector<zenz::LearnedEntry> UserDictionaryEntries(
         user_dictionary.IsSuppressedEntry(word.key, word.value)) {
       continue;
     }
+    // Low priority (§7.5): not pushed.
+    if (word.attributes & dictionary::Token::USER_PRIORITY_LOW) continue;
+    const bool forced = word.attributes & dictionary::Token::USER_PRIORITY_HIGH;
     const zenz::LearnedKind kind = pos_matcher.IsUniqueNoun(word.lid)
                                        ? zenz::LearnedKind::kName
                                        : zenz::LearnedKind::kDictionary;
@@ -61,12 +64,14 @@ std::vector<zenz::LearnedEntry> UserDictionaryEntries(
         index.try_emplace(std::make_pair(word.key, word.value), entries.size());
     if (!added) {
       if (kind == zenz::LearnedKind::kName) entries[it->second].kind = kind;
+      entries[it->second].forced |= forced;
       continue;
     }
     zenz::LearnedEntry& entry = entries.emplace_back();
     entry.reading = std::move(word.key);
     entry.surface = std::move(word.value);
     entry.kind = kind;
+    entry.forced = forced;
   }
   return entries;
 }

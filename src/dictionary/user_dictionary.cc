@@ -111,6 +111,8 @@ uint64_t FingerprintIds(const absl::flat_hash_set<uint64_t>& ids) {
 // +---------------------------------------+
 // | value_len (uint16_t, 2 bytes)         |
 // +---------------------------------------+
+// | priority (uint8_t, 1 byte)            |
+// +---------------------------------------+
 // | key (key_len bytes)                   |
 // +---------------------------------------+
 // | value (value_len bytes)               |
@@ -119,7 +121,7 @@ uint64_t FingerprintIds(const absl::flat_hash_set<uint64_t>& ids) {
 // +---------------------------------------+
 class UserDictionary::TokensIndex {
  public:
-  static constexpr size_t kTokenHeaderSize = 7;
+  static constexpr size_t kTokenHeaderSize = 8;
 
   // Lightweight zero-copy view over a serialized token entry.
   class Token {
@@ -135,6 +137,10 @@ class UserDictionary::TokensIndex {
     }
     uint16_t value_len() const {
       return LoadUnaligned<uint16_t>(data_.data() + 5);
+    }
+    user_dictionary::UserDictionary::Entry::Priority priority() const {
+      return static_cast<user_dictionary::UserDictionary::Entry::Priority>(
+          data_[7]);
     }
 
     absl::string_view key() const {
@@ -193,6 +199,16 @@ class UserDictionary::TokensIndex {
     token->value = user_pos_token.value();
     token->lid = token->rid = user_pos_token.id();
     token->attributes = mozc::dictionary::Token::USER_DICTIONARY;
+    switch (user_pos_token.priority()) {
+      case user_dictionary::UserDictionary::Entry::LOW:
+        token->attributes |= mozc::dictionary::Token::USER_PRIORITY_LOW;
+        break;
+      case user_dictionary::UserDictionary::Entry::HIGH:
+        token->attributes |= mozc::dictionary::Token::USER_PRIORITY_HIGH;
+        break;
+      case user_dictionary::UserDictionary::Entry::MEDIUM:
+        break;
+    }
 
     // * Overwrites POS ids.
     // Actual pos id of suggestion-only candidates are 名詞-サ変.
@@ -316,8 +332,10 @@ class UserDictionary::TokensIndex {
 
   bool HasSuppressedEntries() const { return !suppression_set_.empty(); }
 
-  static std::string SerializeToken(const UserPos::Token& token,
-                                    absl::string_view comment) {
+  static std::string SerializeToken(
+      const UserPos::Token& token, absl::string_view comment,
+      user_dictionary::UserDictionary::Entry::Priority priority =
+          user_dictionary::UserDictionary::Entry::MEDIUM) {
     DCHECK_LE(token.key.size(), std::numeric_limits<uint16_t>::max());
     DCHECK_LE(token.value.size(), std::numeric_limits<uint16_t>::max());
     std::string buf(kTokenHeaderSize + token.key.size() + token.value.size() +
@@ -329,6 +347,7 @@ class UserDictionary::TokensIndex {
     StoreUnaligned<uint16_t>(static_cast<uint16_t>(token.key.size()), ptr + 3);
     StoreUnaligned<uint16_t>(static_cast<uint16_t>(token.value.size()),
                              ptr + 5);
+    ptr[7] = static_cast<char>(priority);
     ptr += kTokenHeaderSize;
     ptr = absl::c_copy(token.key, ptr);
     ptr = absl::c_copy(token.value, ptr);
@@ -449,7 +468,8 @@ class UserDictionary::TokensIndex {
           absl::StripAsciiWhitespace(entry.comment());
       for (const auto& token :
            user_pos_.GetTokens(reading, entry.value(), entry.pos())) {
-        serialized_tokens->push_back(SerializeToken(token, comment));
+        serialized_tokens->push_back(
+            SerializeToken(token, comment, entry.priority()));
       }
     }
   }
