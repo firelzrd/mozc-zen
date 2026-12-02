@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -32,6 +33,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <memory>
 
 #include "client/client_interface.h"
@@ -57,6 +59,9 @@ class TipPrivateContext {
   ~TipPrivateContext();
 
   void EnsureInitialized();
+  // Takes the config snapshot again unless it is of `generation` already
+  // (ConfigSnapshot::Refresh()).
+  void UpdateConfig(uint64_t generation);
   client::ClientInterface* GetClient();
   SurrogatePairObserver* GetSurrogatePairObserver();
   TipUiElementManager* GetUiElementManager();
@@ -70,6 +75,8 @@ class TipPrivateContext {
   InputBehavior* mutable_input_behavior();
 
  private:
+  void ApplyConfigSnapshot();
+
   class InternalState;
   std::unique_ptr<InternalState> state_;
 };

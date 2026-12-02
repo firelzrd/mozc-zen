@@ -59,6 +59,7 @@
 #include "base/win32/hresultor.h"
 #include "base/win32/win_util.h"
 #include "protocol/commands.pb.h"
+#include "win32/base/config_snapshot.h"
 #include "win32/base/win32_window_util.h"
 #include "win32/tip/tip_display_attributes.h"
 #include "win32/tip/tip_dll_module.h"
@@ -721,6 +722,7 @@ class TipTextServiceImpl
   STDMETHODIMP OnSetFocus(ITfDocumentMgr* focused,
                           ITfDocumentMgr* previous) override {
     GetThreadContext()->IncrementFocusRevision();
+    RefreshConfig();
     OnDocumentMgrChanged(focused);
     return S_OK;
   }
@@ -736,6 +738,7 @@ class TipTextServiceImpl
   // ITfThreadFocusSink
   STDMETHODIMP OnSetThreadFocus() override {
     EnsureKanaLockUnlocked();
+    RefreshConfig();
 
     // A temporary workaround for b/24793812.  When previous attempt to
     // establish conection failed, retry again as if this was the first attempt.
@@ -1099,6 +1102,22 @@ class TipTextServiceImpl
   }
 
   void UninitPrivateContexts() { private_context_map_.clear(); }
+
+  // Takes a changed config (the settings tool saved it) into this thread's
+  // contexts when the app or a document gets the focus: the keys sent to the
+  // server while the IME is off and the rest of ConfigSnapshot, and the Zen
+  // settings (TipZenKeys reads them again at the next key).
+  void RefreshConfig() {
+    const uint64_t generation = ConfigSnapshot::Refresh();
+    if (generation == config_generation_) {
+      return;
+    }
+    config_generation_ = generation;
+    for (auto& entry : private_context_map_) {
+      entry.second->get()->UpdateConfig(generation);
+    }
+    GetThreadContext()->zen().settings_read_ms = 0;
+  }
 
   TipPrivateContext* GetFocusedPrivateContext() {
     wil::com_ptr_nothrow<ITfDocumentMgr> focused_document;
@@ -1545,6 +1564,8 @@ class TipTextServiceImpl
                           std::unique_ptr<PrivateContextWrapper>,
                           ComPtrHash<ITfContext>>;
   PrivateContextMap private_context_map_;
+  // The generation of the config snapshot RefreshConfig() last applied.
+  uint64_t config_generation_ = 0;
   PreservedKeyMap preserved_key_map_;
   std::unique_ptr<TipThreadContext> thread_context_;
   HWND task_window_handle_;

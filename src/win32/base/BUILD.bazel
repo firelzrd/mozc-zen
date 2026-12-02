@@ -50,10 +50,19 @@ mozc_cc_library(
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
+        "//base:config_file_stream",
+        "//base:file_util",
         "//base:system_util",
+        "//base/win32:wide_char",
         "//config:config_handler",
         "//protocol:config_cc_proto",
         "//session:key_info_util",
+        "//zen:file_change_check",
+        "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/base:no_destructor",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings:str_format",
+        "@com_google_absl//absl/synchronization",
     ],
 )
 

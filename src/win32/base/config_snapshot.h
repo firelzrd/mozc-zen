@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -30,6 +31,7 @@
 #ifndef MOZC_WIN32_BASE_CONFIG_SNAPSHOT_H_
 #define MOZC_WIN32_BASE_CONFIG_SNAPSHOT_H_
 
+#include <cstdint>
 #include <vector>
 
 #include "session/key_info_util.h"
@@ -37,6 +39,9 @@
 namespace mozc {
 namespace win32 {
 
+// What the TIP takes from the config (config1.db) itself, shared by the
+// threads of a process. It is read at the first Get() and again by Refresh()
+// when the file changed (the server replaces it on each change).
 class ConfigSnapshot {
  public:
   struct Info {
@@ -44,6 +49,8 @@ class ConfigSnapshot {
     bool use_keyboard_to_change_preedit_method;
     bool use_mode_indicator;
     std::vector<KeyInformation> direct_mode_keys;
+    // Changes with each new snapshot (never 0 once read).
+    uint64_t generation;
     Info();
   };
 
@@ -52,6 +59,11 @@ class ConfigSnapshot {
   ConfigSnapshot& operator=(const ConfigSnapshot&) = delete;
 
   static bool Get(Info* info);
+
+  // Rereads the config when config1.db changed since it was last read and
+  // returns the generation of the snapshot. Costs a stat of the file when
+  // nothing changed; for focus changes, not for each key. Thread-safe.
+  static uint64_t Refresh();
 };
 
 }  // namespace win32

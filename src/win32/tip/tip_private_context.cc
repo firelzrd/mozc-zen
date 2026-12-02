@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -31,6 +32,7 @@
 
 #include <msctf.h>
 
+#include <cstdint>
 #include <memory>
 
 #include "client/client.h"
@@ -63,6 +65,8 @@ class TipPrivateContext::InternalState {
   InputBehavior input_behavior_;
   TipUiElementManager ui_element_manager_;
   VKBackBasedDeleter deleter_;
+  // The generation of the config snapshot in input_behavior_.
+  uint64_t config_generation_ = 0;
 };
 
 TipPrivateContext::TipPrivateContext()
@@ -86,6 +90,16 @@ void TipPrivateContext::EnsureInitialized() {
   }
 
   // Try to reflect the current config to the IME behavior.
+  ApplyConfigSnapshot();
+}
+
+void TipPrivateContext::UpdateConfig(uint64_t generation) {
+  if (generation != state_->config_generation_) {
+    ApplyConfigSnapshot();
+  }
+}
+
+void TipPrivateContext::ApplyConfigSnapshot() {
   ConfigSnapshot::Info snapshot;
   if (ConfigSnapshot::Get(&snapshot)) {
     auto* behavior = &state_->input_behavior_;
@@ -95,6 +109,7 @@ void TipPrivateContext::EnsureInitialized() {
     behavior->use_mode_indicator = snapshot.use_mode_indicator;
     behavior->direct_mode_keys = snapshot.direct_mode_keys;
     behavior->initialized = true;
+    state_->config_generation_ = snapshot.generation;
   }
 }
 
