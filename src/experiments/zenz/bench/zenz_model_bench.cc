@@ -32,12 +32,14 @@
 // (ConvertGreedy per character, with left context) and Space (beam search).
 //
 //   zenz_model_bench MODEL TSV [--threads=N] [--items=N] [--beam=N]
-//                    [--passes=N] [--out=FILE] [--gpu]
+//                    [--passes=N] [--out=FILE] [--gpu] [--fixed-threads]
 //
 // Each pass runs all items; statistics are printed per pass (the first pass
 // includes llama.cpp's lazy GPU pipeline creation), outputs of the last pass
 // go to FILE.
 // TSV rows: left context, reading (katakana), ... (tools/ajimee.tsv).
+// --fixed-threads keeps N threads under load (the product scales them to
+// the free CPUs: zenz/cpu_load.h).
 // --gpu is the product's GPU acceleration: with run-time loaded backends
 // (build.sh), the Vulkan backend next to libllama is loaded and the model
 // runs on its GPU; a static llama.cpp runs on the CPU only.
@@ -119,7 +121,7 @@ int main(int argc, char** argv) {
   }
   const std::string model_path = argv[1];
   int threads = 4, items = 1000, beam = 5, passes = 1;
-  bool gpu = false;
+  bool gpu = false, fixed_threads = false;
   std::string out_path;
   for (int i = 3; i < argc; ++i) {
     const std::string a = argv[i];
@@ -129,6 +131,7 @@ int main(int argc, char** argv) {
     else if (a.rfind("--passes=", 0) == 0) passes = std::atoi(a.c_str() + 9);
     else if (a.rfind("--out=", 0) == 0) out_path = a.substr(6);
     else if (a == "--gpu") gpu = true;
+    else if (a == "--fixed-threads") fixed_threads = true;
   }
   struct Row { std::string left, reading; };
   std::vector<Row> rows;
@@ -150,6 +153,7 @@ int main(int argc, char** argv) {
   mozc::zenz::ZenzModel::Options opt;
   opt.n_threads = threads;
   opt.gpu = gpu;
+  opt.adapt_threads = !fixed_threads;
   if (const char* npu = std::getenv("MOZC_ZENZ_NPU"); npu && *npu) {
     opt.npu = true;
     opt.npu_root = npu;
