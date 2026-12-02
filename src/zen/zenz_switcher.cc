@@ -39,6 +39,8 @@
 
 #include "absl/log/log.h"
 #include "absl/strings/string_view.h"
+#include "engine/commit_record.h"
+#include "request/conversion_request.h"
 #include "zen/learning/zen_learning.h"
 
 namespace mozc {
@@ -192,6 +194,11 @@ void ZenzSwitcher::ClearHistoryEntry(absl::string_view key,
 
 void ZenzSwitcher::UserDictionaryReloading() {
   if (learning_ != nullptr) learning_->CheckUserDictionary();
+}
+
+void ZenzSwitcher::Learn(const ConversionRequest& request,
+                         const engine::CommitRecord& record) const {
+  if (learning_ != nullptr) learning_->RecordCommit(request, record);
 }
 
 bool ZenzSwitcher::IsBackgroundBusy() const {

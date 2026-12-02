@@ -202,7 +202,9 @@ mozc_cc_library(
     deps = [
         ":bias_builder",
         ":classifier",
+        ":correction_detector",
         ":learned_store",
+        "//engine:commit_record",
         "//base:config_file_stream",
         "//base:file_util",
         "//dictionary:dictionary_interface",
@@ -232,6 +234,7 @@ mozc_cc_test(
         "//data_manager/testing:mock_data_manager",
         "//dictionary:dictionary_token",
         "//dictionary:pos_matcher",
+        "//engine:commit_record",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
         "//request:conversion_request",

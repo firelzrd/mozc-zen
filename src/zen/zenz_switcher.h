@@ -56,6 +56,7 @@
 
 #include "absl/strings/string_view.h"
 #include "dictionary/dictionary_interface.h"
+#include "engine/commit_record.h"
 #include "engine/supplemental_model_interface.h"
 #include "prediction/result.h"
 #include "request/conversion_request.h"
@@ -123,6 +124,8 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   void ClearHistoryEntry(absl::string_view key,
                          absl::string_view value) override;
   void UserDictionaryReloading() override;
+  void Learn(const ConversionRequest& request,
+             const engine::CommitRecord& record) const override;
 
   // How many times a model (or none) was put in use; for tools and tests.
   uint64_t installs() const { return installs_.load(); }

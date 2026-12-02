@@ -46,6 +46,7 @@
 #include "data_manager/testing/mock_data_manager.h"
 #include "dictionary/dictionary_token.h"
 #include "dictionary/pos_matcher.h"
+#include "engine/commit_record.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
@@ -198,6 +199,70 @@ TEST_F(ZenLearningTest, NothingRecordedWhereMozcLearnsNothing) {
       learning->Record(Request(config_), Fix("きかい", "機械", "機械")));
   EXPECT_TRUE(learning->store().GetSnapshot().entries.empty());
   EXPECT_EQ(learning->store().generation(), 0);
+}
+
+// A commit (zenz_learning.md §2): the corrections it makes.
+engine::CommitRecord CorrectedCommit() {
+  engine::CommitRecord record;
+  record.shown = {{"きかいを", "機会を", {true, true, true}},
+                  {"とめる", "止める", {true, true, true}}};
+  record.committed = {{"きかいを", "機械を"}, {"とめる", "止める"}};
+  record.history = {"工場の"};
+  record.preceding_text = "この工場の";
+  return record;
+}
+
+TEST_F(ZenLearningTest, ACommitsCorrectionsAreRecorded) {
+  auto learning = Make();
+  WaitForInstall(1);
+  EXPECT_EQ(learning->RecordCommit(Request(config_), CorrectedCommit()), 1);
+  const LearnedStore::Snapshot snapshot = learning->store().GetSnapshot();
+  ASSERT_EQ(snapshot.entries.size(), 1);
+  const LearnedEntry& entry = snapshot.entries[0];
+  EXPECT_EQ(std::tie(entry.reading, entry.original, entry.surface),
+            std::make_tuple("きかい", "機会", "機械"));
+  ASSERT_EQ(entry.contexts.size(), 1);
+  EXPECT_EQ(entry.contexts[0].left, "工場の");
+  EXPECT_EQ(entry.contexts[0].right, "をとめる");
+  // What was shown, committed as it was: nothing.
+  engine::CommitRecord unchanged = CorrectedCommit();
+  unchanged.committed[0].surface = "機会を";
+  EXPECT_EQ(learning->RecordCommit(Request(config_), unchanged), 0);
+}
+
+TEST_F(ZenLearningTest, NoCommitDetectedWhereMozcLearnsNothing) {
+  auto learning = Make();
+  WaitForInstall(1);
+  config::Config incognito;
+  incognito.set_incognito_mode(true);
+  EXPECT_EQ(learning->RecordCommit(Request(incognito), CorrectedCommit()), 0);
+  config::Config read_only;
+  read_only.set_history_learning_level(config::Config::READ_ONLY);
+  EXPECT_EQ(learning->RecordCommit(Request(read_only), CorrectedCommit()), 0);
+  composer::Composer password;
+  password.SetInputFieldType(commands::Context::PASSWORD);
+  EXPECT_EQ(learning->RecordCommit(ConversionRequestBuilder()
+                                       .SetConfig(config_)
+                                       .SetRequest(request_)
+                                       .SetComposer(password)
+                                       .Build(),
+                                   CorrectedCommit()),
+            0);
+  EXPECT_TRUE(learning->store().GetSnapshot().entries.empty());
+  EXPECT_EQ(learning->store().generation(), 0);
+}
+
+// The engine's commits reach the learning through ZenzSwitcher (the
+// supplemental model's Learn), also while no model is in use.
+TEST_F(ZenLearningTest, CommitsThroughTheSwitcher) {
+  ZenzSwitcher switcher([](const ZenzEngineSettings&) {
+    return std::unique_ptr<ZenzSwitcher::Model>();
+  });
+  switcher.Learn(Request(config_), CorrectedCommit());  // no learning: none
+  switcher.SetLearning(Make());
+  WaitForInstall(1);
+  switcher.Learn(Request(config_), CorrectedCommit());
+  EXPECT_EQ(switcher.learning()->store().GetSnapshot().entries.size(), 1);
 }
 
 TEST_F(ZenLearningTest, DeleteAndClear) {

@@ -148,6 +148,7 @@ mozc_cc_library(
         ":engine_reloader",
         ":engine_settings",
         "//dictionary:dictionary_interface",
+        "//engine:commit_record",
         "//engine:supplemental_model_interface",
         "//prediction:result",
         "//request:conversion_request",

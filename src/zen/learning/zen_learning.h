@@ -51,6 +51,7 @@
 #include "absl/strings/string_view.h"
 #include "dictionary/dictionary_interface.h"
 #include "dictionary/pos_matcher.h"
+#include "engine/commit_record.h"
 #include "request/conversion_request.h"
 #include "zen/engine_reloader.h"
 #include "zen/file_change_check.h"
@@ -104,6 +105,11 @@ class ZenLearning {
   // dictionaries, LookupLid, unless given) and stored if it is learned.
   // Returns whether it was stored.
   bool Record(const ConversionRequest& request, Correction correction);
+  // Learns the corrections of the commit `record` made under `request`
+  // (§2: DetectCorrections), each as Record: nothing is detected when
+  // MayLearn(request) is false. Returns how many were stored.
+  int RecordCommit(const ConversionRequest& request,
+                   const engine::CommitRecord& record);
   // A candidate deleted from the history (Converter::
   // DeleteCandidateFromHistory): the corrections to it are forgotten.
   void DeleteSurface(absl::string_view reading, absl::string_view surface);
