@@ -31,11 +31,15 @@
 
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/str_join.h"
+#include "base/util.h"
 #include "testing/gunit.h"
+#include "zenz/reading_alignment.h"
 
 namespace mozc::zenz {
 namespace {
@@ -92,6 +96,31 @@ TEST(ZenzModelTest, FinishedSearchSurvivesOtherCalls) {
   // Only the latest search is kept.
   model->Convert(kLeft, "", kReading, 4);
   EXPECT_EQ(model->BeamSearchesForTest(), 5);
+}
+
+// For がからのときに, the small and xsmall models write "が辛" and then "い"
+// (辛い), which the reading does not go on with. The output goes on with
+// what does ("が辛の時に"), not ending at "が辛", which aligns only with 辛
+// standing for the rest of the reading. At every keystroke.
+TEST(ZenzModelTest, GreedyGoesOnWithTheReading) {
+  std::unique_ptr<ZenzModel> model = LoadModel();
+  if (model == nullptr) GTEST_SKIP() << "no $MOZC_ZENZ_TEST_MODEL";
+  std::vector<std::string> typed;  // one span per reading character
+  for (const char* c : {"が", "か", "ら", "の", "と", "き", "に"}) {
+    typed.push_back(c);
+    const std::string reading = absl::StrJoin(typed, "");
+    const ZenzModel::GreedyResult g = model->ConvertGreedy("", "", reading);
+    const std::optional<std::vector<AlignedSpan>> spans =
+        AlignToSpans(reading, g.value, typed);
+    ASSERT_TRUE(spans.has_value()) << reading << " -> " << g.value;
+    for (const AlignedSpan& span : *spans) {
+      // No character for more than three reading characters.
+      EXPECT_FALSE(Util::CharsLen(span.value) == 1 &&
+                   Util::CharsLen(span.key) > 3)
+          << reading << " -> " << g.value << ": " << span.value << " for "
+          << span.key;
+    }
+  }
 }
 
 }  // namespace
