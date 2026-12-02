@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -208,6 +209,35 @@ TEST(ReverseConverterTest, ReverseConvert) {
     ASSERT_EQ(segments.conversion_segment(0).candidates_size(), 1);
     EXPECT_EQ(segments.conversion_segment(0).candidate(0).value, kInputHalf);
   }
+}
+
+// Mozc Zen (docs/design_doc/voice_segments.md §5 ①): each phrase's first
+// candidate tells where its content word ends, in the surface (the key) and
+// in the reading (the value), as in a conversion.
+TEST(ReverseConverterTest, ReverseConvertKeepsContentBoundaries) {
+  std::unique_ptr<const engine::Modules> modules =
+      engine::Modules::Create(std::make_unique<testing::MockDataManager>())
+          .value();
+  const ImmutableConverter immutable_converter(*modules);
+  const converter::ReverseConverter reverse_converter(immutable_converter);
+  constexpr absl::string_view kInput = "私の名前は";
+  Segments segments;
+  segments.add_segment()->set_key(kInput);
+  ASSERT_TRUE(reverse_converter.ReverseConvert(kInput, &segments));
+  ASSERT_EQ(segments.segments_size(), 2);
+  EXPECT_EQ(segments.conversion_segment(0).key(), "私の");
+  const converter::Candidate& first =
+      segments.conversion_segment(0).candidate(0);
+  EXPECT_EQ(first.key, "私の");
+  EXPECT_EQ(first.value, "わたしの");
+  EXPECT_EQ(first.content_key, "私");
+  EXPECT_EQ(first.content_value, "わたし");
+  const converter::Candidate& second =
+      segments.conversion_segment(1).candidate(0);
+  EXPECT_EQ(second.key, "名前は");
+  EXPECT_EQ(second.value, "なまえは");
+  EXPECT_EQ(second.content_key, "名前");
+  EXPECT_EQ(second.content_value, "なまえ");
 }
 
 }  // namespace mozc
