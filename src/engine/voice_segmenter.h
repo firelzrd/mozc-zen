@@ -56,12 +56,8 @@ std::optional<std::vector<live::ReversePhrase>> ReversePhrases(
     const ConverterInterface& converter, absl::string_view text);
 
 // The priority of a user dictionary word (zenz_learning.md §7.5) that is
-// not a suppression word.
-//
-// TODO(dict-priority): the per-word priority (低/中/高) is not in the user
-// dictionary yet (the branch dict-priority adds it); until it lands every
-// word is 中. Hook it up here: read the word's priority and map 低 to
-// kLow, 中 to kMid and 高 to kHigh.
+// not a suppression word: 低 and 高 as the dictionary marks them
+// (Token::USER_PRIORITY_LOW / HIGH), else 中.
 live::WordPriority UserWordPriority(const dictionary::Token& token);
 
 // The user dictionary's words as the voice segments look them up: a

@@ -63,14 +63,17 @@ class VoiceSegmenterTest : public testing::TestWithTempUserProfile {
 
   void LoadWords(
       const std::vector<std::tuple<std::string, std::string,
-                                   UserDictionary::PosType>>& words) {
+                                   UserDictionary::PosType>>& words,
+      const std::vector<UserDictionary::Entry::Priority>& priorities = {}) {
     user_dictionary::UserDictionaryStorage storage;
     UserDictionary* dictionary = storage.add_dictionaries();
-    for (const auto& [key, value, pos] : words) {
+    for (size_t i = 0; i < words.size(); ++i) {
+      const auto& [key, value, pos] = words[i];
       auto* entry = dictionary->add_entries();
       entry->set_key(key);
       entry->set_value(value);
       entry->set_pos(pos);
+      if (i < priorities.size()) entry->set_priority(priorities[i]);
     }
     engine_->GetModulesForTesting().GetUserDictionary().Load(storage);
   }
@@ -115,8 +118,7 @@ TEST_F(VoiceSegmenterTest, UserDictionaryWords) {
   }
   // Shortest first, a reading's words in the dictionary's order; a word
   // that is also a suppression word is kSuppressed; suppression words alone
-  // and suggestion-only words are not listed. Every word is 中 (until the
-  // dictionary has priorities).
+  // and suggestion-only words are not listed. Without a priority, 中.
   std::sort(found.begin(), found.begin() + 2);
   std::sort(found.begin() + 2, found.end());
   EXPECT_EQ(found, std::vector<std::string>({"まさ:政!", "まさ:雅",
@@ -147,6 +149,36 @@ TEST_F(VoiceSegmenterTest, SegmentVoiceResult) {
   EXPECT_EQ(segments[1].kind, live::VoiceSegment::Kind::kWord);
   EXPECT_EQ(segments[1].word_priority, live::WordPriority::kMid);
   EXPECT_EQ(segments[2].surface, "は");
+}
+
+// The dictionary's priority (zenz_learning.md §7.5): 低 is not put on a
+// voice result, 高 is (and wins over 中 of the same reading).
+TEST_F(VoiceSegmenterTest, Priorities) {
+  LoadWords({{"なまえ", "ナマエ", UserDictionary::NOUN},
+             {"なまえ", "NAME", UserDictionary::NOUN},
+             {"わたし", "ワタシ", UserDictionary::NOUN}},
+            {UserDictionary::Entry::MEDIUM, UserDictionary::Entry::HIGH,
+             UserDictionary::Entry::LOW});
+  const UserDictionaryWords words(*converter().GetUserDictionary());
+  std::vector<std::string> found;
+  for (const live::UserWord& word : words.LookupPrefix("なまえ")) {
+    found.push_back(word.surface +
+                    (word.priority == live::WordPriority::kHigh  ? ":高"
+                     : word.priority == live::WordPriority::kLow ? ":低"
+                                                                 : ":中"));
+  }
+  std::sort(found.begin(), found.end());
+  EXPECT_EQ(found, std::vector<std::string>({"NAME:高", "ナマエ:中"}));
+  ASSERT_EQ(words.LookupPrefix("わたし").size(), 1);
+  EXPECT_EQ(words.LookupPrefix("わたし")[0].priority,
+            live::WordPriority::kLow);
+  const std::vector<live::VoiceSegment> segments =
+      SegmentVoiceResult(converter(), "私の名前は");
+  ASSERT_EQ(segments.size(), 3);
+  EXPECT_EQ(segments[0].surface, "私の");  // 低: as recognized
+  EXPECT_EQ(segments[0].kind, live::VoiceSegment::Kind::kAsr);
+  EXPECT_EQ(segments[1].surface, "NAME");
+  EXPECT_EQ(segments[1].word_priority, live::WordPriority::kHigh);
 }
 
 }  // namespace

@@ -49,6 +49,7 @@
 #include "engine/modules.h"
 #include "engine/voice_segmenter.h"
 #include "live/voice_segments.h"
+#include "protocol/user_dictionary_storage.pb.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 
@@ -171,6 +172,68 @@ TEST_F(VoiceDictCasesTest, AllCases) {
   for (const auto& [category, count] : categories) {
     EXPECT_GE(count, 10) << category;
   }
+}
+
+// The same cases through Mozc's user dictionary (UserDictionaryWords, the
+// priorities as the dictionary keeps them), where the order of the words
+// does not decide (no two words of one reading: Mozc's dictionary orders
+// them otherwise than the case lists them).
+TEST_F(VoiceDictCasesTest, ThroughTheUserDictionary) {
+  std::unique_ptr<Engine> engine =
+      Engine::CreateEngine(
+          Modules::Create(std::make_unique<oss::OssDataManager>()).value())
+          .value();
+  const ConverterInterface& converter = *engine->GetConverter();
+  std::ifstream file(testing::GetSourceFileOrDie(
+      {"data", "test", "voice_segments", "voice_dict_cases.tsv"}));
+  ASSERT_TRUE(file.good());
+  int cases = 0, low = 0;
+  std::string line;
+  while (std::getline(file, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    const std::vector<std::string> f = absl::StrSplit(line, '\t');
+    ASSERT_EQ(f.size(), 5) << line;
+    const std::vector<UserWord> words = ParseWords(f[3]);
+    std::map<std::string, int> readings;
+    bool ordered = false;
+    for (const UserWord& word : words) {
+      ordered = ordered || ++readings[word.reading] > 1;
+    }
+    if (ordered) continue;
+    SCOPED_TRACE(absl::StrCat(f[0], " ", f[2]));
+    ++cases;
+    user_dictionary::UserDictionaryStorage storage;
+    user_dictionary::UserDictionary* dictionary = storage.add_dictionaries();
+    for (const UserWord& word : words) {
+      auto* entry = dictionary->add_entries();
+      entry->set_key(word.reading);
+      entry->set_value(word.surface);
+      entry->set_pos(user_dictionary::UserDictionary::NOUN);
+      switch (word.priority) {
+        case WordPriority::kSuppressed:
+          entry->set_pos(user_dictionary::UserDictionary::SUPPRESSION_WORD);
+          break;
+        case WordPriority::kLow:
+          entry->set_priority(user_dictionary::UserDictionary::Entry::LOW);
+          ++low;
+          break;
+        case WordPriority::kHigh:
+          entry->set_priority(user_dictionary::UserDictionary::Entry::HIGH);
+          break;
+        case WordPriority::kMid:
+          break;
+      }
+    }
+    engine->GetModulesForTesting().GetUserDictionary().Load(storage);
+    std::string shown;
+    for (absl::string_view text : absl::StrSplit(f[2], " + ")) {
+      if (!shown.empty()) shown += " + ";
+      shown += Show(SegmentVoiceResult(converter, text));
+    }
+    EXPECT_EQ(shown, f[4]);
+  }
+  EXPECT_GE(cases, 100);
+  EXPECT_GE(low, 10);
 }
 
 }  // namespace

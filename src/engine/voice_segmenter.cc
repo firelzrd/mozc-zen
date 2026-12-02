@@ -65,8 +65,12 @@ std::optional<std::vector<live::ReversePhrase>> ReversePhrases(
 }
 
 live::WordPriority UserWordPriority(const dictionary::Token& token) {
-  // TODO(dict-priority): the word's own priority once the dictionary has
-  // it (see the header).
+  if (token.attributes & dictionary::Token::USER_PRIORITY_LOW) {
+    return live::WordPriority::kLow;
+  }
+  if (token.attributes & dictionary::Token::USER_PRIORITY_HIGH) {
+    return live::WordPriority::kHigh;
+  }
   return live::WordPriority::kMid;
 }
 

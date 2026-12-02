@@ -444,7 +444,7 @@ mozc_cc_test(
 
 mozc_cc_test(
     name = "voice_dict_cases_test",
-    size = "medium",
+    size = "large",
     srcs = ["voice_dict_cases_test.cc"],
     data = ["//data/test/voice_segments:voice_dict_cases.tsv"],
     deps = [
@@ -454,6 +454,7 @@ mozc_cc_test(
         "//converter:converter_interface",
         "//data_manager/oss:oss_data_manager",
         "//live:voice_segments",
+        "//protocol:user_dictionary_storage_cc_proto",
         "//testing:gunit_main",
         "//testing:mozctest",
         "@com_google_absl//absl/strings",
