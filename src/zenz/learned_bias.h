@@ -92,9 +92,6 @@ struct ContextMatch {
 // `entry.contexts`, in order) says.
 double StrengthPolicy(const LearnedEntry& entry,
                       absl::Span<const ContextMatch> matches);
-// The version of the policy (§7: what a table is built with), changed with
-// it.
-inline constexpr int kStrengthPolicyVersion = 1;
 
 // Whether `reading` (hiragana) is made of function words only (the closed
 // list in learned_bias.cc): a right context that is does not count as a

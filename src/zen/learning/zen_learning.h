@@ -60,14 +60,14 @@
 
 namespace mozc::zen {
 
-// What the table is built from (§7); a change of any is a new table.
+// What the table is built from (§7); a change of any is a new table. (The
+// strength policy applies when decoding: not an input.)
 struct BiasInputs {
   uint64_t store_generation = 0;  // LearnedStore::generation()
   // The user dictionary's files (its file and the selection of disabled
   // dictionaries), and the read of them FileChangeCheck asked for.
   FileChangeCheck::Stamp dictionary_stamp;
   uint64_t dictionary_read = 0;
-  int policy_version = zenz::kStrengthPolicyVersion;
   bool operator==(const BiasInputs&) const = default;
 };
 
