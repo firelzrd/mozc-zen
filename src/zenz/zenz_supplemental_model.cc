@@ -231,9 +231,14 @@ struct ZenzSupplementalModel::Async {
 
 ZenzSupplementalModel::ZenzSupplementalModel(std::unique_ptr<ZenzModel> model,
                                              const Options& options)
-    : model_(std::move(model)),
-      options_(options),
-      async_(std::make_unique<Async>()) {}
+    : options_(options), async_(std::make_unique<Async>()) {
+  if (model) SetModel(std::move(model));
+}
+
+void ZenzSupplementalModel::SetModel(std::unique_ptr<ZenzModel> model) {
+  owned_model_ = std::move(model);
+  model_.store(owned_model_.get(), std::memory_order_release);
+}
 
 ZenzSupplementalModel::~ZenzSupplementalModel() {
   {
@@ -242,13 +247,16 @@ ZenzSupplementalModel::~ZenzSupplementalModel() {
     async_->callback = nullptr;
   }
   async_->cancel = true;
+  // A model still loading is waited for (it cannot be cut short); then no
+  // worker starts (stop).
+  if (loader_.joinable()) loader_.join();
   if (async_->worker.joinable()) async_->worker.join();
 }
 
 void ZenzSupplementalModel::SetUpdateCallback(std::function<void()> callback) {
   absl::MutexLock lock(async_->mutex);
   async_->callback = std::move(callback);
-  if (async_->callback && !async_->worker.joinable() && model_) {
+  if (async_->callback && !async_->worker.joinable() && model()) {
     async_->worker = std::thread([this] { WorkerLoop(); });
   }
 }
@@ -263,7 +271,7 @@ void ZenzSupplementalModel::WorkerLoop() {
   // First the model's warm-up, which gives way to the first request: a
   // keystroke for the worker cancels it, a call from another thread
   // preempts it.
-  model_->WarmUp(options_.beam_width, &a.cancel);
+  model()->WarmUp(options_.beam_width, &a.cancel);
   while (true) {
     Async::Job job;
     std::optional<CompareJob> compare;
@@ -327,7 +335,7 @@ void ZenzSupplementalModel::WorkerLoop() {
     if (speculation.has_value()) {
       // Gives way to any other model call and to the next keystroke (which
       // cancels); what it did is kept for Space, or for the next try.
-      model_->SpeculateConvert(speculation->left, speculation->right,
+      model()->SpeculateConvert(speculation->left, speculation->right,
                                speculation->key,
                                options_.prediction_beam_width, &a.cancel);
       continue;
@@ -344,7 +352,7 @@ void ZenzSupplementalModel::WorkerLoop() {
       a.running_since = std::chrono::steady_clock::now();
     }
     ZenzModel::GreedyResult result =
-        model_->ConvertGreedy(job.left, job.right, job.key, &a.cancel);
+        model()->ConvertGreedy(job.left, job.right, job.key, &a.cancel);
     std::function<void()> callback;
     {
       absl::MutexLock lock(a.mutex);
@@ -376,7 +384,7 @@ void ZenzSupplementalModel::WorkerLoop() {
 void ZenzSupplementalModel::RequestCompletion(
     std::string left_context, std::string reading, std::string display,
     std::function<void(Completion)> done, std::optional<double> threshold) {
-  if (!model_) return;
+  if (!model()) return;
   absl::MutexLock lock(async_->mutex);
   if (!async_->worker.joinable()) {
     async_->worker = std::thread([this] { WorkerLoop(); });
@@ -388,7 +396,7 @@ void ZenzSupplementalModel::RequestCompletion(
 
 void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
   Completion completion;
-  const ZenzModel::Prediction p = model_->PredictReading(
+  const ZenzModel::Prediction p = model()->PredictReading(
       job.left, job.reading, options_.completion_max_chars, &async_->cancel);
   // Only punctuation is no completion.
   const bool words = std::any_of(
@@ -396,7 +404,7 @@ void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
       [](char c) { return static_cast<unsigned char>(c) >= 0x80; }) &&
       p.reading != "、" && p.reading != "。";
   if (words && p.prob >= job.threshold) {
-    const ZenzModel::GreedyResult g = model_->ConvertGreedy(
+    const ZenzModel::GreedyResult g = model()->ConvertGreedy(
         job.left + job.display, "", p.reading, &async_->cancel);
     if (!g.value.empty()) {
       completion = {p.reading, g.value, p.prob};
@@ -518,7 +526,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
     }
   }
   ZenzModel::GreedyResult result =
-      model_->ConvertGreedy(left_context, right_context, key);
+      model()->ConvertGreedy(left_context, right_context, key);
   absl::MutexLock lock(a.mutex);
   if (a.callback && (!result.value.empty() || result.refused)) {
     a.done_job = std::move(job);
@@ -554,13 +562,54 @@ ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
     }
   }
   ZenzModel::GreedyResult result =
-      model_->ConvertGreedy(left_context, right_context, key);
+      model()->ConvertGreedy(left_context, right_context, key);
   absl::MutexLock lock(a.mutex);
   if (!result.value.empty() || result.refused) {
     a.memo.emplace_back(std::move(job), result);
     if (a.memo.size() > 32) a.memo.pop_front();
   }
   return result;
+}
+
+std::unique_ptr<ZenzSupplementalModel> ZenzSupplementalModel::CreateLoading(
+    ModelLoader loader, const Options& options) {
+  auto zenz = std::make_unique<ZenzSupplementalModel>(nullptr, options);
+  ZenzSupplementalModel* self = zenz.get();
+  zenz->loader_ = std::thread([self, loader = std::move(loader)] {
+    const auto start = std::chrono::steady_clock::now();
+    absl::StatusOr<std::unique_ptr<ZenzModel>> model = loader();
+    if (!model.ok() || *model == nullptr) {
+      LOG(WARNING) << "zenz disabled: "
+                   << (model.ok() ? absl::InternalError("no model")
+                                  : model.status());
+      return;
+    }
+    absl::MutexLock lock(self->async_->mutex);
+    if (self->async_->stop) return;  // being destroyed (the model with it)
+    self->SetModel(*std::move(model));
+    LOG(INFO) << "zenz: model loaded in the background in "
+              << std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now() - start)
+                     .count()
+              << " ms";
+    // The worker, if it was wanted while loading.
+    if ((self->async_->callback || self->async_->completion.has_value()) &&
+        !self->async_->worker.joinable()) {
+      self->async_->worker = std::thread([self] { self->WorkerLoop(); });
+    }
+  });
+  return zenz;
+}
+
+std::unique_ptr<ZenzSupplementalModel>
+ZenzSupplementalModel::CreateFromFileLoading(
+    const std::string& gguf_path, const ZenzModel::Options& model_options,
+    const Options& options) {
+  return CreateLoading(
+      [gguf_path, model_options] {
+        return ZenzModel::Create(gguf_path, model_options);
+      },
+      options);
 }
 
 std::unique_ptr<ZenzSupplementalModel> ZenzSupplementalModel::CreateFromFile(
@@ -867,7 +916,7 @@ bool ZenzSupplementalModel::CompareNow(const CompareJob& job) const {
   }
   const std::string values[] = {job.zenz, job.user};
   const std::vector<double> scores =
-      model_->ScoreTails(job.left, job.right, job.key, values);
+      model()->ScoreTails(job.left, job.right, job.key, values);
   // The words on their own: the model's preference without the context,
   // computed once for the pair.
   std::optional<double> prior;
@@ -883,7 +932,7 @@ bool ZenzSupplementalModel::CompareNow(const CompareJob& job) const {
   if (!prior.has_value()) {
     const std::string words[] = {job.zenz_word, job.user_word};
     const std::vector<double> alone =
-        model_->ScoreTails("", "", job.word_key, words);
+        model()->ScoreTails("", "", job.word_key, words);
     if (alone.size() == 2) {
       prior = alone[0] - alone[1];
       absl::MutexLock lock(a.mutex);
@@ -1228,7 +1277,7 @@ bool ZenzSupplementalModel::SpeculationRequested(
 std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
     const ConversionRequest& request, const prediction::Result& base,
     const bool start) const {
-  if (!model_ || base.key.empty() || !Requested(request)) return std::nullopt;
+  if (!model() || base.key.empty() || !Requested(request)) return std::nullopt;
   std::vector<std::string> span_keys;
   for (const auto& seg : base.inner_segments()) {
     span_keys.emplace_back(seg.GetKey());
@@ -1252,7 +1301,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
 
 std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
     const ConversionRequest& request, const prediction::Result& base) const {
-  if (!model_ || base.key.empty() || !Requested(request)) return std::nullopt;
+  if (!model() || base.key.empty() || !Requested(request)) return std::nullopt;
   std::vector<std::string> span_keys;
   for (const auto& seg : base.inner_segments()) {
     span_keys.emplace_back(seg.GetKey());
@@ -1271,7 +1320,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
 void ZenzSupplementalModel::PostCorrect(
     const ConversionRequest& request,
     std::vector<prediction::Result>& results) const {
-  if (!model_ || results.empty() || !Requested(request)) return;
+  if (!model() || results.empty() || !Requested(request)) return;
   const bool is_conversion =
       request.request_type() == ConversionRequest::CONVERSION;
   if (!is_conversion && !options_.enable_for_prediction) {
@@ -1362,7 +1411,7 @@ void ZenzSupplementalModel::PostCorrect(
   beam_left += prefix.value;
 
   CancelBackground();  // the beam search needs the model now
-  const std::vector<ZenzModel::Candidate> candidates = model_->Convert(
+  const std::vector<ZenzModel::Candidate> candidates = model()->Convert(
       beam_left, request.context().following_text(), beam_key,
       is_conversion ? options_.beam_width : options_.prediction_beam_width);
 

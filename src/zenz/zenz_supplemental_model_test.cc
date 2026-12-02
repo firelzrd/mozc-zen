@@ -29,6 +29,17 @@
 
 #include "zenz/zenz_supplemental_model.h"
 
+#include <chrono>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/synchronization/notification.h"
+#include "prediction/result.h"
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
@@ -71,6 +82,91 @@ TEST(ZenzSupplementalModelTest, RequestedByTheUsersSwitch) {
       ->set_disable_legacy_rewriter_in_all_conversion_mode(
           RewriterInterface::kDisableCollocation);
   EXPECT_TRUE(ZenzSupplementalModel::Requested(RequestWith(config, request)));
+}
+
+// While the model loads (on its own thread) zenz gives nothing: Mozc's
+// results stay, no completion is asked; the creation does not wait.
+TEST(ZenzSupplementalModelTest, NothingFromZenzWhileLoading) {
+  absl::Notification release;
+  const auto start = std::chrono::steady_clock::now();
+  auto zenz = ZenzSupplementalModel::CreateLoading(
+      [&release]() -> absl::StatusOr<std::unique_ptr<ZenzModel>> {
+        release.WaitForNotification();
+        return absl::UnavailableError("no model in this test");
+      },
+      ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds(500));
+  EXPECT_FALSE(zenz->IsAvailable());
+  zenz->SetUpdateCallback([] {});  // wanted while loading: no worker yet
+
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const ConversionRequest conversion =
+      RequestWith(config::Config(), request);
+  std::vector<prediction::Result> results(1);
+  results[0].key = "かな";
+  results[0].value = "仮名";
+  zenz->PostCorrect(conversion, results);
+  ASSERT_EQ(results.size(), 1);
+  EXPECT_EQ(results[0].value, "仮名");
+  EXPECT_FALSE(zenz->LiveDisplay(conversion, results[0], true).has_value());
+  EXPECT_FALSE(zenz->LiveConvert(conversion, results[0]).has_value());
+  bool answered = false;
+  zenz->RequestCompletion("", "かな", "かな",
+                          [&answered](ZenzSupplementalModel::Completion) {
+                            answered = true;
+                          });
+  release.Notify();
+  zenz.reset();  // joins the loader
+  EXPECT_FALSE(answered);
+}
+
+// Destroyed while still loading: waits for the load and starts nothing.
+TEST(ZenzSupplementalModelTest, DestroyedWhileLoading) {
+  bool loaded = false;
+  auto zenz = ZenzSupplementalModel::CreateLoading(
+      [&loaded]() -> absl::StatusOr<std::unique_ptr<ZenzModel>> {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        loaded = true;
+        return std::unique_ptr<ZenzModel>();  // none: stays unavailable
+      },
+      ZenzSupplementalModel::Options());
+  zenz->SetUpdateCallback([] {});
+  zenz.reset();
+  EXPECT_TRUE(loaded);
+}
+
+// With a real model ($MOZC_ZENZ_TEST_MODEL, e.g. zenz-xsmall.gguf): first
+// nothing, then zenz's answers once it is loaded.
+TEST(ZenzSupplementalModelTest, AnswersOnceLoaded) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  const auto start = std::chrono::steady_clock::now();
+  auto zenz = ZenzSupplementalModel::CreateFromFileLoading(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds(100));
+  EXPECT_FALSE(zenz->IsAvailable());
+  zenz->SetUpdateCallback([] {});
+  for (int i = 0; i < 600 && !zenz->IsAvailable(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  ASSERT_TRUE(zenz->IsAvailable());
+  absl::Notification done;
+  zenz->RequestCompletion(
+      "今日は", "いい", "いい",
+      [&done](ZenzSupplementalModel::Completion) { done.Notify(); },
+      /*threshold=*/0.0);
+  EXPECT_TRUE(done.WaitForNotificationWithTimeout(absl::Seconds(60)));
 }
 
 }  // namespace

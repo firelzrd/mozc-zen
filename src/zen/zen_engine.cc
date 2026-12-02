@@ -261,7 +261,10 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     options.speculate_space = model_options.npu;
     options.speculate_delay_ms = static_cast<int>(ZenSettingNumber(
         ReadZenSettings(), "zenz_npu_speculation_delay_ms", 0));
-    if (auto zenz = zenz::ZenzSupplementalModel::CreateFromFile(
+    // Loaded on a thread of its own: the input method (fcitx5's main
+    // thread, the server) starts at once, with Mozc's results until the
+    // model is ready.
+    if (auto zenz = zenz::ZenzSupplementalModel::CreateFromFileLoading(
             zenz_path, model_options, options)) {
       g_zenz = zenz.get();
       builder.PresetSupplementalModel(std::move(zenz));

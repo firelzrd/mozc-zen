@@ -31,12 +31,15 @@
 #define MOZC_ZENZ_ZENZ_SUPPLEMENTAL_MODEL_H_
 
 #include <functional>
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "composer/composer.h"
 #include "dictionary/dictionary_interface.h"
@@ -116,10 +119,24 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   static std::unique_ptr<ZenzSupplementalModel> CreateFromFile(
       const std::string& gguf_path, const ZenzModel::Options& model_options,
       const Options& options);
+  // Returns at once and loads the model on a thread of its own (llama.cpp,
+  // the GPU, the NPU and its weights take seconds), so an input method
+  // starts without waiting. Until the model is ready the model is not
+  // available (IsAvailable(): Mozc's results, no completion, nothing
+  // computed ahead); then the background worker starts as usual (its
+  // warm-up first) if it is wanted (SetUpdateCallback, RequestCompletion).
+  // If the model cannot be loaded it stays unavailable.
+  using ModelLoader =
+      std::function<absl::StatusOr<std::unique_ptr<ZenzModel>>()>;
+  static std::unique_ptr<ZenzSupplementalModel> CreateLoading(
+      ModelLoader loader, const Options& options);
+  static std::unique_ptr<ZenzSupplementalModel> CreateFromFileLoading(
+      const std::string& gguf_path, const ZenzModel::Options& model_options,
+      const Options& options);
 
   ~ZenzSupplementalModel() override;
 
-  bool IsAvailable() const override { return model_ != nullptr; }
+  bool IsAvailable() const override { return model() != nullptr; }
   // Whether this request's session uses zenz: the user's switch, which
   // ApplyZenRequest (zen_engine.cc) turns into kDisableCollocation. The
   // model is loaded either way (it follows the machine's switch); a session
@@ -282,7 +299,13 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
                             const prediction::Result& base,
                             std::vector<prediction::Result>& results) const;
 
-  std::unique_ptr<ZenzModel> model_;
+  // The model, once loaded (never changed after): owned by `owned_model_`,
+  // published to the other threads through `model_`.
+  ZenzModel* model() const { return model_.load(std::memory_order_acquire); }
+  void SetModel(std::unique_ptr<ZenzModel> model);
+  std::unique_ptr<ZenzModel> owned_model_;
+  std::atomic<ZenzModel*> model_{nullptr};
+  std::thread loader_;
   Options options_;
   const std::unique_ptr<Async> async_;
   const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
