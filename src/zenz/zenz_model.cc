@@ -1776,6 +1776,32 @@ bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
 #endif  // MOZC_HAVE_LLAMA
 
 ZenzModel::ZenzModel(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+bool ZenzModel::UsesNpu() {
+#ifdef MOZC_ZENZ_NPU
+  Waiting waiting(waiting_);
+  absl::MutexLock lock(mutex_);
+  return impl_->OnNpu();
+#else   // MOZC_ZENZ_NPU
+  return false;
+#endif  // MOZC_ZENZ_NPU
+}
+
+bool ZenzModel::ReleaseNpu() {
+#ifdef MOZC_ZENZ_NPU
+  Waiting waiting(waiting_);
+  absl::MutexLock lock(mutex_);
+  Impl& m = *impl_;
+  if (m.npu == nullptr) return false;
+  m.npu.reset();  // zenz_npu_close: the hardware context is freed
+  m.SwitchBackend();  // its cache entries were the engine's
+  LOG(INFO) << "zenz: NPU released for the next model; this one goes on "
+               "on the CPU";
+  return true;
+#else   // MOZC_ZENZ_NPU
+  return false;
+#endif  // MOZC_ZENZ_NPU
+}
 ZenzModel::~ZenzModel() = default;
 
 }  // namespace mozc::zenz

@@ -67,8 +67,15 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   // Builds the model for the settings, loaded (on the reloader's thread).
   using Build =
       std::function<std::unique_ptr<Model>(const ZenzEngineSettings&)>;
+  // Makes a model close its NPU context (Model::ReleaseNpu; a seam for
+  // tests).
+  using ReleaseNpu = std::function<void(Model&)>;
 
-  explicit ZenzSwitcher(Build build);
+  // Before a model that will want the NPU is built (npu on, GPU off), the
+  // one in use releases it first (NPU hardware contexts are few; two
+  // engines must not need one each): it goes on on the CPU until the new
+  // one is put in use.
+  explicit ZenzSwitcher(Build build, ReleaseNpu release_npu = nullptr);
   ~ZenzSwitcher() override;
 
   // The settings wanted (nullopt: no model); returns at once.

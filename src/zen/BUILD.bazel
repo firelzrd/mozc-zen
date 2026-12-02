@@ -147,6 +147,18 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_test(
+    name = "zenz_switcher_test",
+    size = "small",
+    srcs = ["zenz_switcher_test.cc"],
+    deps = [
+        ":engine_settings",
+        ":zenz_switcher",
+        "//testing:gunit_main",
+        "//zenz:zenz_supplemental_model",
+    ],
+)
+
 mozc_cc_library(
     name = "zen_engine",
     srcs = ["zen_engine.cc"],

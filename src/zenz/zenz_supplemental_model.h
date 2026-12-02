@@ -137,6 +137,10 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   ~ZenzSupplementalModel() override;
 
   bool IsAvailable() const override { return model() != nullptr; }
+  // The model's NPU (ZenzModel::UsesNpu, ReleaseNpu); false before it is
+  // loaded.
+  bool UsesNpu() const { return model() != nullptr && model()->UsesNpu(); }
+  bool ReleaseNpu() { return model() != nullptr && model()->ReleaseNpu(); }
   // Whether this request's session uses zenz: the user's switch, which
   // ApplyZenRequest (zen_engine.cc) turns into kDisableCollocation. The
   // model is loaded either way (it follows the machine's switch); a session

@@ -171,6 +171,14 @@ std::unique_ptr<zenz::ZenzSupplementalModel> BuildZenz(
   if (zenz != nullptr) {
     LOG(INFO) << "zenz: model loaded in the background in "
               << absl::ToInt64Milliseconds(absl::Now() - start) << " ms";
+#ifdef __linux__
+    // Never on the CPU without a word when the NPU was asked for (its
+    // reason is logged above, by ZenzModel).
+    if (model_options.npu && !model_options.gpu && !zenz->UsesNpu()) {
+      LOG(WARNING) << "zenz: NPU acceleration is on but the NPU could not "
+                      "be used: conversion runs on the CPU";
+    }
+#endif  // __linux__
   }
   return zenz;
 }

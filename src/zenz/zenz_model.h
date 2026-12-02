@@ -182,6 +182,14 @@ class ZenzModel {
   bool WarmUp(int beam_width, const std::atomic<bool>* cancel = nullptr)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Whether decoding runs on the NPU engine.
+  bool UsesNpu() ABSL_LOCKS_EXCLUDED(mutex_);
+  // Closes the NPU engine's context (after the call under way; a
+  // speculation gives way) and goes on with llama.cpp on the CPU: for a
+  // model that hands the NPU to its successor (NPU hardware contexts are
+  // few). Returns whether it had one.
+  bool ReleaseNpu() ABSL_LOCKS_EXCLUDED(mutex_);
+
  private:
   struct Impl;
   explicit ZenzModel(std::unique_ptr<Impl> impl);

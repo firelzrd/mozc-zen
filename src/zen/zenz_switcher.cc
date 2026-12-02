@@ -42,10 +42,25 @@
 namespace mozc {
 namespace zen {
 
-ZenzSwitcher::ZenzSwitcher(Build build)
-    : reloader_(std::move(build), [this](std::shared_ptr<Model> model) {
-        Install(std::move(model));
-      }) {}
+ZenzSwitcher::ZenzSwitcher(Build build, ReleaseNpu release_npu)
+    : reloader_(
+          [this, build = std::move(build),
+           release_npu = std::move(release_npu)](
+              const ZenzEngineSettings& settings) {
+            // The NPU handed over: the model in use closes its context
+            // before the new one opens one.
+            if (settings.npu && !settings.gpu) {
+              if (const std::shared_ptr<Model> current = Current()) {
+                if (release_npu) {
+                  release_npu(*current);
+                } else {
+                  current->ReleaseNpu();
+                }
+              }
+            }
+            return build(settings);
+          },
+          [this](std::shared_ptr<Model> model) { Install(std::move(model)); }) {}
 
 ZenzSwitcher::~ZenzSwitcher() = default;
 
