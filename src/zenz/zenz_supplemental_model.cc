@@ -438,6 +438,24 @@ void ZenzSupplementalModel::ClearCache() {
   a.speculation.reset();
 }
 
+void ZenzSupplementalModel::SetLearnedBias(
+    std::shared_ptr<const LearnedBias> bias) {
+  ZenzModel* loaded;
+  {
+    absl::MutexLock lock(async_->mutex);
+    learned_bias_ = bias;
+    loaded = model();
+  }
+  // (ZenzModel::SetLearnedBias may wait for a decode: not under the lock.)
+  if (loaded != nullptr) loaded->SetLearnedBias(std::move(bias));
+}
+
+std::shared_ptr<const LearnedBias> ZenzSupplementalModel::learned_bias()
+    const {
+  absl::MutexLock lock(async_->mutex);
+  return learned_bias_;
+}
+
 void ZenzSupplementalModel::CancelBackground() const {
   absl::MutexLock lock(async_->mutex);
   async_->pending.reset();
@@ -612,6 +630,10 @@ std::unique_ptr<ZenzSupplementalModel> ZenzSupplementalModel::CreateLoading(
     }
     absl::MutexLock lock(self->async_->mutex);
     if (self->async_->stop) return;  // being destroyed (the model with it)
+    // The learned bias set while it loaded (nothing decodes with it yet).
+    if (self->learned_bias_ != nullptr) {
+      (*model)->SetLearnedBias(self->learned_bias_);
+    }
     self->SetModel(*std::move(model));
     LOG(INFO) << "zenz: model loaded in the background in "
               << std::chrono::duration_cast<std::chrono::milliseconds>(

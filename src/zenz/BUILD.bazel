@@ -211,6 +211,7 @@ mozc_cc_library(
     srcs = ["zenz_supplemental_model.cc"],
     hdrs = ["zenz_supplemental_model.h"],
     deps = [
+        ":learned_bias",
         ":reading_alignment",
         ":zenz_model",
         "//base:util",
@@ -238,6 +239,8 @@ mozc_cc_test(
     name = "zenz_supplemental_model_test",
     srcs = ["zenz_supplemental_model_test.cc"],
     deps = [
+        ":learned_bias",
+        ":zenz_model",
         ":zenz_supplemental_model",
         "//prediction:result",
         "//protocol:commands_cc_proto",

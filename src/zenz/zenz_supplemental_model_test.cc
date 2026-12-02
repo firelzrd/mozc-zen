@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -44,6 +45,7 @@
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
 #include "testing/gunit.h"
+#include "zenz/learned_bias.h"
 
 namespace mozc::zenz {
 namespace {
@@ -138,6 +140,61 @@ TEST(ZenzSupplementalModelTest, DestroyedWhileLoading) {
   zenz->SetUpdateCallback([] {});
   zenz.reset();
   EXPECT_TRUE(loaded);
+}
+
+std::shared_ptr<const LearnedBias> NameBias(std::string reading,
+                                            std::string surface) {
+  LearnedEntry e;
+  e.reading = std::move(reading);
+  e.surface = std::move(surface);
+  e.kind = LearnedKind::kName;
+  return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
+}
+
+TEST(ZenzSupplementalModelTest, KeepsTheLearnedBias) {
+  ZenzSupplementalModel zenz(nullptr, ZenzSupplementalModel::Options());
+  EXPECT_EQ(zenz.learned_bias(), nullptr);
+  const std::shared_ptr<const LearnedBias> bias = NameBias("あゆみ", "歩");
+  zenz.SetLearnedBias(bias);
+  EXPECT_EQ(zenz.learned_bias(), bias);
+  zenz.SetLearnedBias(nullptr);
+  EXPECT_EQ(zenz.learned_bias(), nullptr);
+}
+
+// With a real model: a learned bias set while the model loads is the one
+// it decodes with once loaded.
+TEST(ZenzSupplementalModelTest, TheLearnedBiasSetWhileLoading) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  absl::Notification release;
+  auto zenz = ZenzSupplementalModel::CreateLoading(
+      [&release, model_path = std::string(path)]() {
+        release.WaitForNotification();
+        ZenzModel::Options model_options;
+        model_options.n_threads = 2;
+        return ZenzModel::Create(model_path, model_options);
+      },
+      ZenzSupplementalModel::Options());
+  zenz->SetLearnedBias(NameBias("あゆみ", "歩"));
+  release.Notify();
+  for (int i = 0; i < 600 && !zenz->IsAvailable(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  ASSERT_TRUE(zenz->IsAvailable());
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const ConversionRequest conversion = RequestWith(config::Config(), request);
+  prediction::Result base;
+  base.key = "あゆみちゃんがわらう";
+  base.value = base.key;
+  const std::optional<prediction::Result> live =
+      zenz->LiveConvert(conversion, base);
+  ASSERT_TRUE(live.has_value());
+  EXPECT_EQ(live->value.rfind("歩ちゃん", 0), 0) << live->value;
 }
 
 // With a real model ($MOZC_ZENZ_TEST_MODEL, e.g. zenz-xsmall.gguf): first

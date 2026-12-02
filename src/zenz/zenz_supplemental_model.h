@@ -46,6 +46,7 @@
 #include "engine/supplemental_model_interface.h"
 #include "prediction/result.h"
 #include "request/conversion_request.h"
+#include "zenz/learned_bias.h"
 #include "zenz/reading_alignment.h"
 #include "zenz/zenz_model.h"
 
@@ -199,6 +200,11 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // ZenzModel::SetLearnedBias). A decode under way when it is called is
   // decoded again.
   void ClearCache() override;
+  // The model decodes with `bias` (learned_bias.h; ZenzModel::
+  // SetLearnedBias) from now on, also once it is loaded (CreateLoading).
+  // What was decoded before is still remembered: ClearCache.
+  void SetLearnedBias(std::shared_ptr<const LearnedBias> bias);
+  std::shared_ptr<const LearnedBias> learned_bias() const;
 
  private:
   struct Async;
@@ -315,6 +321,8 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   void SetModel(std::unique_ptr<ZenzModel> model);
   std::unique_ptr<ZenzModel> owned_model_;
   std::atomic<ZenzModel*> model_{nullptr};
+  // SetLearnedBias's, for a model still loading; guarded by async_->mutex.
+  std::shared_ptr<const LearnedBias> learned_bias_;
   std::thread loader_;
   Options options_;
   const std::unique_ptr<Async> async_;
