@@ -243,7 +243,7 @@ struct ZenzModel::Impl {
     cached_prompt_len = 0;
     last_output.clear();
     last_result = {};
-    spec.reset();
+    DropUnfinishedSpec();
     npu_overflow = false;
   }
 
@@ -298,9 +298,19 @@ struct ZenzModel::Impl {
     std::vector<std::vector<float>> logits;  // of each beam
     std::vector<Beam> done;
   };
-  // The latest search (computed ahead, or the last Convert's), kept while
-  // its sequences are untouched.
+  // The latest search (computed ahead, or the last Convert's): one under
+  // way while its sequences are untouched, a finished one (its results are
+  // in `done`, it needs no cache entries) until another search replaces it.
+  // So Space after Esc returns at once even though calls in between (e.g.
+  // PredictReading for a completion) cleared the cache.
   std::unique_ptr<BeamSearch> spec;
+  // The cache entries are gone (or the other backend's): drops a search
+  // under way, keeps a finished one.
+  void DropUnfinishedSpec() {
+    if (spec && !spec->finished) spec.reset();
+  }
+  // Beam searches started (BeamStart), for tests.
+  int beam_starts = 0;
   // Null if the input is too long (or, on the engine, the search might
   // not fit in its context: npu_overflow).
   std::unique_ptr<BeamSearch> NewBeamSearch(absl::string_view left_context,
@@ -852,7 +862,7 @@ const float* ZenzModel::Impl::Logits(int i) {
 }
 
 void ZenzModel::Impl::MemClear() {
-  spec.reset();  // its sequences are gone
+  DropUnfinishedSpec();  // its sequences are gone
 #ifdef MOZC_ZENZ_NPU
   if (OnNpu()) {
     std::fill(npu->len.begin(), npu->len.end(), 0);
@@ -932,6 +942,7 @@ bool ZenzModel::Impl::BeamStart(BeamSearch& s) {
   size_t common = 0;
   const size_t limit = std::min(cached.size(), pt.size() - 1);
   while (common < limit && cached[common] == pt[common]) ++common;
+  ++beam_starts;
   SeqRm(1, -1, -1);
   if (common > 0) SeqCp(0, 1, 0, common);
   llama_batch batch = llama_batch_init(pt.size(), 0, 1);
@@ -1114,6 +1125,11 @@ std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
   std::vector<Candidate> results = m.BeamResults(*s);
   m.spec = std::move(s);  // the latest result, for the same input again
   return results;
+}
+
+int ZenzModel::BeamSearchesForTest() {
+  absl::MutexLock lock(mutex_);
+  return impl_->beam_starts;
 }
 
 bool ZenzModel::SpeculateConvert(absl::string_view left_context,
@@ -1636,6 +1652,8 @@ bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
       m.cached_prompt_len = 0;
       m.last_output.clear();
       m.last_result = {};
+      m.spec.reset();
+      m.beam_starts = 0;
     };
     finished = [&] {
       // Typing after some text: the prompt with its left context in one
@@ -1719,6 +1737,8 @@ bool ZenzModel::SpeculateConvert(absl::string_view left_context,
                                  const std::atomic<bool>* cancel) {
   return false;
 }
+
+int ZenzModel::BeamSearchesForTest() { return 0; }
 
 ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
     absl::string_view left_context, absl::string_view right_context,

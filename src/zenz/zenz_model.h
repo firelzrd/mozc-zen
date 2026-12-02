@@ -138,12 +138,17 @@ class ZenzModel {
   // it did; a later call for the same input goes on from there. Convert
   // for that input then returns at once (finished) or goes on from there.
   // Returns whether the search is finished. One search is kept (the
-  // latest input); calls that need its cache entries drop it.
+  // latest input, Convert's too); calls that need its cache entries drop
+  // it while it is under way, a finished one stays.
   bool SpeculateConvert(absl::string_view left_context,
                         absl::string_view right_context,
                         absl::string_view reading, int beam_width,
                         const std::atomic<bool>* cancel = nullptr)
       ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Beam searches started since loading (or since WarmUp; one Convert or
+  // SpeculateConvert reuses for its input is not counted): for tests.
+  int BeamSearchesForTest() ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Log probabilities of `values`, conversions of `reading` (each tokenized
   // as text and followed by the end of the output), counted from the first
