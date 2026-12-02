@@ -201,7 +201,8 @@ struct LearnedBias::Tracker::Plan {
 
 LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
                               absl::string_view reading,
-                              absl::string_view left_context)
+                              absl::string_view left_context,
+                              absl::Span<const MozcSegment> segments)
     : bias_(std::move(bias)),
       aligned_(reading),
       text_(WithoutTags(left_context)) {
@@ -220,6 +221,16 @@ LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
       const std::vector<char32_t>& key = bias_->readings_[e];
       if (p + key.size() > r.size() ||
           !std::equal(key.begin(), key.end(), r.begin() + p)) {
+        continue;
+      }
+      // A user dictionary word: only where Mozc's conversion has a segment
+      // of its reading.
+      if (bias_->entries_[e].original.empty() &&
+          std::none_of(segments.begin(), segments.end(),
+                       [&](const MozcSegment& s) {
+                         return s.start == p &&
+                                HiraganaCodepoints(s.content_key) == key;
+                       })) {
         continue;
       }
       const size_t q = p + key.size();

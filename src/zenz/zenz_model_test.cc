@@ -96,12 +96,24 @@ TEST(ZenzModelTest, FinishedSearchSurvivesOtherCalls) {
   EXPECT_EQ(model->BeamSearchesForTest(), 5);
 }
 
+// A learned name (a correction, not triggered): wherever its reading is.
 std::shared_ptr<const LearnedBias> NameBias(std::string reading,
                                             std::string surface) {
   LearnedEntry e;
   e.reading = std::move(reading);
+  e.original = "誤";
   e.surface = std::move(surface);
   e.kind = LearnedKind::kName;
+  return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
+}
+
+// A user dictionary word: only at Mozc's segments.
+std::shared_ptr<const LearnedBias> WordBias(std::string reading,
+                                            std::string surface) {
+  LearnedEntry e;
+  e.reading = std::move(reading);
+  e.surface = std::move(surface);
+  e.kind = LearnedKind::kDictionary;
   return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
 }
 
@@ -178,6 +190,34 @@ TEST(ZenzModelTest, LearnedBiasPushesItsSurface) {
   ASSERT_NE(plain, nullptr);
   EXPECT_TRUE(RunAll(*model, "", kReading).values ==
               RunAll(*plain, "", kReading).values);
+}
+
+// A user dictionary word applies where Mozc's conversion has it as a
+// segment, and only there; the results with other segments are not
+// reused (greedy and beam).
+TEST(ZenzModelTest, DictionaryWordsAtMozcsSegments) {
+  std::unique_ptr<ZenzModel> model = LoadModel();
+  if (model == nullptr) GTEST_SKIP() << "no $MOZC_ZENZ_TEST_MODEL";
+  constexpr char kReading[] = "あゆみちゃんがわらう";
+  const std::vector<MozcSegment> at = {{0, "あゆみ"}, {6, "わらう"}};
+  const std::vector<MozcSegment> elsewhere = {{0, "あゆ"}, {6, "わらう"}};
+  model->SetLearnedBias(WordBias("あゆみ", "歩"));
+  const std::string plain = model->ConvertGreedy("", "", kReading).value;
+  EXPECT_EQ(plain.rfind("歩ちゃん", 0), std::string::npos) << plain;
+  EXPECT_EQ(model->ConvertGreedy("", "", kReading, nullptr, at).value.rfind(
+                "歩ちゃん", 0),
+            0);
+  EXPECT_EQ(model->ConvertGreedy("", "", kReading, nullptr, elsewhere).value,
+            plain);
+  EXPECT_EQ(model->ConvertGreedy("", "", kReading).value, plain);
+  const std::vector<ZenzModel::Candidate> with =
+      model->Convert("", "", kReading, 4, at);
+  ASSERT_FALSE(with.empty());
+  EXPECT_EQ(with[0].value.rfind("歩ちゃん", 0), 0) << with[0].value;
+  const std::vector<ZenzModel::Candidate> without =
+      model->Convert("", "", kReading, 4);
+  ASSERT_FALSE(without.empty());
+  EXPECT_NE(without[0].value.rfind("歩ちゃん", 0), 0) << without[0].value;
 }
 
 // A surface the bias started is written to its end (光瑠, not 光る), by

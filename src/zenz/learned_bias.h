@@ -79,6 +79,17 @@ struct LearnedEntry {
   std::vector<LearnedContext> contexts;  // none for dictionary words
 };
 
+// A segment of Mozc's conversion of the input: where it starts (in
+// characters of the input's reading) and its content key (the reading of
+// its content word). A user dictionary word (an entry without an original)
+// applies only where one of them has its reading (§6: where it is a word of
+// its own, not inside another).
+struct MozcSegment {
+  size_t start = 0;
+  std::string content_key;
+  bool operator==(const MozcSegment&) const = default;
+};
+
 // How one of an entry's contexts matches where the entry may start.
 struct ContextMatch {
   bool left = false;   // the text before ends with its `left`
@@ -129,8 +140,11 @@ class LearnedBias {
   class Tracker {
    public:
     // `left_context`: the text before the conversion (for the contexts).
+    // `segments`: Mozc's conversion of `reading` (MozcSegment); none (no
+    // conversion at hand): the user dictionary's words do not apply.
     Tracker(std::shared_ptr<const LearnedBias> bias, absl::string_view reading,
-            absl::string_view left_context = "");
+            absl::string_view left_context = "",
+            absl::Span<const MozcSegment> segments = {});
     // What the next token may continue, with its bonus. `top`: the bytes of
     // the model's most probable next token, before any bonus (empty if it
     // is the end of the output), for the trigger.
