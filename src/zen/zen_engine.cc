@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -51,6 +52,8 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 #include "base/file_util.h"
 #include "base/system_util.h"
 #include "data_manager/oss/oss_data_manager.h"
@@ -60,33 +63,16 @@
 #include "protocol/commands.pb.h"
 #include "rewriter/rewriter_interface.h"
 #include "session/session_handler.h"
+#include "zen/engine_settings.h"
 #include "zen/zen_completions.h"
 #include "zen/zen_history.h"
 #include "zen/zen_settings.h"
+#include "zen/zenz_switcher.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace mozc {
 namespace zen {
 namespace {
-
-// zenz neural conversion model, first found of:
-//   $MOZC_ZENZ_MODEL,
-//   <user profile>/zenz.gguf (a user's own model),
-//   zenz-<variant>.gguf among the Mozc Zen data (FindZenDataFile),
-// where <variant> is the "zenz_model" setting (default "small"; the package
-// also ships "xsmall", lighter for slow CPUs). Empty if none exists.
-std::string ZenzModelPath() {
-  const char* env = std::getenv("MOZC_ZENZ_MODEL");
-  if (env && *env) return env;
-  const std::string own = FileUtil::JoinPath(
-      SystemUtil::GetUserProfileDirectory(), "zenz.gguf");
-  if (FileUtil::FileExists(own).ok()) return own;
-  const auto settings = ReadZenSettings();
-  const auto it = settings.find("zenz_model");
-  const std::string name = absl::StrCat(
-      "zenz-", it == settings.end() ? "small" : it->second, ".gguf");
-  return FindZenDataFile(name);
-}
 
 // The number of physical CPU cores (hardware threads sharing a core count
 // once); 0 if unknown.
@@ -137,48 +123,76 @@ int PhysicalCores() {
 #endif  // _WIN32
 }
 
-// zenz threads (CPU inference): the "zenz_threads" setting or
-// $MOZC_ZENZ_THREADS, default the number of physical cores (more threads
-// than cores share their arithmetic units and make decoding slower and
-// erratic).
-int ZenzThreads() {
-  const auto settings = ReadZenSettings();
-  if (const auto it = settings.find("zenz_threads"); it != settings.end()) {
-    if (const int n = std::atoi(it->second.c_str()); n > 0) return n;
-  }
-  if (const char* t = std::getenv("MOZC_ZENZ_THREADS"); t && std::atoi(t) > 0) {
-    return std::atoi(t);
-  }
+// The engine's zenz model (owned by its modules: the session handler is a
+// process-wide singleton) and its user dictionary.
+ZenzSwitcher* g_zenz = nullptr;
+dictionary::UserDictionaryInterface* g_user_dictionary = nullptr;
+
+// The default number of zenz threads (CPU inference): one per physical
+// core (more threads than cores share their arithmetic units and make
+// decoding slower and erratic).
+int DefaultZenzThreads() {
   if (const int cores = PhysicalCores(); cores > 0) return cores;
   const unsigned hw = std::thread::hardware_concurrency();
   return hw == 0 ? 4 : static_cast<int>(hw);
 }
 
-// GPU acceleration of zenz: $MOZC_ZENZ_GPU (1 or 0) when set, else the
-// "zenz_gpu" setting (default off).
-bool ZenzGpu() {
-  if (const char* g = std::getenv("MOZC_ZENZ_GPU"); g && *g) {
-    return std::string(g) == "1";
+// Builds the zenz model for its settings (on the reloader's thread: the
+// input method goes on meanwhile with the model it has, or Mozc's results).
+std::unique_ptr<zenz::ZenzSupplementalModel> BuildZenz(
+    const ZenzEngineSettings& settings) {
+  zenz::ZenzModel::Options model_options;
+  model_options.n_threads =
+      settings.threads > 0 ? settings.threads : DefaultZenzThreads();
+  model_options.gpu = settings.gpu;
+  model_options.gpu_device = settings.gpu_device;
+  model_options.gpu_device_pci = settings.gpu_device_pci;
+  model_options.npu = settings.npu;
+  model_options.npu_root = settings.npu_root;
+  LOG(INFO) << "zenz " << settings.model_path
+            << ": CPU threads: " << model_options.n_threads
+            << " (physical cores: " << PhysicalCores()
+            << "), GPU acceleration: " << (model_options.gpu ? "on" : "off")
+            << ", NPU acceleration: " << (model_options.npu ? "on" : "off");
+  // completion_threshold: probability from which a next-phrase completion
+  // is offered when the caller gives none (default 0.05; the frontends
+  // give the user's).
+  zenz::ZenzSupplementalModel::Options options;
+  options.completion_threshold = ZenSettingNumber(
+      ReadZenSettings(), "completion_threshold", options.completion_threshold);
+  // Space's conversion can be computed ahead (on the NPU only); whether
+  // it is, is each session's (its user's setting, read as it is now:
+  // ZenzSupplementalModel::SpeculationRequested).
+  options.speculate_space = model_options.npu;
+  options.speculate_delay_ms = settings.speculate_delay_ms;
+  const absl::Time start = absl::Now();
+  auto zenz = zenz::ZenzSupplementalModel::CreateFromFile(
+      settings.model_path, model_options, options);
+  if (zenz != nullptr) {
+    LOG(INFO) << "zenz: model loaded in the background in "
+              << absl::ToInt64Milliseconds(absl::Now() - start) << " ms";
+#ifdef __linux__
+    // Never on the CPU without a word when the NPU was asked for (its
+    // reason is logged above, by ZenzModel).
+    if (model_options.npu && !model_options.gpu && !zenz->UsesNpu()) {
+      LOG(WARNING) << "zenz: NPU acceleration is on but the NPU could not "
+                      "be used: conversion runs on the CPU";
+    }
+#endif  // __linux__
   }
-  return ZenSettingIsOn(ReadZenSettings(), "zenz_gpu", false);
+  return zenz;
 }
 
-// NPU acceleration of zenz: $MOZC_ZENZ_NPU=0 turns it off, another value
-// names the engines' directory (and turns it on), else the "zenz_npu"
-// setting (default on); the engines' directory then is the default one.
-bool ZenzNpu(std::string* root) {
-  if (const char* n = std::getenv("MOZC_ZENZ_NPU"); n && *n) {
-    if (std::string(n) == "0") return false;
-    *root = n;
-    return true;
-  }
-  return ZenSettingIsOn(ReadZenSettings(), "zenz_npu", true);
+// The engines follow the settings: called with them whenever the requests
+// are filtered (a new config, a client's request), on the session
+// handler's thread.
+void UpdateEngines(const ZenSettings& settings) {
+  // Rebuilt in the background only when what it is built with changed.
+  if (g_zenz != nullptr) g_zenz->Want(ZenzEngineSettingsOf(settings));
+  // (Speech recognition: in fcitx5 the addon's, on Windows the voice
+  // process follows the settings itself and the TIP starts it; the server,
+  // in its sandbox, starts no process.)
 }
-
-// The zenz model and the user dictionary of the engine, owned by its
-// modules (the session handler is a process-wide singleton).
-zenz::ZenzSupplementalModel* g_zenz = nullptr;
-dictionary::UserDictionaryInterface* g_user_dictionary = nullptr;
 
 }  // namespace
 
@@ -186,7 +200,10 @@ dictionary::UserDictionaryInterface* g_user_dictionary = nullptr;
 // desktop, also from request_flags. Defaults: the smartphone behaviour except
 // auto_partial_suggestion, which stays off unless enabled.
 void ApplyZenRequest(commands::Request& request) {
-  const auto settings = ReadZenSettings();
+  ApplyZenRequest(ReadZenSettings(), request);
+}
+
+void ApplyZenRequest(const ZenSettings& settings, commands::Request& request) {
   const bool mixed_conversion =
       ZenSettingIsOn(settings, "mixed_conversion", true);
   const bool auto_partial_suggestion =
@@ -218,7 +235,7 @@ void ApplyZenRequest(commands::Request& request) {
   // applied again when the config changes.
   commands::DecoderExperimentParams& params =
       *request.mutable_decoder_experiment_params();
-  if (zenz && !ZenzModelPath().empty()) {
+  if (zenz && !ZenzModelPath(settings).empty()) {
     params.set_disable_legacy_rewriter_in_all_conversion_mode(
         RewriterInterface::kDisableCollocation);
   } else {
@@ -237,69 +254,46 @@ void ApplyZenRequest(commands::Request& request) {
 std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     bool serve_completions) {
   engine::ModulesPresetBuilder builder;
-  const std::string zenz_path = ZenzModelPath();
-  // The engine follows only the machine's switch (zen_settings.h): loaded
-  // whatever the user's is, which gates the requests (ApplyZenRequest).
-  if (!zenz_path.empty() && ZenzEngineOn(ReadZenSettings())) {
-    zenz::ZenzModel::Options model_options;
-    model_options.n_threads = ZenzThreads();
-    model_options.gpu = ZenzGpu();
-    model_options.npu = ZenzNpu(&model_options.npu_root);
-    LOG(INFO) << "zenz CPU threads: " << model_options.n_threads
-              << " (physical cores: " << PhysicalCores()
-              << "), GPU acceleration: " << (model_options.gpu ? "on" : "off")
-              << ", NPU acceleration: " << (model_options.npu ? "on" : "off");
-    // completion_threshold: probability from which a next-phrase completion
-    // is offered (default 0.05).
-    zenz::ZenzSupplementalModel::Options options;
-    options.completion_threshold = ZenSettingNumber(
-        ReadZenSettings(), "completion_threshold",
-        options.completion_threshold);
-    // Space's conversion can be computed ahead (on the NPU only); whether
-    // it is, is each session's (its user's setting, read as it is now:
-    // ZenzSupplementalModel::SpeculationRequested).
-    options.speculate_space = model_options.npu;
-    options.speculate_delay_ms = static_cast<int>(ZenSettingNumber(
-        ReadZenSettings(), "zenz_npu_speculation_delay_ms", 0));
-    // Loaded on a thread of its own: the input method (fcitx5's main
-    // thread, the server) starts at once, with Mozc's results until the
-    // model is ready.
-    if (auto zenz = zenz::ZenzSupplementalModel::CreateFromFileLoading(
-            zenz_path, model_options, options)) {
-      g_zenz = zenz.get();
-      builder.PresetSupplementalModel(std::move(zenz));
-    }
-  }
+  // zenz, switched to a new model when the settings it is built with change
+  // (UpdateEngines); none until the first request below sets them.
+  auto zenz = std::make_unique<ZenzSwitcher>(BuildZenz);
+  g_zenz = zenz.get();
+  builder.PresetSupplementalModel(std::move(zenz));
   auto modules =
       builder.Build(std::make_unique<oss::OssDataManager>());
   DCHECK_OK(modules);
   if (modules.ok()) {
     g_user_dictionary = &(*modules)->GetUserDictionary();
     // zenz keeps the user's words (all belong to the modules).
-    if (g_zenz) {
-      g_zenz->SetDictionaries(g_user_dictionary, &(*modules)->GetDictionary());
-    }
+    g_zenz->SetDictionaries(g_user_dictionary, &(*modules)->GetDictionary());
     // Background decodes need the worker, which starts with a callback: a
     // frontend that is called back sets its own; clients of the server ask
     // again instead (Output.refresh_after_ms).
-    if (g_zenz) g_zenz->SetUpdateCallback([] {});
+    g_zenz->SetUpdateCallback([] {});
   }
   auto engine = Engine::CreateEngine(std::move(modules.value()));
   DCHECK_OK(engine);
   auto handler = std::make_unique<SessionHandler>(std::move(engine.value()));
   // Mozc Zen's settings over every request a client sets, and the request
-  // sessions start with.
-  handler->SetRequestFilter(ApplyZenRequest);
-  if (serve_completions && g_zenz != nullptr) {
+  // sessions start with; the filter runs again whenever the config changes
+  // (SessionHandler::UpdateSessions: the settings dialog's OK or Apply), so
+  // the engines follow the settings from there.
+  handler->SetRequestFilter([](commands::Request& request) {
+    const ZenSettings settings = ReadZenSettings();
+    ApplyZenRequest(settings, request);
+    UpdateEngines(settings);
+  });
+  if (serve_completions) {
     handler->SetOutputFilter(
         [completions = std::make_shared<ZenCompletions>(g_zenz)](
             commands::Command* command, bool overlay) {
           completions->OnOutput(command, overlay);
         });
   }
+  // (filtered: zenz starts loading in the background)
   commands::Command command;
   command.mutable_input()->set_type(commands::Input::SET_REQUEST);
-  ApplyZenRequest(*command.mutable_input()->mutable_request());
+  command.mutable_input()->mutable_request();
   handler->EvalCommand(&command);
   return handler;
 }
@@ -319,7 +313,7 @@ bool ClearHistoryIfRequested(SessionHandler& handler) {
       });
 }
 
-zenz::ZenzSupplementalModel* Zenz() { return g_zenz; }
+ZenzSwitcher* Zenz() { return g_zenz; }
 
 dictionary::UserDictionaryInterface* UserDictionary() {
   return g_user_dictionary;

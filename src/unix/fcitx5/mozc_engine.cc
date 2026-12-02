@@ -35,18 +35,25 @@
 #include <fcitx/userinterface.h>
 #include <fcitx/userinterfacemanager.h>
 
+#include <sys/inotify.h>
+#include <time.h>
+#include <unistd.h>
+
 #include <cstddef>
 #include <cstdlib>
 #include <vector>
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "base/init_mozc.h"
 #include "base/process.h"
 #include "config/config_handler.h"
 #include "protocol/commands.pb.h"
 #include "unix/fcitx5/addon_identity.h"
+#include "zen/engine_reloader.h"
+#include "zen/engine_settings.h"
 #include "zen/zen_settings.h"
 #include "unix/fcitx5/i18nwrapper.h"
 #include "unix/fcitx5/mozc_client_interface.h"
@@ -179,14 +186,22 @@ Instance* Init(Instance* instance) {
 
 namespace {
 
-// The ReazonSpeech model directory: $MOZC_ZEN_VOICE_MODEL, or reazon-k2 in
-// the Mozc Zen data directories (see FindZenDataFile).
-std::string VoiceModelDir() {
-  if (const char* env = std::getenv("MOZC_ZEN_VOICE_MODEL"); env && *env) {
-    return env;
-  }
-  const std::string tokens = mozc::zen::FindZenDataFile("reazon-k2/tokens.txt");
-  return tokens.empty() ? "" : tokens.substr(0, tokens.rfind('/'));
+// Speech recognition built for its settings, the model loaded (on the
+// reloader's thread). Silero VAD: the recording is cut in pauses (see
+// voice_input.cc); voice_min_level: the loudest 20 ms RMS below which a
+// recording is silence (the user's, set again at each start).
+std::unique_ptr<mozc::voice::VoiceInput> BuildVoice(
+    const mozc::zen::VoiceEngineSettings& settings) {
+  mozc::voice::VoiceInput::Options options;
+  options.model_dir = settings.model_dir;
+  options.vad_model = settings.vad_model;
+  options.num_threads = settings.threads;
+  options.min_peak_rms = static_cast<float>(mozc::zen::ZenSettingNumber(
+      mozc::zen::ReadZenSettings(), "voice_min_level", options.min_peak_rms));
+  std::unique_ptr<mozc::voice::VoiceInput> voice =
+      mozc::voice::VoiceInput::Create(options);
+  if (voice != nullptr) voice->WaitUntilLoaded();
+  return voice;
 }
 
 }  // namespace
@@ -284,23 +299,26 @@ MozcEngine::MozcEngine(Instance* instance)
   });
   // Speech recognition: loaded and warmed up while the machine's switch is
   // on (voice_available), whatever the user's (voice, which voiceUsed()
-  // reads as it is now); voice_threads (default 2), voice_min_level
-  // (loudest 20 ms RMS below which a recording is silence, default 0.016).
-  const mozc::zen::ZenSettings settings = mozc::zen::ReadZenSettings();
-  if (mozc::zen::VoiceEngineOn(settings)) {
-    mozc::voice::VoiceInput::Options options;
-    options.model_dir = VoiceModelDir();
-    // Silero VAD: the recording is cut in pauses (see voice_input.cc).
-    options.vad_model = mozc::zen::FindZenDataFile("silero_vad.onnx");
-    options.num_threads =
-        static_cast<int>(mozc::zen::ZenSettingNumber(settings, "voice_threads", 2));
-    options.min_peak_rms = static_cast<float>(
-        mozc::zen::ZenSettingNumber(settings, "voice_min_level", options.min_peak_rms));
-    voice_ = mozc::voice::VoiceInput::Create(options);
-  }
+  // reads as it is now); rebuilt when its settings change (UpdateVoice).
+  voiceReloader_ = std::make_unique<mozc::zen::EngineReloader<
+      mozc::zen::VoiceEngineSettings, mozc::voice::VoiceInput>>(
+      BuildVoice, [this](std::shared_ptr<mozc::voice::VoiceInput> voice) {
+        RunOnEventLoop([this, voice = std::move(voice)]() mutable {
+          pendingVoice_ = std::move(voice);
+          SwapVoiceWhenIdle();
+        });
+      });
+  UpdateVoice();
+  WatchConfigFile();
 }
 
 MozcEngine::~MozcEngine() {
+  configWatch_.reset();
+  if (configWatchFd_ >= 0) close(configWatchFd_);
+  // Waits for a voice engine being built; then no more is installed.
+  voiceReloader_.reset();
+  voiceSwapTimer_.reset();
+  pendingVoice_.reset();
   voice_.reset();  // stops its threads, which post to the event loop
   if (alive_) *alive_ = false;
   SetBackgroundUpdateCallback(nullptr);
@@ -309,6 +327,77 @@ MozcEngine::~MozcEngine() {
 
 mozc::config::Config::ZenConfig MozcEngine::zenConfig() const {
   return mozc::config::ConfigHandler::GetSharedConfig()->zen_config();
+}
+
+void MozcEngine::UpdateVoice() {
+  voiceReloader_->Want(
+      mozc::zen::VoiceEngineSettingsOf(mozc::zen::ReadZenSettings()));
+}
+
+void MozcEngine::SwapVoiceWhenIdle() {
+  if (!pendingVoice_.has_value()) return;
+  if (voice_ != nullptr && !voice_->idle()) {
+    // Recording or recognizing: nothing is cut short.
+    voiceSwapTimer_ = instance_->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 200 * 1000, 0,
+        [this](EventSourceTime*, uint64_t) {
+          SwapVoiceWhenIdle();
+          return true;
+        });
+    return;
+  }
+  std::shared_ptr<mozc::voice::VoiceInput> old = std::move(voice_);
+  voice_ = std::move(*pendingVoice_);
+  pendingVoice_.reset();
+  FCITX_INFO() << "speech recognition: "
+               << (voice_ ? "new engine in use" : "off");
+  voiceReloader_->Retire(std::move(old));
+}
+
+void MozcEngine::WatchConfigFile() {
+  // The config's time as it is now: a change from here on is a save.
+  ReloadConfigFile();
+  configWatchFd_ = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  if (configWatchFd_ < 0) {
+    FCITX_WARN() << "no inotify: settings apply at the next focus";
+    return;
+  }
+  // The config is replaced (written aside and renamed) or written.
+  const std::string dir = mozc::SystemUtil::GetUserProfileDirectory();
+  if (inotify_add_watch(configWatchFd_, dir.c_str(),
+                        IN_MOVED_TO | IN_CLOSE_WRITE) < 0) {
+    FCITX_WARN() << "cannot watch " << dir;
+    close(configWatchFd_);
+    configWatchFd_ = -1;
+    return;
+  }
+  configWatch_ = instance_->eventLoop().addIOEvent(
+      configWatchFd_, IOEventFlag::In,
+      [this](EventSourceIO*, int fd, IOEventFlags) {
+        alignas(inotify_event) char buffer[4096];
+        bool config = false;
+        ssize_t size;
+        while ((size = read(fd, buffer, sizeof(buffer))) > 0) {
+          for (ssize_t i = 0; i < size;) {
+            const auto* event = reinterpret_cast<const inotify_event*>(
+                buffer + i);
+            if (event->len > 0 &&
+                std::string_view(event->name) == "config1.db") {
+              config = true;
+            }
+            i += sizeof(inotify_event) + event->len;
+          }
+        }
+        if (config) OnConfigFileChanged();
+        return true;
+      });
+}
+
+void MozcEngine::OnConfigFileChanged() {
+  // The engine reads the file again if it changed (a stat), and zenz
+  // follows the new config (zen_engine.h); then speech recognition.
+  ReloadConfigFile();
+  UpdateVoice();
 }
 
 bool MozcEngine::voiceUsed() const {

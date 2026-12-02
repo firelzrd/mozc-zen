@@ -59,6 +59,8 @@ void SetBackgroundUpdateCallback(std::function<void()> callback) {}
 
 void ReloadUserDictionary() {}
 
+void ReloadConfigFile() {}
+
 void RequestCompletion(
     std::string left_context, std::string reading, std::string display,
     std::function<void(std::string reading, std::string value)> done) {}

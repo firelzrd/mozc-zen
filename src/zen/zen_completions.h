@@ -39,14 +39,14 @@
 #include <memory>
 
 #include "protocol/commands.pb.h"
-#include "zenz/zenz_supplemental_model.h"
+#include "zen/zenz_switcher.h"
 
 namespace mozc {
 namespace zen {
 
 class ZenCompletions {
  public:
-  explicit ZenCompletions(zenz::ZenzSupplementalModel* zenz);
+  explicit ZenCompletions(ZenzSwitcher* zenz);
   ~ZenCompletions();
 
   // After a key's or command's output (`overlay`: the voice overlay or the
@@ -55,7 +55,7 @@ class ZenCompletions {
 
  private:
   struct Shared;
-  zenz::ZenzSupplementalModel* zenz_;
+  ZenzSwitcher* zenz_;
   // Also held by the answers on their way (zenz's worker thread).
   std::shared_ptr<Shared> shared_;
 };

@@ -42,10 +42,12 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "client/client_interface.h"
 #include "gui/config_dialog/ui_config_dialog.h"
 #include "protocol/config.pb.h"
+#include "zenz/gpu_device.h"
 
 namespace mozc {
 namespace gui {
@@ -90,11 +92,18 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   // Enables the Mozc Zen and AI tabs' settings by what they depend on
   // (zen_npu_boxes.h: ZenTabStateOf).
   void UpdateZenEnabled();
+  // The GPU menu: "Automatic", the usable Vulkan GPUs (zen_gpu_devices_),
+  // and the device stored if it is not among them (marked so, and kept);
+  // `name` and `pci` select the item.
+  void FillZenGpuDevices(const std::string& name, const std::string& pci);
   QCheckBox* zen_live_conversion_ = nullptr;
   QCheckBox* zen_zenz_ = nullptr;
   QComboBox* zen_zenz_model_ = nullptr;
   QSpinBox* zen_zenz_threads_ = nullptr;
   QCheckBox* zen_gpu_ = nullptr;
+  // Each item's data: {Vulkan name, PCI bus id}; {"", ""}: automatic.
+  QComboBox* zen_gpu_device_ = nullptr;
+  std::vector<zenz::GpuDevice> zen_gpu_devices_;
   QCheckBox* zen_npu_ = nullptr;
   QCheckBox* zen_npu_speculate_ = nullptr;
   QCheckBox* zen_completion_ = nullptr;

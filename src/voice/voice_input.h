@@ -68,6 +68,8 @@ class VoiceInput {
   // are missing. The model is loaded in the background.
   static std::unique_ptr<VoiceInput> Create(const Options& options);
 
+  // A recognition not yet done gets an empty text (its callback is called
+  // once in every case).
   virtual ~VoiceInput() = default;
 
   // Starts recording; false if already recording.
@@ -81,6 +83,11 @@ class VoiceInput {
   // Stops recording and drops it.
   virtual void Cancel() = 0;
   virtual bool recording() const = 0;
+  // Waits until the model has been loaded (or failed to load).
+  virtual void WaitUntilLoaded() = 0;
+  // Nothing recorded or recognized, nor waiting to be: the instance can be
+  // replaced without losing anything (a new model for new settings).
+  virtual bool idle() const = 0;
   // Recognizes 16 kHz mono samples in the background (as Finish() does with
   // a recording); for tools and tests.
   virtual void Recognize(std::vector<float> samples,

@@ -86,5 +86,40 @@ TEST(GpuDeviceTest, DiscreteFirstThenIntegrated) {
   EXPECT_EQ(ChooseGpuDevice(integrated), 0);
 }
 
+TEST(GpuDeviceTest, TheChosenDevice) {
+  const std::vector<GpuDevice> devices = {
+      {kIntel, Type::kIntegrated, "0000:00:02.0"},
+      {"NVIDIA GeForce RTX 4060", Type::kDiscrete, "0000:01:00.0"},
+      {"NVIDIA GeForce RTX 4060", Type::kDiscrete, "0000:02:00.0"},
+      {kLlvmpipe, Type::kDiscrete, ""}};
+  bool missing = true;
+  // Automatic.
+  EXPECT_EQ(ChooseGpuDevice(devices, {}, &missing), 1);
+  EXPECT_FALSE(missing);
+  // By name.
+  EXPECT_EQ(ChooseGpuDevice(devices, {kIntel, ""}, &missing), 0);
+  EXPECT_FALSE(missing);
+  // Identical cards: by the PCI bus id; another bus (moved): the first.
+  EXPECT_EQ(ChooseGpuDevice(devices,
+                            {"NVIDIA GeForce RTX 4060", "0000:02:00.0"},
+                            &missing),
+            2);
+  EXPECT_EQ(ChooseGpuDevice(devices,
+                            {"NVIDIA GeForce RTX 4060", "0000:05:00.0"},
+                            &missing),
+            1);
+  EXPECT_FALSE(missing);
+  // The PCI bus id of another device does not choose it.
+  EXPECT_EQ(ChooseGpuDevice(devices, {kIntel, "0000:01:00.0"}, &missing), 0);
+  // Not there, or not usable: automatic, and said so.
+  EXPECT_EQ(ChooseGpuDevice(devices, {"AMD Radeon RX 7600", ""}, &missing),
+            1);
+  EXPECT_TRUE(missing);
+  EXPECT_EQ(ChooseGpuDevice(devices, {kLlvmpipe, ""}, &missing), 1);
+  EXPECT_TRUE(missing);
+  EXPECT_EQ(ChooseGpuDevice({}, {kIntel, ""}, &missing), std::nullopt);
+  EXPECT_TRUE(missing);
+}
+
 }  // namespace
 }  // namespace mozc::zenz

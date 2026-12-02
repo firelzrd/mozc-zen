@@ -645,6 +645,8 @@ void MozcState::FocusIn() {
 
   // Picks up user dictionary edits (only when the file changed).
   ReloadUserDictionary();
+  // (and the config's for speech recognition, in case it was not watched)
+  engine_->UpdateVoice();
   UpdatePreeditMethod();
   DrawAll();
 }

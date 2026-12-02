@@ -61,6 +61,8 @@ void ReadZenConfig(ZenSettings& settings) {
     settings["zenz_threads"] = std::to_string(zen.zenz_threads());
   }
   settings["zenz_gpu"] = flag(zen.gpu());
+  settings["zenz_gpu_device"] = zen.gpu_device();
+  settings["zenz_gpu_device_pci"] = zen.gpu_device_pci();
   settings["zenz_npu"] = flag(zen.npu());
   settings["zenz_npu_speculate"] = flag(zen.npu_speculate_space());
   settings["zenz_npu_speculation_delay_ms"] =

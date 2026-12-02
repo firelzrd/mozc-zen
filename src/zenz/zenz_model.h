@@ -58,6 +58,10 @@ class ZenzModel {
     // GPU acceleration (Vulkan): the whole model on the GPU, if there is one
     // and llama.cpp's Vulkan backend loads; else (logged) the CPU.
     bool gpu = false;
+    // The GPU chosen: its Vulkan name and PCI bus id (empty: automatic, a
+    // discrete GPU first); one that is not there: automatic (logged).
+    std::string gpu_device;
+    std::string gpu_device_pci;
     // NPU acceleration (an AMD XDNA NPU, Linux; experimental): decoding on
     // the NPU engine when the GPU is not used, from npu_root (empty: the
     // "npu" directory next to libllama), one directory per model shape;
@@ -182,6 +186,14 @@ class ZenzModel {
   // thread right after loading.
   bool WarmUp(int beam_width, const std::atomic<bool>* cancel = nullptr)
       ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Whether decoding runs on the NPU engine.
+  bool UsesNpu() ABSL_LOCKS_EXCLUDED(mutex_);
+  // Closes the NPU engine's context (after the call under way; a
+  // speculation gives way) and goes on with llama.cpp on the CPU: for a
+  // model that hands the NPU to its successor (NPU hardware contexts are
+  // few). Returns whether it had one.
+  bool ReleaseNpu() ABSL_LOCKS_EXCLUDED(mutex_);
 
  private:
   struct Impl;

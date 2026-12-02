@@ -40,6 +40,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,6 +50,8 @@
 #include "protocol/config.pb.h"
 #include "unix/fcitx5/i18nwrapper.h"
 #include "voice/voice_input.h"
+#include "zen/engine_reloader.h"
+#include "zen/engine_settings.h"
 #include "unix/fcitx5/mozc_client_interface.h"
 #include "unix/fcitx5/mozc_client_pool.h"
 #include "unix/fcitx5/mozc_state.h"
@@ -170,6 +173,10 @@ class MozcEngine final : public InputMethodEngineV2 {
   // The speech recognition engine; nullptr when unavailable (it follows
   // the machine's switch only: zen_settings.h).
   mozc::voice::VoiceInput* voice() const { return voice_.get(); }
+  // Rebuilds the speech recognition engine in the background if the
+  // settings it is built with changed (engine_settings.h); it is switched
+  // to when it is ready and the one in use is idle.
+  void UpdateVoice();
   // Voice input (Space held down): the engine, used by this user, as now.
   bool voiceUsed() const;
   // How long Space must be held to start voice input.
@@ -192,6 +199,13 @@ class MozcEngine final : public InputMethodEngineV2 {
  private:
   void ResetClientPool();
   PropertyPropagatePolicy GetSharedStatePolicy();
+  // Watches the profile directory for the config file the settings dialog
+  // writes, so that its OK or Apply applies at once (Linux inotify).
+  void WatchConfigFile();
+  void OnConfigFileChanged();
+  // Puts the voice engine waiting in pendingVoice_ in use once the one in
+  // use is idle (checked again shortly while it is not).
+  void SwapVoiceWhenIdle();
 
   Instance* instance_;
   const std::unique_ptr<MozcResponseParser> parser_;
@@ -207,7 +221,18 @@ class MozcEngine final : public InputMethodEngineV2 {
   // is destroyed; `alive_` is checked on the event loop.
   std::shared_ptr<EventDispatcher> dispatcher_;
   std::shared_ptr<bool> alive_;
-  std::unique_ptr<mozc::voice::VoiceInput> voice_;
+  // The voice engine in use and the one built for new settings waiting for
+  // it to be idle (nullptr: none wanted); event loop only. The reloader
+  // builds them on its thread and destroys the retired ones.
+  std::shared_ptr<mozc::voice::VoiceInput> voice_;
+  std::optional<std::shared_ptr<mozc::voice::VoiceInput>> pendingVoice_;
+  std::unique_ptr<EventSourceTime> voiceSwapTimer_;
+  std::unique_ptr<mozc::zen::EngineReloader<mozc::zen::VoiceEngineSettings,
+                                            mozc::voice::VoiceInput>>
+      voiceReloader_;
+  // The inotify descriptor watching the profile directory, and its event.
+  int configWatchFd_ = -1;
+  std::unique_ptr<EventSourceIO> configWatch_;
 
   SimpleAction configToolAction_, dictionaryToolAction_, addWordAction_,
       aboutAction_;

@@ -33,6 +33,7 @@
 #include "session/session_handler.h"
 #include "unix/fcitx5/mozc_client_interface.h"
 #include "zen/zen_engine.h"
+#include "zen/zenz_switcher.h"
 #include "zen/zen_settings.h"
 #include "zenz/zenz_supplemental_model.h"
 
@@ -315,6 +316,8 @@ void ReloadConfig(mozc::SessionHandler* handler) {
 
 }  // namespace
 
+void ReloadConfigFile() { ReloadConfig(GetSessionHandler()); }
+
 void ReloadUserDictionary() {
   mozc::SessionHandler* handler = GetSessionHandler();
   ReloadConfig(handler);
@@ -330,7 +333,7 @@ void ReloadUserDictionary() {
 void RequestCompletion(
     std::string left_context, std::string reading, std::string display,
     std::function<void(std::string reading, std::string value)> done) {
-  mozc::zenz::ZenzSupplementalModel* zenz = mozc::zen::Zenz();
+  mozc::zen::ZenzSwitcher* zenz = mozc::zen::Zenz();
   if (!zenz) return;
   zenz->RequestCompletion(
       std::move(left_context), std::move(reading), std::move(display),

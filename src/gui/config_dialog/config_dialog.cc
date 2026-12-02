@@ -44,8 +44,11 @@
 #include <istream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
@@ -66,6 +69,8 @@
 #include "session/keymap.h"
 #include "zen/zen_history.h"
 #include "zen/zen_settings.h"
+#include "zenz/gpu_device.h"
+#include "zenz/vulkan_devices.h"
 
 #if defined(__ANDROID__) || defined(__wasm__)
 #error "This platform is not supported."
@@ -587,7 +592,7 @@ void ConfigDialog::SetUpZenTab() {
   auto* form = new QVBoxLayout(tab);
   form->setSpacing(0);
   auto* ai_tab = new QWidget;
-  // (the groups at the top, the restart note at the bottom)
+  // (the groups at the top, the note on when they apply at the bottom)
   auto* ai = new QVBoxLayout(ai_tab);
   ai->setSpacing(0);
   zen_live_conversion_ =
@@ -599,6 +604,13 @@ void ConfigDialog::SetUpZenTab() {
   zen_zenz_threads_ = ZenSpinBox(0, 32, QString());
   zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
+  // The GPU, as the engine sees them (the Vulkan loader, if any, is loaded
+  // here only to list them; no llama.cpp).
+  zen_gpu_device_ = new QComboBox;
+  for (zenz::GpuDevice& device : zenz::ListVulkanDevices()) {
+    if (zenz::IsUsableGpu(device)) zen_gpu_devices_.push_back(std::move(device));
+  }
+  FillZenGpuDevices("", "");
   zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
   zen_npu_speculate_ =
       new QCheckBox(tr("Precompute the Space conversion (NPU)"));
@@ -737,7 +749,13 @@ void ConfigDialog::SetUpZenTab() {
                                      zen_zenz_available_, zen_ai_conversion_);
     rows->addRow(tr("Conversion model:"), zen_zenz_model_);
     rows->addRow(tr("Conversion CPU threads:"), zen_zenz_threads_);
-    rows->addRow(zen_gpu_);
+    // The GPU's menu to the right of its box.
+    auto* gpu_row = new QWidget;
+    auto* gpu_box = new QHBoxLayout(gpu_row);
+    gpu_box->setContentsMargins(0, 0, 0, 0);
+    gpu_box->addWidget(zen_gpu_);
+    gpu_box->addWidget(zen_gpu_device_, 1);
+    rows->addRow(gpu_row);
     rows->addRow(zen_npu_);
   }
   zen_voice_available_ =
@@ -750,20 +768,16 @@ void ConfigDialog::SetUpZenTab() {
                  zen_voice_threads_);
   }
 
-  // AI, at the bottom (below the stretch, however tall the window): every
-  // setting here applies when the engines start again, said once for the
-  // tab as the restart means on each system: on Linux fcitx5's, which loads
-  // them in process; on Windows the server and the voice process, which run
-  // until the user signs out.
+  // AI, at the bottom (below the stretch, however tall the window): when
+  // the settings here apply. The engines follow the saved config (on Linux
+  // fcitx5 watches the file, on Windows the server gets it and the voice
+  // process looks at it) and are rebuilt in the background
+  // (zen/engine_reloader.h), so no restart is needed.
   {
     auto* note = new QLabel(
-#ifdef _WIN32
-        tr("Changes on this tab take effect after signing out and back in.")
-#else   // _WIN32
-        tr("Changes on this tab take effect after restarting fcitx5 or "
-           "logging in again.")
-#endif  // _WIN32
-    );
+        tr("Changes on this tab take effect when you click OK or Apply: the "
+           "engines are reloaded in the background, and the current ones "
+           "keep working until then."));
     note->setWordWrap(true);
     ai->addStretch(1);
     ai->addWidget(note);
@@ -772,7 +786,7 @@ void ConfigDialog::SetUpZenTab() {
   // What can be changed follows the boxes it depends on (across the tabs).
   for (QCheckBox* box :
        {zen_zenz_available_, zen_voice_available_, zen_zenz_, zen_completion_,
-        zen_auto_commit_, zen_voice_, zen_npu_}) {
+        zen_auto_commit_, zen_voice_, zen_npu_, zen_gpu_}) {
     connect(box, &QCheckBox::toggled, this,
             [this] { UpdateZenEnabled(); });
   }
@@ -790,6 +804,7 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
       zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
   zen_zenz_threads_->setValue(zen.zenz_threads());
   zen_gpu_->setChecked(zen.gpu());
+  FillZenGpuDevices(zen.gpu_device(), zen.gpu_device_pci());
   // Where there is no NPU engine (not Linux), both are off (and disabled:
   // UpdateZenEnabled), whatever is stored (kept as it is).
   const ZenNpuBoxes npu =
@@ -847,6 +862,48 @@ void ConfigDialog::UpdateZenEnabled() {
   zen_ai_voice_->setEnabled(state.ai_voice_enabled);
   zen_npu_->setEnabled(state.npu.npu_enabled);
   zen_npu_speculate_->setEnabled(state.npu.speculate_enabled);
+  // (shown whatever the box, as the other settings that follow one)
+  zen_gpu_device_->setEnabled(zen_gpu_->isChecked());
+}
+
+void ConfigDialog::FillZenGpuDevices(const std::string& name,
+                                     const std::string& pci) {
+  auto data = [](const std::string& n, const std::string& p) {
+    return QStringList{QString::fromStdString(n), QString::fromStdString(p)};
+  };
+  zen_gpu_device_->clear();
+  zen_gpu_device_->addItem(tr("Automatic"), data("", ""));
+  for (const zenz::GpuDevice& device : zen_gpu_devices_) {
+    // Identical cards are told apart by their PCI bus ids.
+    int same = 0;
+    for (const zenz::GpuDevice& other : zen_gpu_devices_) {
+      same += other.description == device.description;
+    }
+    QString label = QString::fromStdString(device.description);
+    if (same > 1 && !device.pci_bus_id.empty()) {
+      label += QStringLiteral(" (%1)").arg(
+          QString::fromStdString(device.pci_bus_id));
+    }
+    zen_gpu_device_->addItem(label,
+                             data(device.description, device.pci_bus_id));
+  }
+  if (name.empty()) {
+    zen_gpu_device_->setCurrentIndex(0);
+    return;
+  }
+  // The item the engine would use for the stored choice.
+  bool missing = false;
+  const std::optional<size_t> chosen =
+      zenz::ChooseGpuDevice(zen_gpu_devices_, {name, pci}, &missing);
+  if (!missing && chosen.has_value()) {
+    zen_gpu_device_->setCurrentIndex(static_cast<int>(*chosen) + 1);
+    return;
+  }
+  // Not on this machine now (the engine uses the automatic choice): kept,
+  // so that saving the dialog does not lose it.
+  zen_gpu_device_->addItem(
+      tr("%1 (not found)").arg(QString::fromStdString(name)), data(name, pci));
+  zen_gpu_device_->setCurrentIndex(zen_gpu_device_->count() - 1);
 }
 
 void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
@@ -857,6 +914,9 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
                           : config::Config::ZenConfig::SMALL);
   zen->set_zenz_threads(zen_zenz_threads_->value());
   zen->set_gpu(zen_gpu_->isChecked());
+  const QStringList gpu_device = zen_gpu_device_->currentData().toStringList();
+  zen->set_gpu_device(gpu_device.value(0).toStdString());
+  zen->set_gpu_device_pci(gpu_device.value(1).toStdString());
   ZenNpuBoxesToConfig(kNpuSupported, zen_npu_->isChecked(),
                       zen_npu_speculate_->isChecked(), zen);
   zen->set_zenz_available(zen_zenz_available_->isChecked());

@@ -230,6 +230,15 @@ class VoiceInputImpl : public VoiceInput {
       stop_worker_ = true;
     }
     worker_.join();
+    // What the worker left: no text, but an answer.
+    std::deque<Job> left;
+    {
+      absl::MutexLock lock(mutex_);
+      left.swap(jobs_);
+    }
+    for (Job& job : left) {
+      if (job.done) job.done("");
+    }
     if (vad_ != nullptr) sherpa_.destroy_vad(vad_);
     if (recognizer_ != nullptr) sherpa_.destroy_recognizer(recognizer_);
   }
@@ -280,6 +289,16 @@ class VoiceInputImpl : public VoiceInput {
   bool recording() const override {
     absl::MutexLock lock(mutex_);
     return capturing_ && !stop_at_.has_value() && !cancel_;
+  }
+
+  void WaitUntilLoaded() override {
+    absl::MutexLock lock(mutex_);
+    mutex_.Await(absl::Condition(&loaded_));
+  }
+
+  bool idle() const override {
+    absl::MutexLock lock(mutex_);
+    return !capturing_ && jobs_.empty() && !job_running_;
   }
 
   void Recognize(std::vector<float> samples,
@@ -412,6 +431,10 @@ class VoiceInputImpl : public VoiceInput {
 
   void WorkerLoop() {
     Load();
+    {
+      absl::MutexLock lock(mutex_);
+      loaded_ = true;
+    }
     while (true) {
       Job job;
       {
@@ -426,22 +449,29 @@ class VoiceInputImpl : public VoiceInput {
         if (stop_worker_) return;
         job = std::move(jobs_.front());
         jobs_.pop_front();
+        job_running_ = true;
       }
-      if (job.dropped) {
-        if (job.done) job.done("");
-        continue;
-      }
-      switch (job.kind) {
-        case Job::kFinal:
-          job.done(RecognizeRecording(*job.recording));
-          break;
-        case Job::kPiece:
-          RecognizePiece(job.session, job.piece);
-          break;
-        case Job::kPartial:
-          RecognizePartial(job.session);
-          break;
-      }
+      RunJob(job);
+      absl::MutexLock lock(mutex_);
+      job_running_ = false;
+    }
+  }
+
+  void RunJob(Job& job) {
+    if (job.dropped) {
+      if (job.done) job.done("");
+      return;
+    }
+    switch (job.kind) {
+      case Job::kFinal:
+        job.done(RecognizeRecording(*job.recording));
+        break;
+      case Job::kPiece:
+        RecognizePiece(job.session, job.piece);
+        break;
+      case Job::kPartial:
+        RecognizePartial(job.session);
+        break;
     }
   }
 
@@ -608,6 +638,10 @@ class VoiceInputImpl : public VoiceInput {
   size_t partial_interval_samples_ ABSL_GUARDED_BY(mutex_) = 0;
   size_t last_partial_samples_ ABSL_GUARDED_BY(mutex_) = 0;
   bool partial_running_ ABSL_GUARDED_BY(mutex_) = false;
+  // The model has been loaded (or failed to).
+  bool loaded_ ABSL_GUARDED_BY(mutex_) = false;
+  // The worker runs a job (taken from jobs_).
+  bool job_running_ ABSL_GUARDED_BY(mutex_) = false;
 };
 
 }  // namespace

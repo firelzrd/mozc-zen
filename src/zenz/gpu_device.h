@@ -52,8 +52,20 @@ struct GpuDevice {
     kIntegrated,  // GGML_BACKEND_DEVICE_TYPE_IGPU
     kOther,       // CPU, accelerator or anything else
   };
+  // The Vulkan device name (VkPhysicalDeviceProperties::deviceName, which
+  // ggml gives as the description).
   std::string description;  // "AMD Radeon 780M Graphics (RADV PHOENIX)"
   Type type = Type::kOther;
+  // The PCI bus id, "0000:c1:00.0" (lower case); empty if unknown.
+  std::string pci_bus_id;
+};
+
+// The device the user chose (the settings tool's AI tab), as the
+// settings keep it: the Vulkan device name and, to tell identical cards
+// apart, its PCI bus id (may be empty). An empty name: automatic.
+struct GpuChoice {
+  std::string name;
+  std::string pci_bus_id;
 };
 
 // Whether `description` names a software rasterizer (llvmpipe, lavapipe,
@@ -63,8 +75,15 @@ bool IsSoftwareRenderer(absl::string_view description);
 // Whether zenz may run on `device`: a GPU that is not a software rasterizer.
 bool IsUsableGpu(const GpuDevice& device);
 
-// The index in `devices` of the device to use, or nullopt if none may be.
-std::optional<size_t> ChooseGpuDevice(absl::Span<const GpuDevice> devices);
+// The index in `devices` of the device to use, or nullopt if none may be:
+// the chosen one if it is there and usable (its name, and its PCI bus id
+// among devices of the same name), else the automatic choice, a discrete
+// GPU first. `missing` (if not null) tells whether a device was chosen but
+// is not there (or not usable). The settings tool and the engine both
+// choose with this, from the same Vulkan names.
+std::optional<size_t> ChooseGpuDevice(absl::Span<const GpuDevice> devices,
+                                      const GpuChoice& choice = {},
+                                      bool* missing = nullptr);
 
 }  // namespace mozc::zenz
 

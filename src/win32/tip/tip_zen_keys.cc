@@ -171,6 +171,9 @@ void ReadSettings(TipTextService* text_service, ITfContext* context) {
   // started and warmed up whatever the user's is); this user's switch says
   // whether its keys send it requests (zen_settings.h: VoiceEngineOn,
   // VoiceUsed, ZenzUsed).
+  // Turned on (the settings dialog's OK or Apply): the voice process is
+  // started at once (it ended when it was turned off).
+  if (zen_config.voice_available() && !zen.voice_engine) zen.prepared_ms = 0;
   zen.voice_engine = zen_config.voice_available();
   zen.voice_enabled = zen.voice_engine && zen_config.voice() &&
                       !zen.voice_key.empty();

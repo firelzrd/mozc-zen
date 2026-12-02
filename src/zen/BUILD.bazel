@@ -77,6 +77,43 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "engine_reloader",
+    hdrs = ["engine_reloader.h"],
+)
+
+mozc_cc_test(
+    name = "engine_reloader_test",
+    size = "small",
+    srcs = ["engine_reloader_test.cc"],
+    deps = [
+        ":engine_reloader",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
+    name = "engine_settings",
+    srcs = ["engine_settings.cc"],
+    hdrs = ["engine_settings.h"],
+    deps = [
+        ":zen_settings",
+        "//base:file_util",
+        "//base:system_util",
+    ],
+)
+
+mozc_cc_test(
+    name = "engine_settings_test",
+    size = "small",
+    srcs = ["engine_settings_test.cc"],
+    deps = [
+        ":engine_settings",
+        ":zen_settings",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "zen_completions",
     srcs = ["zen_completions.cc"],
     hdrs = ["zen_completions.h"],
@@ -86,6 +123,7 @@ mozc_cc_library(
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
         ":zen_settings",
+        ":zenz_switcher",
         "//zenz:zenz_supplemental_model",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/strings",
@@ -94,13 +132,43 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "zenz_switcher",
+    srcs = ["zenz_switcher.cc"],
+    hdrs = ["zenz_switcher.h"],
+    deps = [
+        ":engine_reloader",
+        ":engine_settings",
+        "//dictionary:dictionary_interface",
+        "//engine:supplemental_model_interface",
+        "//prediction:result",
+        "//request:conversion_request",
+        "//zenz:zenz_supplemental_model",
+        "@com_google_absl//absl/log",
+    ],
+)
+
+mozc_cc_test(
+    name = "zenz_switcher_test",
+    size = "small",
+    srcs = ["zenz_switcher_test.cc"],
+    deps = [
+        ":engine_settings",
+        ":zenz_switcher",
+        "//testing:gunit_main",
+        "//zenz:zenz_supplemental_model",
+    ],
+)
+
+mozc_cc_library(
     name = "zen_engine",
     srcs = ["zen_engine.cc"],
     hdrs = ["zen_engine.h"],
     deps = [
+        ":engine_settings",
         ":zen_completions",
         ":zen_history",
         ":zen_settings",
+        ":zenz_switcher",
         "//base:file_util",
         "//base:system_util",
         "//data_manager/oss:oss_data_manager",
@@ -114,6 +182,7 @@ mozc_cc_library(
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/time",
     ],
 )
 
@@ -122,16 +191,20 @@ mozc_cc_binary(
     srcs = ["zen_client_main.cc"],
     deps = [
         ":zen_engine",
+        ":zenz_switcher",
         "//base:init_mozc",
         "//client",
         "//client:client_interface",
         "//base:system_util",
+        "//config:config_handler",
         "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
         "//session:session_handler",
         "//zenz:zenz_supplemental_model",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/strings",
     ],
 )
 
