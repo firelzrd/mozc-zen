@@ -716,7 +716,7 @@ void ConfigDialog::SetUpZenTab() {
                zen_peek_key_);
   keys->addRow(tr("Hold time (completion, voice input):"), zen_hold_ms_);
   QFormLayout* voice = group(form, tr("Voice input"));
-  // (this user's switch: applies at once, the engine stays loaded)
+  // (the engine is loaded while it is on, closed when it is turned off)
   voice->addRow(zen_voice_);
   zen_voice_key_label_ = under_label(tr("Voice input key (hold):"));
   voice->addRow(zen_voice_key_label_, under(zen_voice_key_));
@@ -728,25 +728,11 @@ void ConfigDialog::SetUpZenTab() {
   zen_voice_min_level_->setToolTip(silence_note);
   voice->addRow(zen_voice_min_level_label_, under(zen_voice_min_level_));
 
-  // AI: the engines on this machine. Each group starts with its switch
-  // (the machine's, depending on no user setting): while it is on the
-  // engine is loaded, whatever the Mozc Zen tab says (which only says
-  // whether this user uses it); its settings follow it.
-  auto engine_group = [&](const QString& title, QCheckBox* available,
-                          QWidget*& contents) {
-    QFormLayout* rows = group(ai, title);
-    rows->addRow(available);
-    contents = new QWidget;
-    auto* contents_rows = new QFormLayout(contents);
-    contents_rows->setContentsMargins(indent, 0, 0, 0);
-    rows->addRow(contents);
-    return contents_rows;
-  };
-  zen_zenz_available_ =
-      new QCheckBox(tr("Start the neural conversion engine"));
+  // AI: how the engines are built. An engine runs while its use switch on
+  // the Mozc Zen tab is on (zen/engine_use.h); its settings here can be
+  // changed whether or not it runs.
   {
-    QFormLayout* rows = engine_group(tr("Conversion (zenz)"),
-                                     zen_zenz_available_, zen_ai_conversion_);
+    QFormLayout* rows = group(ai, tr("Neural conversion"));
     rows->addRow(tr("Conversion model:"), zen_zenz_model_);
     rows->addRow(tr("Conversion CPU threads:"), zen_zenz_threads_);
     // The GPU's menu to the right of its box.
@@ -758,11 +744,8 @@ void ConfigDialog::SetUpZenTab() {
     rows->addRow(gpu_row);
     rows->addRow(zen_npu_);
   }
-  zen_voice_available_ =
-      new QCheckBox(tr("Start the speech recognition engine"));
   {
-    QFormLayout* rows = engine_group(tr("Speech recognition"),
-                                     zen_voice_available_, zen_ai_voice_);
+    QFormLayout* rows = group(ai, tr("Speech recognition"));
     rows->addRow(tr("Speech recognition model:"), zen_voice_model_);
     rows->addRow(tr("Speech recognition CPU threads:"),
                  zen_voice_threads_);
@@ -783,8 +766,8 @@ void ConfigDialog::SetUpZenTab() {
 
   // What can be changed follows the boxes it depends on (across the tabs).
   for (QCheckBox* box :
-       {zen_zenz_available_, zen_voice_available_, zen_zenz_, zen_completion_,
-        zen_auto_commit_, zen_voice_, zen_npu_, zen_gpu_}) {
+       {zen_zenz_, zen_completion_, zen_auto_commit_, zen_voice_, zen_npu_,
+        zen_gpu_}) {
     connect(box, &QCheckBox::toggled, this,
             [this] { UpdateZenEnabled(); });
   }
@@ -822,16 +805,12 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
   zen_cut_guide_->setChecked(zen.cut_guide());
   zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
-  zen_zenz_available_->setChecked(zen.zenz_available());
-  zen_voice_available_->setChecked(zen.voice_available());
   UpdateZenEnabled();
 }
 
 void ConfigDialog::UpdateZenEnabled() {
   const ZenTabState state = ZenTabStateOf({
       .npu_supported = kNpuSupported,
-      .zenz_available = zen_zenz_available_->isChecked(),
-      .voice_available = zen_voice_available_->isChecked(),
       .zenz = zen_zenz_->isChecked(),
       .completion = zen_completion_->isChecked(),
       .auto_commit = zen_auto_commit_->isChecked(),
@@ -839,7 +818,6 @@ void ConfigDialog::UpdateZenEnabled() {
       .npu = zen_npu_->isChecked(),
       .speculate = zen_npu_speculate_->isChecked(),
   });
-  zen_zenz_->setEnabled(state.zenz_enabled);
   zen_completion_->setEnabled(state.completion_enabled);
   for (QWidget* w : {static_cast<QWidget*>(zen_completion_threshold_),
                      static_cast<QWidget*>(zen_completion_threshold_label_),
@@ -849,15 +827,12 @@ void ConfigDialog::UpdateZenEnabled() {
   }
   zen_auto_commit_chars_->setEnabled(state.auto_commit_chars_enabled);
   zen_auto_commit_chars_label_->setEnabled(state.auto_commit_chars_enabled);
-  zen_voice_->setEnabled(state.voice_enabled);
   for (QWidget* w : {static_cast<QWidget*>(zen_voice_key_),
                      static_cast<QWidget*>(zen_voice_key_label_),
                      static_cast<QWidget*>(zen_voice_min_level_),
                      static_cast<QWidget*>(zen_voice_min_level_label_)}) {
     w->setEnabled(state.voice_options_enabled);
   }
-  zen_ai_conversion_->setEnabled(state.ai_conversion_enabled);
-  zen_ai_voice_->setEnabled(state.ai_voice_enabled);
   zen_npu_->setEnabled(state.npu.npu_enabled);
   zen_npu_speculate_->setEnabled(state.npu.speculate_enabled);
   // (shown whatever the box, as the other settings that follow one)
@@ -917,8 +892,6 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   zen->set_gpu_device_pci(gpu_device.value(1).toStdString());
   ZenNpuBoxesToConfig(kNpuSupported, zen_npu_->isChecked(),
                       zen_npu_speculate_->isChecked(), zen);
-  zen->set_zenz_available(zen_zenz_available_->isChecked());
-  zen->set_voice_available(zen_voice_available_->isChecked());
   zen->set_completion(zen_completion_->isChecked());
   zen->set_completion_threshold_percent(zen_completion_threshold_->value());
   zen->set_completion_key(

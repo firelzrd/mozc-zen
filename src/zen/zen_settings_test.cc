@@ -35,46 +35,46 @@
 namespace mozc::zen {
 namespace {
 
-TEST(ZenSettingsTest, TheEngineFollowsTheMachineRequestsTheUser) {
+TEST(ZenSettingsTest, AnEngineIsWantedWhileItsUserUsesIt) {
   config::Config::ZenConfig zen;
-  EXPECT_TRUE(ZenzEngineOn(zen));  // the defaults
+  EXPECT_TRUE(ZenzEngineWanted(zen));  // the defaults
   EXPECT_TRUE(ZenzUsed(zen));
-  EXPECT_TRUE(VoiceEngineOn(zen));
+  EXPECT_TRUE(VoiceEngineWanted(zen));
   EXPECT_TRUE(VoiceUsed(zen));
-  for (bool machine : {false, true}) {
-    for (bool user : {false, true}) {
-      zen.set_zenz_available(machine);
-      zen.set_zenz(user);
-      zen.set_voice_available(machine);
-      zen.set_voice(user);
-      // The engine whatever the user's switch is; requests only with both.
-      EXPECT_EQ(ZenzEngineOn(zen), machine);
-      EXPECT_EQ(ZenzUsed(zen), machine && user);
-      EXPECT_EQ(VoiceEngineOn(zen), machine);
-      EXPECT_EQ(VoiceUsed(zen), machine && user);
+  for (bool zenz : {false, true}) {
+    for (bool voice : {false, true}) {
+      zen.set_zenz(zenz);
+      zen.set_voice(voice);
+      // The machine's switches of before 1.2.0 are not read any more.
+      zen.set_zenz_available(false);
+      zen.set_voice_available(false);
+      // Each engine follows its own switch only.
+      EXPECT_EQ(ZenzEngineWanted(zen), zenz);
+      EXPECT_EQ(ZenzUsed(zen), zenz);
+      EXPECT_EQ(VoiceEngineWanted(zen), voice);
+      EXPECT_EQ(VoiceUsed(zen), voice);
     }
   }
 }
 
 TEST(ZenSettingsTest, TheSettingsFormsAgree) {
   ZenSettings settings;  // nothing set: on
-  EXPECT_TRUE(ZenzEngineOn(settings));
+  EXPECT_TRUE(ZenzEngineWanted(settings));
   EXPECT_TRUE(ZenzUsed(settings));
-  EXPECT_TRUE(VoiceEngineOn(settings));
+  EXPECT_TRUE(VoiceEngineWanted(settings));
   EXPECT_TRUE(VoiceUsed(settings));
   settings["zenz"] = "0";
-  settings["voice"] = "0";
-  EXPECT_TRUE(ZenzEngineOn(settings));
+  EXPECT_FALSE(ZenzEngineWanted(settings));
   EXPECT_FALSE(ZenzUsed(settings));
-  EXPECT_TRUE(VoiceEngineOn(settings));
-  EXPECT_FALSE(VoiceUsed(settings));
+  EXPECT_TRUE(VoiceEngineWanted(settings));
+  EXPECT_TRUE(VoiceUsed(settings));
   settings["zenz"] = "1";
-  settings["voice"] = "1";
-  settings["zenz_available"] = "0";
-  settings["voice_available"] = "0";
-  EXPECT_FALSE(ZenzEngineOn(settings));
-  EXPECT_FALSE(ZenzUsed(settings));
-  EXPECT_FALSE(VoiceEngineOn(settings));
+  settings["voice"] = "0";
+  settings["zenz_available"] = "0";  // not read any more
+  settings["voice_available"] = "1";
+  EXPECT_TRUE(ZenzEngineWanted(settings));
+  EXPECT_TRUE(ZenzUsed(settings));
+  EXPECT_FALSE(VoiceEngineWanted(settings));
   EXPECT_FALSE(VoiceUsed(settings));
 }
 

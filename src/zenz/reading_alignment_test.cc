@@ -29,11 +29,14 @@
 
 #include "zenz/reading_alignment.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "absl/strings/string_view.h"
+#include "base/util.h"
 #include "testing/gunit.h"
 
 namespace mozc::zenz {
@@ -111,6 +114,81 @@ TEST(ReadingAlignmentTest, IterationMarkConsumesReading) {
   EXPECT_TRUE(AlignToSpans("しめきり", "〆切", {"しめきり"}).has_value());
 }
 
+// One span per reading character, as ZenzSupplementalModel aligns a greedy
+// output; pieces come out merged where a boundary is ambiguous.
+std::vector<std::string> PerChar(absl::string_view reading) {
+  std::vector<std::string> chars;
+  while (!reading.empty()) {
+    size_t n = 0;
+    Util::Utf8ToCodepoint(reading, &n);
+    n = std::max<size_t>(n, 1);
+    chars.emplace_back(reading.substr(0, n));
+    reading.remove_prefix(n);
+  }
+  return chars;
+}
+
+TEST(ReadingAlignmentTest, LatinRunStandsForItsReadingAsOneUnit) {
+  struct Case {
+    absl::string_view reading;
+    absl::string_view value;
+    std::vector<std::string> pieces;  // empty: no alignment
+  };
+  const Case kCases[] = {
+      // A run needs fewer reading characters than it has letters.
+      {"くらうどにきく", "Claudeに聞く",
+       {"くらうど=Claude", "に=に", "き=聞", "く=く"}},
+      {"ぐーぐるでけんさく", "Googleで検索",
+       {"ぐーぐる=Google", "で=で", "けんさく=検索"}},
+      // Joiners inside names belong to the run.
+      {"らずべりーぱいでうごかす", "Raspberry Piで動かす",
+       {"らずべりーぱい=Raspberry Pi", "で=で", "うご=動", "か=か", "す=す"}},
+      {"しーぷらすぷらすでかく", "C++で書く",
+       {"しーぷらすぷらす=C++", "で=で", "か=書", "く=く"}},
+      {"のーどじぇいえすの", "Node.jsの", {"のーどじぇいえす=Node.js", "の=の"}},
+      // Letters and digits are one run; full-width is the same.
+      {"うぃんどうずじゅういちに", "Windows 11に",
+       {"うぃんどうずじゅういち=Windows 11", "に=に"}},
+      {"せんえん", "1000円", {"せんえん=1000円"}},
+      {"ぐーぐるで", "Ｇｏｏｇｌｅで", {"ぐーぐる=Ｇｏｏｇｌｅ", "で=で"}},
+      // Mixed: two runs.
+      {"ぱいそんとじゃばすくりぷと", "PythonとJavaScript",
+       {"ぱいそん=Python", "と=と", "じゃばすくりぷと=JavaScript"}},
+      // A run followed by kanji: where one ends is unknown, as in a kanji
+      // run.
+      {"ぱいそんげんごで", "Python言語で", {"ぱいそんげんご=Python言語", "で=で"}},
+      // At most six reading characters per character...
+      {"えーあいにきいてみたらわかった", "AI", {}},
+      // ... and at least one per three: a run does not stand for almost
+      // nothing.
+      {"ぐーぐる", "Googleeeeeeeeeeeeeee", {}},
+      {"ぐーぐる", "Googleeeeee", {"ぐーぐる=Googleeeeee"}},
+      // Kana after a run must still match.
+      {"くらうどにきく", "Claudeで聞く", {}},
+      // A joiner does not start a run: it stands for itself.
+      {"ぐーぐる", " Google", {}},
+      {"ぐーぐる", "Google/", {}},
+  };
+  for (const Case& c : kCases) {
+    SCOPED_TRACE(c.value);
+    const std::optional<std::vector<AlignedSpan>> spans =
+        AlignToSpans(c.reading, c.value, PerChar(c.reading));
+    if (c.pieces.empty()) {
+      EXPECT_FALSE(spans.has_value());
+    } else {
+      ASSERT_TRUE(spans.has_value());
+      EXPECT_EQ(Values(spans), c.pieces);
+    }
+  }
+}
+
+TEST(ReadingAlignmentTest, TypedLatinKeepsItsWidth) {
+  // Typed letters match one to one where they can.
+  auto spans = AlignToSpans("ｇｏｏｇｌｅで", "googleで", {"ｇｏｏｇｌｅで"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ((*spans)[0].value, "ｇｏｏｇｌｅで");
+}
+
 TEST(ReadingAlignmentTest, PunctuationOrBrackets) {
   EXPECT_TRUE(IsPunctuationOrBrackets("/"));
   EXPECT_TRUE(IsPunctuationOrBrackets("（"));
@@ -164,6 +242,43 @@ TEST(ReadingPrefixTest, NothingPastTheReading) {
   EXPECT_EQ(Fitting("いれた", {"入", "れ", "る"}), 2);
 }
 
+TEST(ReadingPrefixTest, LatinRuns) {
+  struct Case {
+    absl::string_view reading;
+    std::vector<std::string> pieces;
+    int fitting;
+  };
+  const Case kCases[] = {
+      // "Claude" (6 letters) for くらうど (4 kana) leaves the rest of the
+      // reading for に聞く.
+      {"くらうどにきく", {"Cl", "aude", "に", "聞", "く"}, 5},
+      {"ぐーぐるでけんさく", {"Google", "で", "検索"}, 3},
+      {"らずべりーぱいでうごかす", {"Ras", "pberry", " Pi", "で", "動", "かす"},
+       6},
+      {"ぱいそんのこーどをかく", {"Python", "の", "コード", "を", "書く"}, 5},
+      // A run not finished yet can end anywhere its length allows.
+      {"くらうどに", {"Cla", "に"}, 2},
+      {"くらうどに", {"Cla", "ude", "に"}, 3},
+      // A run followed by kanji.
+      {"ぱいそんげんご", {"Python", "言語"}, 2},
+      // At least one reading character per three run characters.
+      {"ぐーぐる", {"Google", "eeeeee", "e"}, 2},
+      // At most six per character.
+      {"えーあいにきいてみた", {"AI", "に"}, 2},
+      // Kana after the run must match.
+      {"くらうどにきく", {"Claude", "で"}, 1},
+      // Joiners only inside a run; other symbols stand for themselves.
+      {"ぐーぐる", {" ", "Google"}, 0},
+      {"ぐーぐる", {"Google", "/"}, 1},
+      // Untyped sentence punctuation at the end.
+      {"ぐーぐる", {"Google", "。"}, 2},
+  };
+  for (const Case& c : kCases) {
+    SCOPED_TRACE(c.reading);
+    EXPECT_EQ(Fitting(c.reading, c.pieces), c.fitting);
+  }
+}
+
 TEST(ReadingPrefixTest, UntypedSentencePunctuationOnlyAtTheEnd) {
   // Stripped by the caller at the end of the output.
   EXPECT_EQ(Fitting("たべる", {"食べる", "。"}), 2);
@@ -185,6 +300,24 @@ TEST(ReadingPrefixTest, Restrict) {
   EXPECT_EQ(p.Ends(), (std::vector<size_t>{3}));
   EXPECT_FALSE(p.CanAppend("み"));
   EXPECT_TRUE(p.CanAppend("ちゃん"));
+}
+
+TEST(ReadingPrefixTest, RestrictKeepsTheLatinRun) {
+  ReadingPrefix p("わいふぁい");
+  p.Append("Wi");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{1, 2, 3, 4, 5}));
+  ASSERT_TRUE(p.Restrict(std::vector<size_t>{2}));
+  // The run goes on: the joiner continues it (a new run could not start
+  // with it), and its third character is not one that must consume.
+  EXPECT_TRUE(p.CanAppend("-"));
+  p.Append("-Fi");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{3, 4, 5}));
+  ASSERT_TRUE(AlignToSpans("わいふぁい", "Wi-Fi", {"わい", "ふぁい"}));
+  // After a pin at the end of kana, a joiner is punctuation.
+  ReadingPrefix q("わいふぁい");
+  q.Append("わい");
+  ASSERT_TRUE(q.Restrict(std::vector<size_t>{2}));
+  EXPECT_FALSE(q.CanAppend("-"));
 }
 
 }  // namespace

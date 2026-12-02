@@ -48,6 +48,7 @@
 #include "win32/tip/tip_private_context.h"
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
+#include "zen/engine_use.h"
 #include "zen/hold_keys.h"
 #include "zen/peek.h"
 
@@ -167,17 +168,15 @@ void ReadSettings(TipTextService* text_service, ITfContext* context) {
   zen.voice_key = zen_config.voice_key();
   zen.completion_key = zen_config.completion_key();
   zen.peek_key = zen_config.peek_key();
-  // The engine follows the machine's switch only (the voice process is
-  // started and warmed up whatever the user's is); this user's switch says
-  // whether its keys send it requests (zen_settings.h: VoiceEngineOn,
-  // VoiceUsed, ZenzUsed).
-  // Turned on (the settings dialog's OK or Apply): the voice process is
-  // started at once (it ended when it was turned off).
-  if (zen_config.voice_available() && !zen.voice_engine) zen.prepared_ms = 0;
-  zen.voice_engine = zen_config.voice_available();
-  zen.voice_enabled = zen.voice_engine && zen_config.voice() &&
-                      !zen.voice_key.empty();
-  zen.completion_enabled = zen_config.zenz_available() && zen_config.zenz() &&
+  // The voice process runs while speech recognition is wanted (it ends
+  // itself when it is not); this user's switch says whether its keys send
+  // it requests (zen/engine_use.h). Turned on (the settings dialog's OK or
+  // Apply): the voice process is started at the next key.
+  const bool voice_engine = zen::VoiceEngineWanted(zen_config);
+  if (voice_engine && !zen.voice_engine) zen.prepared_ms = 0;
+  zen.voice_engine = voice_engine;
+  zen.voice_enabled = zen::VoiceUsed(zen_config) && !zen.voice_key.empty();
+  zen.completion_enabled = zen::ZenzUsed(zen_config) &&
                            zen_config.completion() &&
                            !zen.completion_key.empty();
   zen.hold_ms = zen_config.hold_ms() > 0 ? zen_config.hold_ms() : 250;

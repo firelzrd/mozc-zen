@@ -190,7 +190,8 @@ std::unique_ptr<zenz::ZenzSupplementalModel> BuildZenz(
 // are filtered (a new config, a client's request), on the session
 // handler's thread.
 void UpdateEngines(const ZenSettings& settings) {
-  // Rebuilt in the background only when what it is built with changed.
+  // Loaded in the background while wanted (engine_use.h), closed when no
+  // more; rebuilt only when what it is built with changed.
   if (g_zenz != nullptr) g_zenz->Want(ZenzEngineSettingsOf(settings));
   // (Speech recognition: in fcitx5 the addon's, on Windows the voice
   // process follows the settings itself and the TIP starts it; the server,
@@ -213,8 +214,8 @@ void ApplyZenRequest(const ZenSettings& settings, commands::Request& request) {
       ZenSettingIsOn(settings, "auto_partial_suggestion", false);
   const bool zero_query_suggestion =
       ZenSettingIsOn(settings, "zero_query_suggestion", true);
-  // This user's switch: whether the sessions send requests to zenz (the
-  // engine itself follows the machine's: CreateZenSessionHandler).
+  // This user's switch: whether the sessions send requests to zenz (and
+  // whether the engine is loaded at all: UpdateEngines).
   const bool zenz = ZenzUsed(settings);
   const bool live_conversion =
       ZenSettingIsOn(settings, "live_conversion", true);

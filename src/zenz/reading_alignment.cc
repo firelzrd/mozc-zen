@@ -43,7 +43,34 @@
 namespace mozc::zenz {
 namespace {
 
-constexpr int kMaxReadingPerChar = 6;
+// How a conversion is aligned to its reading. Each character of the value
+// either stands for the reading character it equals (katakana for hiragana,
+// full-width for half-width) or, unless it is kana, punctuation or a bracket,
+// consumes reading:
+// - A kanji (or any other character not covered below) consumes 1 to
+//   kMaxReadingPerChar reading characters.
+// - A Latin run, a maximal run of Latin letters and digits (ASCII, full-width
+//   or Latin-1 / Latin Extended-A/B) together with the joiners that follow
+//   one inside a name (space, . - + # & ', as in "Raspberry Pi", "Node.js",
+//   "Wi-Fi", "C++", "C#", "AT&T"), stands for its reading as one unit: how
+//   its letters divide the reading is unknown (C-l-a-u-d-e for く-ら-う-ど),
+//   only the run's length bounds it. A run of n characters consumes
+//   ceil(n / kLatinCharsPerReading) to n * kMaxReadingPerChar reading
+//   characters: at most as many as kanji ("WWW" is 15 kana), at least one
+//   per three characters, as English and French spelling seldom takes more
+//   letters for a kana ("through" スルー, "Rousseau" ルソー); the lower bound
+//   also keeps a model that repeats a letter or joiner from running on
+//   without consuming reading, as the fit check in decoding relies on.
+//   Letters and digits are one run ("Python3", "Windows 11"; "1000" for
+//   せん needs it too). A run starts with a letter or digit; a joiner
+//   anywhere else is punctuation, which only stands for itself.
+// Per character, this is: the run's characters 0, 3, 6, ... consume 1 to
+// kMaxReadingPerChar reading characters, the others 0 to kMaxReadingPerChar.
+// The run index is a property of the value alone, so a decoder's state stays
+// the set of reading positions the output can end at (ReadingPrefix), and a
+// run not finished yet simply ends anywhere its length allows so far.
+constexpr size_t kMaxReadingPerChar = 6;
+constexpr size_t kLatinCharsPerReading = 3;
 
 std::vector<char32_t> ToCodepoints(absl::string_view s) {
   std::vector<char32_t> out;
@@ -72,7 +99,8 @@ char32_t FoldWidth(char32_t c) {
 }
 
 // Punctuation and brackets only stand for themselves; they never consume
-// reading like kanji, digits or Latin letters do.
+// reading like kanji, digits or Latin letters do (except the joiners inside
+// a Latin run, see above).
 bool IsSymbol(char32_t c) {
   c = FoldWidth(c);
   if (c < 0x80) {
@@ -84,6 +112,32 @@ bool IsSymbol(char32_t c) {
   if (c >= 0x3005 && c <= 0x3007) return false;
   if (c == 0x303B) return false;
   return (c >= 0x3000 && c <= 0x303F) || c == 0x30FB;
+}
+
+bool IsLatinAlnum(char32_t c) {
+  c = FoldWidth(c);
+  return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+         (c >= 'a' && c <= 'z') ||
+         // Latin-1 Supplement letters (not × ÷), Latin Extended-A and -B.
+         (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7);
+}
+
+// Joiners continue a Latin run (and are punctuation elsewhere).
+bool IsLatinJoiner(char32_t c) {
+  c = FoldWidth(c);
+  return c == ' ' || c == '.' || c == '-' || c == '+' || c == '#' ||
+         c == '&' || c == '\'';
+}
+
+// The fewest reading characters `c` consumes when it does not stand for a
+// reading character itself, or -1 if it can only stand for one. `run` is
+// the number of Latin run characters just before `c`, updated to include it.
+int MinConsumed(char32_t c, size_t& run) {
+  if (IsLatinAlnum(c) || (run > 0 && IsLatinJoiner(c))) {
+    return run++ % kLatinCharsPerReading == 0 ? 1 : 0;
+  }
+  run = 0;
+  return (IsKana(c) || IsSymbol(c)) ? -1 : 1;
 }
 
 // The value character stands for the reading character itself.
@@ -134,13 +188,15 @@ ReadingPrefix::State ReadingPrefix::Step(const State& from,
   const size_t R = reading_.size();
   State state = from;
   for (const char32_t c : ToCodepoints(text)) {
-    State next{std::vector<bool>(R + 1, false), std::vector<bool>(R + 1, false)};
-    const bool consuming = !IsKana(c) && !IsSymbol(c);
+    State next{std::vector<bool>(R + 1, false), std::vector<bool>(R + 1, false),
+               state.run};
+    const int min_consumed = MinConsumed(c, next.run);
     for (size_t i = 0; i <= R; ++i) {
       if (!state.reach[i]) continue;
       if (i < R && Matches(c, reading_[i])) next.reach[i + 1] = true;
-      if (consuming) {
-        for (size_t k = 1; k <= kMaxReadingPerChar && i + k <= R; ++k) {
+      if (min_consumed >= 0) {
+        for (size_t k = min_consumed; k <= kMaxReadingPerChar && i + k <= R;
+             ++k) {
           next.reach[i + k] = true;
         }
       }
@@ -209,6 +265,10 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
   const std::vector<char32_t> r = ToCodepoints(reading);
   std::vector<char32_t> v = ToCodepoints(value);
   const size_t R = r.size(), V = v.size();
+  // The fewest reading characters each value character consumes, or -1.
+  std::vector<int> min_consumed(V);
+  size_t run = 0;
+  for (size_t j = 0; j < V; ++j) min_consumed[j] = MinConsumed(v[j], run);
 
   // ok[i][j]: value[j..] can be aligned to reading[i..].
   std::vector<std::vector<uint8_t>> ok(R + 1, std::vector<uint8_t>(V + 1, 0));
@@ -219,8 +279,10 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
       bool good = false;
       if (i < R && Matches(c, r[i]) && ok[i + 1][j + 1]) {
         good = true;
-      } else if (!IsKana(c) && !IsSymbol(c)) {
-        for (int k = 1; k <= kMaxReadingPerChar && i + k <= R; ++k) {
+      } else if (min_consumed[j] >= 0) {
+        // k == 0 reads ok[i][j + 1], already set (j goes down).
+        for (size_t k = min_consumed[j]; k <= kMaxReadingPerChar && i + k <= R;
+             ++k) {
           if (ok[i + k][j + 1]) {
             good = true;
             break;
@@ -237,8 +299,8 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
   std::vector<std::optional<size_t>> at(R + 1);
   size_t i = 0, j = 0, last_i = 0;
   at[0] = 0;
-  // Positions inside a run of consuming characters (e.g. 会議 for かいぎ)
-  // are ambiguous and are not recorded.
+  // Positions inside a run of consuming characters (e.g. 会議 for かいぎ, or
+  // a Latin run) are ambiguous and are not recorded.
   bool prev_consuming = false;
   while (j < V) {
     const char32_t c = v[j];
@@ -249,7 +311,7 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
       if (!IsKana(c)) v[j] = r[i];
       ++i;
     } else {
-      int k = 1;
+      size_t k = min_consumed[j];
       while (!ok[i + k][j + 1]) ++k;
       i += k;
       consuming = true;

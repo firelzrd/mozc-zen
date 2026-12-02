@@ -759,7 +759,7 @@
     </message>
     <message>
         <source>Completion confidence threshold:</source>
-        <translation>補完を出し始める確信度:</translation>
+        <translation>補完に必要な確信度:</translation>
     </message>
     <message>
         <source>Only completions at or above this probability are shown. Higher values show fewer, more reliable completions.</source>
@@ -786,14 +786,6 @@
         <translation>最大音量がこの値に満たない録音は、無音として破棄します。</translation>
     </message>
     <message>
-        <source>Start the neural conversion engine</source>
-        <translation>ニューラル変換エンジンを起動</translation>
-    </message>
-    <message>
-        <source>Start the speech recognition engine</source>
-        <translation>音声認識エンジンを起動</translation>
-    </message>
-    <message>
         <source>Conversion</source>
         <comment>settings group</comment>
         <translation>変換</translation>
@@ -807,8 +799,8 @@
         <translation>キー</translation>
     </message>
     <message>
-        <source>Conversion (zenz)</source>
-        <translation>変換（zenz）</translation>
+        <source>Neural conversion</source>
+        <translation>ニューラル変換</translation>
     </message>
     <message>
         <source>Speech recognition</source>

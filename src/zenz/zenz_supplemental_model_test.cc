@@ -300,5 +300,46 @@ TEST(ZenzSupplementalModelTest, AnswersOnceLoaded) {
   EXPECT_TRUE(done.WaitForNotificationWithTimeout(absl::Seconds(60)));
 }
 
+// Put out of use (StopBackground) with background work queued and running:
+// the warm-up is cancelled, the completion waiting is dropped (answered with
+// none) and none is taken any more, so the model is destroyed at once.
+// With a real model ($MOZC_ZENZ_TEST_MODEL).
+TEST(ZenzSupplementalModelTest, StopBackgroundDropsQueuedWork) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  int calls = 0;
+  bool answered = false;
+  // Starts the worker (its warm-up first); the completion waits behind it.
+  zenz->RequestCompletion(
+      "今日は", "いい", "いい",
+      [&](ZenzSupplementalModel::Completion completion) {
+        ++calls;
+        answered = !completion.value.empty();
+      },
+      /*threshold=*/0.0);
+  zenz->StopBackground();
+  EXPECT_EQ(calls, 1);
+  EXPECT_FALSE(answered);
+  EXPECT_FALSE(zenz->IsBackgroundBusy());
+  // Asked again: nothing is queued (and no answer comes).
+  zenz->RequestCompletion("今日は", "いい", "いい",
+                          [&](ZenzSupplementalModel::Completion) { ++calls; },
+                          /*threshold=*/0.0);
+  EXPECT_FALSE(zenz->IsBackgroundBusy());
+  zenz->SetUpdateCallback([] {});  // no more callbacks
+  const auto start = std::chrono::steady_clock::now();
+  zenz.reset();  // joins the worker, whose warm-up was cancelled
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds(200));
+  EXPECT_EQ(calls, 1);
+}
+
 }  // namespace
 }  // namespace mozc::zenz

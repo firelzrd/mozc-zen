@@ -170,8 +170,8 @@ class MozcEngine final : public InputMethodEngineV2 {
 
   void SyncData(bool force);
 
-  // The speech recognition engine; nullptr when unavailable (it follows
-  // the machine's switch only: zen_settings.h).
+  // The speech recognition engine; nullptr when unavailable (not wanted,
+  // or not loaded yet: zen/engine_use.h).
   mozc::voice::VoiceInput* voice() const { return voice_.get(); }
   // Rebuilds the speech recognition engine in the background if the
   // settings it is built with changed (engine_settings.h); it is switched

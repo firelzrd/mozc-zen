@@ -368,7 +368,8 @@ message Config {
   message ZenConfig {
     // Show the conversion while typing (else kana until Space).
     optional bool live_conversion = 1 [default = true];
-    // Neural conversion with zenz.
+    // Neural conversion with zenz. Its engine is loaded while this is on
+    // and closed when it is turned off (zen/engine_use.h).
     optional bool zenz = 2 [default = true];
     enum ZenzModel {
       SMALL = 0;
@@ -381,7 +382,8 @@ message Config {
     // Next-phrase completion, offered from this probability (percent).
     optional bool completion = 5 [default = true];
     optional int32 completion_threshold_percent = 6 [default = 5];
-    // Voice input (push to talk).
+    // Voice input (push to talk). Its speech recognition engine is loaded
+    // while this is on and closed when it is turned off (zen/engine_use.h).
     optional bool voice = 7 [default = true];
     optional int32 voice_threads = 8 [default = 2];
     // Recordings whose loudest 20 ms are quieter than this (per mille of full
@@ -416,9 +418,8 @@ message Config {
     // pauses, npu_speculation_delay_ms after a keystroke's conversion.
     optional bool npu_speculate_space = 21 [default = false];
     optional int32 npu_speculation_delay_ms = 22 [default = 0];
-    // The engines on this machine (the settings tool's AI tab; later the
-    // system's): neural conversion runs only if this and `zenz` are on,
-    // speech recognition only if voice_available and `voice` are.
+    // No longer read (never released): the machine's switches of the
+    // engines, which now follow `zenz` and `voice` (zen/engine_use.h).
     optional bool zenz_available = 23 [default = true];
     optional bool voice_available = 24 [default = true];
     // With gpu: the Vulkan device of the conversion, by its Vulkan name
