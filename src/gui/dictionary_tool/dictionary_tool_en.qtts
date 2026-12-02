@@ -111,6 +111,11 @@
         <translation></translation>
     </message>
     <message>
+        <location filename="dictionary_tool.cc" line="471"/>
+        <source>Priority</source>
+        <translation></translation>
+    </message>
+    <message>
         <location filename="dictionary_tool.cc" line="402"/>
         <source>New dictionary...</source>
         <translation></translation>
@@ -375,6 +380,21 @@ The target dictionary can have maximum %1 entries.</source>
     <message>
         <location filename="dictionary_tool.cc" line="1297"/>
         <source>Edit comment</source>
+        <translation></translation>
+    </message>
+    <message>
+        <location filename="dictionary_tool.cc" line="1447"/>
+        <source>High priority</source>
+        <translation></translation>
+    </message>
+    <message>
+        <location filename="dictionary_tool.cc" line="1448"/>
+        <source>Medium priority</source>
+        <translation></translation>
+    </message>
+    <message>
+        <location filename="dictionary_tool.cc" line="1449"/>
+        <source>Low priority</source>
         <translation></translation>
     </message>
     <message>

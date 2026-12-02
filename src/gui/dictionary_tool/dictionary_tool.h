@@ -53,12 +53,15 @@
 #include "dictionary/user_dictionary_util.h"
 #include "dictionary/user_pos.h"
 #include "gui/dictionary_tool/dictionary_search_index.h"
+#include "gui/dictionary_tool/entry_priority.h"
 #include "gui/dictionary_tool/find_dialog.h"
 #include "gui/dictionary_tool/import_dialog.h"
 #include "gui/dictionary_tool/ui_dictionary_tool.h"
 
 namespace mozc {
 namespace gui {
+
+class PriorityDelegate;
 
 class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   Q_OBJECT
@@ -185,6 +188,10 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   // Changes the POS of all selected items to |pos|.
   void EditPos(absl::string_view pos);
 
+  // Changes the priority (Mozc Zen) of all selected items to |priority|,
+  // but for suppression words.
+  void EditPriority(EntryPriority priority);
+
   // Moves selected items to the dictionary whose row is |dictionary_row|.
   void MoveTo(int dictionary_row);
 
@@ -234,6 +241,9 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
 
   // POS shown in the combo box by default.
   QString default_pos_;
+
+  // Draws and edits the priority column (owned by this window).
+  PriorityDelegate* priority_delegate_ = nullptr;
 
   QString window_title_;
 
