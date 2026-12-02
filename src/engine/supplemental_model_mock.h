@@ -75,6 +75,10 @@ class MockSupplementalModel : public SupplementalModelInterface {
               GetReadingAlignment,
               (absl::string_view surface, absl::string_view reading),
               (const, override));
+  MOCK_METHOD(void, ClearUserHistory, (), (override));
+  MOCK_METHOD(void, ClearHistoryEntry,
+              (absl::string_view key, absl::string_view value), (override));
+  MOCK_METHOD(void, UserDictionaryReloading, (), (override));
   MOCK_METHOD(bool, DecodeEnglish,
               (const ConversionRequest& request,
                std::vector<prediction::Result>& results),

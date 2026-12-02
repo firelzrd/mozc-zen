@@ -62,8 +62,12 @@ class SupplementalModelForTesting : public engine::SupplementalModelInterface {
   void ClearOldModels() override { ++clear_old_models_count_; }
 
   void ClearCache() override { ++clear_cache_count_; }
+  void ClearUserHistory() override { ++clear_user_history_count_; }
+  void UserDictionaryReloading() override { ++user_dictionary_reloading_; }
 
   int load_async_count() const { return load_async_count_; }
+  int clear_user_history_count() const { return clear_user_history_count_; }
+  int user_dictionary_reloading() const { return user_dictionary_reloading_; }
   int clear_old_models_count() const { return clear_old_models_count_; }
   int clear_cache_count() const { return clear_cache_count_; }
   const EngineReloadRequest& last_request() const { return last_request_; }
@@ -72,6 +76,8 @@ class SupplementalModelForTesting : public engine::SupplementalModelInterface {
   int load_async_count_ = 0;
   int clear_old_models_count_ = 0;
   int clear_cache_count_ = 0;
+  int clear_user_history_count_ = 0;
+  int user_dictionary_reloading_ = 0;
   EngineReloadRequest last_request_;
 };
 
@@ -236,6 +242,29 @@ TEST_F(EngineTest, SupplementalModelReloadTest) {
   EXPECT_EQ(supplemental_model_ptr->clear_cache_count(), 0);
   EXPECT_TRUE(engine_->Sync());
   EXPECT_EQ(supplemental_model_ptr->clear_cache_count(), 1);
+}
+
+// Mozc Zen: the supplemental model's learning follows the user's.
+TEST_F(EngineTest, SupplementalModelLearningTest) {
+  auto supplemental_model = std::make_unique<SupplementalModelForTesting>();
+  const SupplementalModelForTesting* supplemental_model_ptr =
+      supplemental_model.get();
+  std::unique_ptr<Modules> modules =
+      engine::ModulesPresetBuilder()
+          .PresetSupplementalModel(std::move(supplemental_model))
+          .Build(std::make_unique<testing::MockDataManager>())
+          .value();
+  CHECK_OK(engine_->ReloadModules(std::move(modules)));
+
+  EXPECT_EQ(supplemental_model_ptr->clear_user_history_count(), 0);
+  EXPECT_TRUE(engine_->ClearUserHistory());
+  EXPECT_EQ(supplemental_model_ptr->clear_user_history_count(), 1);
+
+  // (Loading the modules reloads too.)
+  const int reloading = supplemental_model_ptr->user_dictionary_reloading();
+  EXPECT_TRUE(engine_->Reload());
+  EXPECT_EQ(supplemental_model_ptr->user_dictionary_reloading(),
+            reloading + 1);
 }
 
 TEST_F(EngineTest, ReloadModulesSyncsUserHistoryStorageTest) {

@@ -137,6 +137,8 @@ bool Engine::ReloadAndWait() { return Reload() && Wait(); }
 bool Engine::ClearUserHistory() {
   if (converter_) {
     converter_->rewriter().Clear();
+    // Mozc Zen: zenz's learning too.
+    converter_->modules().GetSupplementalModel().ClearUserHistory();
   }
   return true;
 }
