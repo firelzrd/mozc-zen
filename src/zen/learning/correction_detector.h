@@ -35,6 +35,7 @@
 
 #include <vector>
 
+#include "dictionary/dictionary_interface.h"
 #include "engine/commit_record.h"
 #include "zen/learning/learned_store.h"
 
@@ -48,15 +49,21 @@ namespace mozc::zen {
 //    boundary), nor where a character of that part is not the model's;
 //  - a correction where the surfaces differ: the longest run of function
 //    words (zenz::IsFunctionWordsOnly) both end with that the reading ends
-//    with too is dropped (機会を / 機械を: きかい, 機会 -> 機械), each side
-//    keeping a character; okurigana stay (聞く -> 聴く), and nothing is
-//    dropped at the start;
+//    with too is dropped (機会を / 機械を: きかい, 機会 -> 機械) where a
+//    word is left (the rest of the reading with the rest of one of the
+//    surfaces is in `dictionary`, LookupLid: すべて keeps its て), each
+//    side keeping a character; okurigana stay (聞く -> 聴く), and nothing
+//    is dropped at the start;
 //  - its context: left and left2 the surfaces committed before it (before
 //    the first span, the record's history where the preceding text ends
 //    with it, else none); right the reading of the function words dropped
 //    and of the next span (the record's following one after the last).
-// The POS (lid) is left to the recording. A pure function of `record`.
-std::vector<Correction> DetectCorrections(const engine::CommitRecord& record);
+// `dictionary`: Mozc's (the system and the user dictionary). The POS (lid)
+// is left to the recording. A pure function of `record` and the
+// dictionary.
+std::vector<Correction> DetectCorrections(
+    const engine::CommitRecord& record,
+    const dictionary::DictionaryInterface& dictionary);
 
 }  // namespace mozc::zen
 

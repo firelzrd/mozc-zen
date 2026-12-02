@@ -133,7 +133,9 @@ mozc_cc_library(
     srcs = ["correction_detector.cc"],
     hdrs = ["correction_detector.h"],
     deps = [
+        ":classifier",
         ":learned_store",
+        "//dictionary:dictionary_interface",
         "//base:util",
         "//engine:commit_record",
         "//zenz:learned_bias",
@@ -148,8 +150,10 @@ mozc_cc_test(
     srcs = ["correction_detector_test.cc"],
     deps = [
         ":correction_detector",
+        ":fake_user_dictionary",
         ":learned_store",
         "//base:util",
+        "//dictionary:dictionary_token",
         "//engine:commit_record",
         "//testing:gunit_main",
     ],

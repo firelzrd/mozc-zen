@@ -213,6 +213,9 @@ engine::CommitRecord CorrectedCommit() {
 }
 
 TEST_F(ZenLearningTest, ACommitsCorrectionsAreRecorded) {
+  // A word: を after it is not part of the correction.
+  user_dictionary_.SetWords(
+      {Word("きかい", "機会", pos_matcher_.GetGeneralNounId())});
   auto learning = Make();
   WaitForInstall(1);
   EXPECT_EQ(learning->RecordCommit(Request(config_), CorrectedCommit()), 1);

@@ -106,7 +106,7 @@ class ZenLearning {
   // Returns whether it was stored.
   bool Record(const ConversionRequest& request, Correction correction);
   // Learns the corrections of the commit `record` made under `request`
-  // (§2: DetectCorrections), each as Record: nothing is detected when
+  // (§2: DetectCorrections, with the dictionaries), each as Record: nothing is detected when
   // MayLearn(request) is false. Returns how many were stored.
   int RecordCommit(const ConversionRequest& request,
                    const engine::CommitRecord& record);

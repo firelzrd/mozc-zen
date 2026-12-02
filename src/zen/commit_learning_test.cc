@@ -77,6 +77,10 @@ using ::mozc::engine::CommitRecord;
 class TableModel : public engine::SupplementalModelInterface {
  public:
   explicit TableModel(dictionary::PosMatcher pos_matcher) {
+    // The words corrections are made of (を after them is not part of one).
+    user_dictionary_.SetWords(
+        {FakeUserDictionary::Word("きかい", "機械",
+                                  pos_matcher.GetGeneralNounId())});
     ZenLearning::Options options;
     options.dictionary_stamp = [] { return FileChangeCheck::Stamp(1); };
     learning_ = std::make_unique<ZenLearning>(

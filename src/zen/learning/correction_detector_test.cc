@@ -34,14 +34,38 @@
 #include <vector>
 
 #include "base/util.h"
+#include "dictionary/dictionary_token.h"
 #include "engine/commit_record.h"
 #include "testing/gunit.h"
+#include "zen/learning/fake_user_dictionary.h"
 #include "zen/learning/learned_store.h"
 
 namespace mozc::zen {
 namespace {
 
 using ::mozc::engine::CommitRecord;
+
+// The words of the dictionary the corrections are detected with (where a
+// run of function words may be left out: after one of them).
+const FakeUserDictionary& Dictionary() {
+  static const FakeUserDictionary* dictionary = [] {
+    auto* d = new FakeUserDictionary();
+    std::vector<dictionary::Token> words;
+    for (const auto& [key, value] :
+         std::vector<std::pair<const char*, const char*>>{
+             {"きかい", "機会"},
+             {"きかい", "機械"},
+             {"せいかく", "性格"},
+             {"ほしょう", "保障"},
+             {"いただき", "頂き"},
+         }) {
+      words.push_back(FakeUserDictionary::Word(key, value, 1));
+    }
+    d->SetWords(std::move(words));
+    return d;
+  }();
+  return *dictionary;
+}
 
 // A span shown, all of it written by the model; `model`: whether it was.
 CommitRecord::Shown Shown(const char* reading, const char* surface,
@@ -63,7 +87,7 @@ std::string Text(const Correction& c) {
 
 std::vector<std::string> Texts(const CommitRecord& record) {
   std::vector<std::string> texts;
-  for (const Correction& c : DetectCorrections(record)) {
+  for (const Correction& c : DetectCorrections(record, Dictionary())) {
     texts.push_back(Text(c));
   }
   return texts;
@@ -85,19 +109,25 @@ std::string OneCorrection(const char* reading, const char* original,
   CommitRecord record;
   record.shown = {Shown(reading, original)};
   record.committed = {Committed(reading, chosen)};
-  const std::vector<Correction> corrections = DetectCorrections(record);
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
   return corrections.size() == 1 ? Text(corrections[0]) : "";
 }
 
 TEST(CorrectionDetectorTest, OnlyFunctionWordsAtTheEndAreLeftOut) {
-  // Particles and auxiliaries (the one list of function words) go to the
-  // right context, the longest run of them.
+  // Particles and auxiliaries (the one list of function words) after a
+  // word (of the dictionary, with the original or the chosen surface) go
+  // to the right context, the longest run of them.
   EXPECT_EQ(OneCorrection("きかいを", "機会を", "機械を"),
             "きかい 機会>機械 ||を");
   EXPECT_EQ(OneCorrection("きかいでした", "機会でした", "機械でした"),
             "きかい 機会>機械 ||でした");
+  EXPECT_EQ(OneCorrection("いただきます", "いただきます", "頂きます"),
+            "いただき いただき>頂き ||ます");
+  // Not a part of a word that looks like them.
+  EXPECT_EQ(OneCorrection("すべて", "すべて", "全て"), "すべて すべて>全て ||");
   EXPECT_EQ(OneCorrection("かもしれない", "かもしれない", "かも知れない"),
-            "かもしれ かもしれ>かも知れ ||ない");
+            "かもしれない かもしれない>かも知れない ||");
   // Okurigana stay.
   EXPECT_EQ(OneCorrection("きく", "聞く", "聴く"), "きく 聞く>聴く ||");
   EXPECT_EQ(OneCorrection("うまれる", "生まれる", "産まれる"),
@@ -105,8 +135,6 @@ TEST(CorrectionDetectorTest, OnlyFunctionWordsAtTheEndAreLeftOut) {
   EXPECT_EQ(OneCorrection("かんじ", "感じ", "かんじ"), "かんじ 感じ>かんじ ||");
   // Nothing at the start.
   EXPECT_EQ(OneCorrection("おちゃ", "お茶", "おチャ"), "おちゃ お茶>おチャ ||");
-  // Each side keeps a character.
-  EXPECT_EQ(OneCorrection("かな", "かな", "カな"), "か か>カ ||な");
 }
 
 TEST(CorrectionDetectorTest, NothingWhereTheCommitIsWhatWasShown) {
@@ -114,7 +142,7 @@ TEST(CorrectionDetectorTest, NothingWhereTheCommitIsWhatWasShown) {
   record.shown = {Shown("こうじょうの", "工場の"), Shown("きかいを", "機械を")};
   record.committed = {Committed("こうじょうの", "工場の"),
                       Committed("きかいを", "機械を")};
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 }
 
 TEST(CorrectionDetectorTest, ACutInsideASpanShown) {
@@ -126,7 +154,7 @@ TEST(CorrectionDetectorTest, ACutInsideASpanShown) {
   record.committed = {Committed("こうじょうの", "工場の", false),
                       Committed("きかいを", "機械を")};
   record.following = "とめる";
-  const std::vector<Correction> corrections = DetectCorrections(record);
+  const std::vector<Correction> corrections = DetectCorrections(record, Dictionary());
   ASSERT_EQ(corrections.size(), 1);
   EXPECT_EQ(Text(corrections[0]), "きかい 機会>機械 |工場の|をとめる");
   EXPECT_EQ(corrections[0].source, CommitRecord::Source::kLiveEditor);
@@ -136,7 +164,7 @@ TEST(CorrectionDetectorTest, NothingWhereACharacterShownCrossesTheCut) {
   CommitRecord record;
   record.shown = {Shown("たけ", "竹")};
   record.committed = {Committed("た", "田"), Committed("け", "毛")};
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 }
 
 TEST(CorrectionDetectorTest, NothingWhereACharacterIsNotTheModels) {
@@ -145,12 +173,12 @@ TEST(CorrectionDetectorTest, NothingWhereACharacterIsNotTheModels) {
   // appended, ...).
   record.shown = {Shown("きかいを", "機会を", /*model=*/false)};
   record.committed = {Committed("きかいを", "機械を")};
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 
   // Only the last character not the model's: the span touches it.
   record.shown = {Shown("きかいを", "機会を")};
   record.shown[0].by_model.back() = false;
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 
   // Not the model's next to it: only the span that touches it is left out.
   record.shown = {Shown("きかいを", "機会を"), Shown("とめる", "とめる", false)};
@@ -162,24 +190,24 @@ TEST(CorrectionDetectorTest, NothingWhereACharacterIsNotTheModels) {
   record.shown = {Shown("きかいを", "機会を")};
   record.shown[0].by_model.pop_back();
   record.committed = {Committed("きかいを", "機械を")};
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 }
 
 TEST(CorrectionDetectorTest, NothingForBlocksNotChosen) {
   CommitRecord record;
   record.shown = {Shown("きかいを", "機会を")};
   record.committed = {Committed("きかいを", "機械を", /*chosen=*/false)};
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 }
 
 TEST(CorrectionDetectorTest, NothingWhereTheReadingsDiffer) {
   CommitRecord record;
   record.shown = {Shown("きかいを", "機会を")};
   record.committed = {Committed("きかいが", "機械が")};
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
   // Committed beyond what was shown.
   record.committed = {Committed("きかいをと", "機械をと")};
-  EXPECT_TRUE(DetectCorrections(record).empty());
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 }
 
 TEST(CorrectionDetectorTest, TheRestOfWhatWasShownAfterAnEarlierCommit) {
@@ -208,19 +236,19 @@ TEST(CorrectionDetectorTest, TheLeftContext) {
   // Only its last span.
   record.preceding_text = "明日もまた";
   EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 また|いい|があれば"}));
-  // One span (nothing left out at its start).
+  // One span: nothing left out (いい機会 is not a word).
   record.committed = {Committed("いいきかいが", "いい機械が")};
   record.shown = {Shown("いいきかいが", "いい機会が")};
-  EXPECT_EQ(Texts(record), Texts_({"いいきかい いい機会>いい機械 |また|があれば"}));
+  EXPECT_EQ(Texts(record), Texts_({"いいきかいが いい機会が>いい機械が |また|あれば"}));
   // Both.
   record.preceding_text = "今日はまた";
   EXPECT_EQ(Texts(record),
-            Texts_({"いいきかい いい機会>いい機械 今日は|また|があれば"}));
+            Texts_({"いいきかいが いい機会が>いい機械が 今日は|また|あれば"}));
   // Another field (the text before is not what was committed): none.
   record.preceding_text = "こんにちは";
-  EXPECT_EQ(Texts(record), Texts_({"いいきかい いい機会>いい機械 ||があれば"}));
+  EXPECT_EQ(Texts(record), Texts_({"いいきかいが いい機会が>いい機械が ||あれば"}));
   record.preceding_text.clear();
-  EXPECT_EQ(Texts(record), Texts_({"いいきかい いい機会>いい機械 ||があれば"}));
+  EXPECT_EQ(Texts(record), Texts_({"いいきかいが いい機会が>いい機械が ||あれば"}));
 }
 
 TEST(CorrectionDetectorTest, EverySpanThatDiffers) {

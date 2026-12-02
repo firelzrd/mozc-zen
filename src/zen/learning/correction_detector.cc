@@ -40,7 +40,9 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "base/util.h"
+#include "dictionary/dictionary_interface.h"
 #include "engine/commit_record.h"
+#include "zen/learning/classifier.h"
 #include "zen/learning/learned_store.h"
 #include "zenz/learned_bias.h"
 #include "zenz/reading_alignment.h"
@@ -137,13 +139,16 @@ std::string Join(const std::vector<std::string>& chars) {
 
 // The characters of the longest run of function words (zenz::
 // IsFunctionWordsOnly, the list of §5's right context) that `original`,
-// `chosen` and `reading` all end with; each side keeps a character.
+// `chosen` and `reading` all end with, after which a word is left: the
+// rest of the reading with the rest of `original` or of `chosen` is in
+// `dictionary` (LookupLid); each side keeps a character. 0: none.
 size_t FunctionWordsTail(const std::vector<std::string>& original,
                          const std::vector<std::string>& chosen,
-                         const std::vector<std::string>& reading) {
+                         const std::vector<std::string>& reading,
+                         const dictionary::DictionaryInterface& dictionary) {
   const size_t most =
       std::min({original.size(), chosen.size(), reading.size()});
-  size_t found = 0;
+  std::vector<size_t> runs;  // shortest first
   std::string tail;
   for (size_t n = 1; n < most; ++n) {
     const std::string& ch = original[original.size() - n];
@@ -151,14 +156,26 @@ size_t FunctionWordsTail(const std::vector<std::string>& original,
       break;
     }
     tail.insert(0, ch);
-    if (zenz::IsFunctionWordsOnly(tail)) found = n;
+    if (zenz::IsFunctionWordsOnly(tail)) runs.push_back(n);
   }
-  return found;
+  auto head = [](const std::vector<std::string>& chars, size_t n) {
+    return Join(std::vector<std::string>(chars.begin(), chars.end() - n));
+  };
+  for (auto it = runs.rbegin(); it != runs.rend(); ++it) {
+    const std::string key = head(reading, *it);
+    if (LookupLid(dictionary, key, head(original, *it)).has_value() ||
+        LookupLid(dictionary, key, head(chosen, *it)).has_value()) {
+      return *it;
+    }
+  }
+  return 0;
 }
 
 }  // namespace
 
-std::vector<Correction> DetectCorrections(const CommitRecord& record) {
+std::vector<Correction> DetectCorrections(
+    const CommitRecord& record,
+    const dictionary::DictionaryInterface& dictionary) {
   // Where the committed spans start and end in the reading of what was
   // shown.
   std::vector<size_t> cuts = {record.shown_offset};
@@ -211,14 +228,15 @@ std::vector<Correction> DetectCorrections(const CommitRecord& record) {
     }
     if (original.has_value() && *original != committed.surface) {
       // Only what differs: the longest run of function words both end
-      // with that the reading ends with too is left out, and starts the
-      // right context (never okurigana, never what they start with).
+      // with that the reading ends with too, after a word, is left out and
+      // starts the right context (never okurigana, never a part of a word,
+      // never what they start with).
       std::vector<std::string> o = Util::SplitStringToUtf8Chars(*original);
       std::vector<std::string> c =
           Util::SplitStringToUtf8Chars(committed.surface);
       std::vector<std::string> r =
           Util::SplitStringToUtf8Chars(committed.reading);
-      const size_t n = FunctionWordsTail(o, c, r);
+      const size_t n = FunctionWordsTail(o, c, r, dictionary);
       const std::string tail = Join(
           std::vector<std::string>(r.end() - n, r.end()));
       o.resize(o.size() - n);
