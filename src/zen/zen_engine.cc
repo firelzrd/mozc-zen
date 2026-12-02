@@ -147,6 +147,8 @@ std::unique_ptr<zenz::ZenzSupplementalModel> BuildZenz(
   model_options.n_threads =
       settings.threads > 0 ? settings.threads : DefaultZenzThreads();
   model_options.gpu = settings.gpu;
+  model_options.gpu_device = settings.gpu_device;
+  model_options.gpu_device_pci = settings.gpu_device_pci;
   model_options.npu = settings.npu;
   model_options.npu_root = settings.npu_root;
   LOG(INFO) << "zenz " << settings.model_path

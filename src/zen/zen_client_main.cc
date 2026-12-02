@@ -88,6 +88,12 @@ ABSL_FLAG(bool, client_request, false,
 ABSL_FLAG(bool, poll, false,
           "as the server's clients: not called back, refresh while the "
           "output asks for it (refresh_after_ms)");
+ABSL_FLAG(std::string, gpu_device, "",
+          "in process: GPU acceleration on this Vulkan device (its name, "
+          "as vulkan_devices_main lists it; \"auto\": the automatic choice), "
+          "set in the --profile config as the settings tool would");
+ABSL_FLAG(std::string, gpu_device_pci, "",
+          "with --gpu_device: the device's PCI bus id");
 
 namespace {
 
@@ -152,6 +158,17 @@ int main(int argc, char** argv) {
       return 1;
     }
     mozc::SystemUtil::SetUserProfileDirectory(absl::GetFlag(FLAGS_profile));
+    if (const std::string device = absl::GetFlag(FLAGS_gpu_device);
+        !device.empty()) {
+      mozc::config::Config config =
+          mozc::config::ConfigHandler::GetCopiedConfig();
+      config.mutable_zen_config()->set_gpu(true);
+      config.mutable_zen_config()->set_gpu_device(device == "auto" ? ""
+                                                                   : device);
+      config.mutable_zen_config()->set_gpu_device_pci(
+          absl::GetFlag(FLAGS_gpu_device_pci));
+      mozc::config::ConfigHandler::SetConfig(config);
+    }
     std::cerr << "creating the engine\n";
     handler = mozc::zen::CreateZenSessionHandler(/*serve_completions=*/true);
     std::cerr << "engine ready\n";

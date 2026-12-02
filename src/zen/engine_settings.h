@@ -50,6 +50,9 @@ struct ZenzEngineSettings {
   // CPU threads; 0: one per physical core (resolved when built).
   int threads = 0;
   bool gpu = false;
+  // With gpu: the device chosen (empty: automatic; zenz/gpu_device.h).
+  std::string gpu_device;
+  std::string gpu_device_pci;
   bool npu = false;
   std::string npu_root;  // empty: the default engines' directory
   int speculate_delay_ms = 0;

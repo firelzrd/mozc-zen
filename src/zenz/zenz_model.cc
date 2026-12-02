@@ -422,11 +422,15 @@ bool LoadCpuBackend() {
   return loaded;
 }
 
-// Loads the Vulkan backend once; its GPU (a discrete one first, else an
-// integrated one, never a CPU device such as lavapipe: gpu_device.h), or
-// null if there is none or Vulkan is missing.
-ggml_backend_dev_t LoadGpu() {
-  static ggml_backend_dev_t const gpu = []() -> ggml_backend_dev_t {
+// Loads the Vulkan backend once; its devices, or none if Vulkan is
+// missing.
+struct VulkanDevices {
+  std::vector<ggml_backend_dev_t> devs;
+  std::vector<GpuDevice> devices;  // as gpu_device.h sees them
+};
+const VulkanDevices& LoadVulkan() {
+  static const VulkanDevices* const vulkan = []() {
+    auto* vulkan = new VulkanDevices;
 #ifdef _WIN32
     constexpr absl::string_view kLibrary = "ggml-vulkan.dll";
 #else   // _WIN32
@@ -437,20 +441,22 @@ ggml_backend_dev_t LoadGpu() {
     if (reg == nullptr) {
       LOG(WARNING) << "zenz: GPU: cannot load " << path
                    << " (no Vulkan loader or driver?): using the CPU";
-      return nullptr;
+      return vulkan;
     }
-    std::vector<GpuDevice> devices;
     for (size_t i = 0; i < ggml_backend_reg_dev_count(reg); ++i) {
       ggml_backend_dev_t dev = ggml_backend_reg_dev_get(reg, i);
       const enum ggml_backend_dev_type type = ggml_backend_dev_type(dev);
+      ggml_backend_dev_props props = {};
+      ggml_backend_dev_get_props(dev, &props);
       GpuDevice device{.description = ggml_backend_dev_description(dev),
                        .type = type == GGML_BACKEND_DEVICE_TYPE_GPU
                                    ? GpuDevice::Type::kDiscrete
                                : type == GGML_BACKEND_DEVICE_TYPE_IGPU
                                    ? GpuDevice::Type::kIntegrated
-                                   : GpuDevice::Type::kOther};
+                                   : GpuDevice::Type::kOther,
+                       .pci_bus_id = props.device_id ? props.device_id : ""};
       LOG(INFO) << "zenz: Vulkan device " << ggml_backend_dev_name(dev) << ": "
-                << device.description << " ("
+                << device.description << " [" << device.pci_bus_id << "] ("
                 << (device.type == GpuDevice::Type::kDiscrete ? "GPU"
                     : device.type == GpuDevice::Type::kIntegrated
                         ? "integrated GPU"
@@ -459,16 +465,35 @@ ggml_backend_dev_t LoadGpu() {
                 << (IsUsableGpu(device)
                         ? ""
                         : ": skipped, not a GPU (a CPU or software device)");
-      devices.push_back(std::move(device));
+      vulkan->devs.push_back(dev);
+      vulkan->devices.push_back(std::move(device));
     }
-    const std::optional<size_t> best = ChooseGpuDevice(devices);
-    if (!best.has_value()) {
-      LOG(WARNING) << "zenz: GPU: no Vulkan GPU: using the CPU";
-      return nullptr;
-    }
-    return ggml_backend_reg_dev_get(reg, *best);
+    return vulkan;
   }();
-  return gpu;
+  return *vulkan;
+}
+
+// The GPU to use: the one chosen if it is there, else a discrete one
+// first, else an integrated one, never a CPU device such as lavapipe
+// (gpu_device.h); null if there is none or Vulkan is missing.
+ggml_backend_dev_t LoadGpu(const GpuChoice& choice) {
+  const VulkanDevices& vulkan = LoadVulkan();
+  bool missing = false;
+  const std::optional<size_t> best =
+      ChooseGpuDevice(vulkan.devices, choice, &missing);
+  if (missing) {
+    LOG(WARNING) << "zenz: GPU: the device chosen, " << choice.name << " ["
+                 << choice.pci_bus_id << "], is not there: automatic";
+  }
+  if (!best.has_value()) {
+    LOG(WARNING) << "zenz: GPU: no Vulkan GPU: using the CPU";
+    return nullptr;
+  }
+  LOG(INFO) << "zenz: GPU: using " << vulkan.devices[*best].description
+            << " [" << vulkan.devices[*best].pci_bus_id << "]"
+            << (choice.name.empty() || missing ? " (automatic)"
+                                               : " (chosen)");
+  return vulkan.devs[*best];
 }
 #endif  // MOZC_LLAMA_BACKEND_DL
 
@@ -508,7 +533,7 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
   ggml_backend_dev_t gpu = nullptr;
   if (options.gpu) {
 #ifdef MOZC_LLAMA_BACKEND_DL
-    gpu = LoadGpu();
+    gpu = LoadGpu({options.gpu_device, options.gpu_device_pci});
 #else   // MOZC_LLAMA_BACKEND_DL
     LOG(WARNING) << "zenz: GPU: llama.cpp without run-time backends: "
                     "using the CPU";

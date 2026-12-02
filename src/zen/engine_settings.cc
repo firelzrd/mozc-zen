@@ -77,6 +77,17 @@ std::optional<ZenzEngineSettings> ZenzEngineSettingsOf(
   } else {
     engine.gpu = ZenSettingIsOn(settings, "zenz_gpu", false);
   }
+  // The device matters only on the GPU.
+  if (engine.gpu) {
+    if (const auto it = settings.find("zenz_gpu_device");
+        it != settings.end()) {
+      engine.gpu_device = it->second;
+    }
+    if (const auto it = settings.find("zenz_gpu_device_pci");
+        it != settings.end()) {
+      engine.gpu_device_pci = it->second;
+    }
+  }
   // NPU: $MOZC_ZENZ_NPU=0 turns it off, another value names the engines'
   // directory (and turns it on), else the "zenz_npu" setting (default on)
   // with the default directory.

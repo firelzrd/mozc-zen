@@ -121,6 +121,23 @@ TEST_F(EngineSettingsTest, TheAiTabsSettingsReloadTheirEngine) {
   EXPECT_EQ(VoiceEngineSettingsOf(changed)->threads, 4);
 }
 
+TEST_F(EngineSettingsTest, TheGpuDeviceMattersOnTheGpuOnly) {
+  ZenSettings settings = Defaults();
+  settings["zenz_gpu_device"] = "AMD Radeon 780M (RADV PHOENIX)";
+  settings["zenz_gpu_device_pci"] = "0000:65:00.0";
+  EXPECT_EQ(ZenzEngineSettingsOf(settings), ZenzEngineSettingsOf(Defaults()));
+  settings["zenz_gpu"] = "1";
+  ZenSettings automatic = Defaults();
+  automatic["zenz_gpu"] = "1";
+  const auto zenz = ZenzEngineSettingsOf(settings);
+  ASSERT_TRUE(zenz.has_value());
+  EXPECT_NE(zenz, ZenzEngineSettingsOf(automatic));
+  EXPECT_EQ(zenz->gpu_device, "AMD Radeon 780M (RADV PHOENIX)");
+  EXPECT_EQ(zenz->gpu_device_pci, "0000:65:00.0");
+  settings["zenz_gpu_device_pci"] = "0000:66:00.0";
+  EXPECT_NE(ZenzEngineSettingsOf(settings), zenz);
+}
+
 TEST_F(EngineSettingsTest, TheMachinesSwitchesTurnTheEnginesOff) {
   ZenSettings settings = Defaults();
   settings["zenz_available"] = "0";

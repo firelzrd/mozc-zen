@@ -58,6 +58,10 @@ class ZenzModel {
     // GPU acceleration (Vulkan): the whole model on the GPU, if there is one
     // and llama.cpp's Vulkan backend loads; else (logged) the CPU.
     bool gpu = false;
+    // The GPU chosen: its Vulkan name and PCI bus id (empty: automatic, a
+    // discrete GPU first); one that is not there: automatic (logged).
+    std::string gpu_device;
+    std::string gpu_device_pci;
     // NPU acceleration (an AMD XDNA NPU, Linux; experimental): decoding on
     // the NPU engine when the GPU is not used, from npu_root (empty: the
     // "npu" directory next to libllama), one directory per model shape;

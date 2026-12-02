@@ -421,6 +421,12 @@ message Config {
     // speech recognition only if voice_available and `voice` are.
     optional bool zenz_available = 23 [default = true];
     optional bool voice_available = 24 [default = true];
+    // With gpu: the Vulkan device of the conversion, by its Vulkan name
+    // (empty: automatic, a discrete GPU first) and, to tell identical cards
+    // apart, its PCI bus id ("0000:c1:00.0"; empty if unknown). A device
+    // that is not there: automatic (zenz/gpu_device.h).
+    optional string gpu_device = 25 [default = ""];
+    optional string gpu_device_pci = 26 [default = ""];
   }
   optional ZenConfig zen_config = 500;
 
