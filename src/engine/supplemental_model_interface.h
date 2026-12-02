@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -37,6 +38,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "composer/query.h"
+#include "engine/commit_record.h"
 #include "prediction/result.h"
 #include "protocol/commands.pb.h"
 #include "protocol/engine_builder.pb.h"
@@ -75,6 +77,10 @@ class SupplementalModelInterface {
   // The user dictionary was asked to reload (Converter::Reload; it
   // reloads in the background if its files changed).
   virtual void UserDictionaryReloading() {}
+  // A commit made under `request` (zenz_learning.md §2), before Mozc's
+  // learning takes it (FinishConversion).
+  virtual void Learn(const ConversionRequest& request,
+                     const CommitRecord& record) const {}
 
   // Returns true if supplemental model is available.
   // Useful to run intensive operations before using supplemental model.
