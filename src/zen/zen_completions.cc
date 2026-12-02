@@ -80,8 +80,9 @@ void ZenCompletions::OnOutput(commands::Command* command, bool overlay) {
   // The composition: its reading and how it is shown; none while
   // converting (the candidates are the choice) or typing romaji.
   std::string reading, display;
-  const config::Config::ZenConfig& zen =
-      config::ConfigHandler::GetSharedConfig()->zen_config();
+  const std::shared_ptr<const config::Config> config =
+      config::ConfigHandler::GetSharedConfig();
+  const config::Config::ZenConfig& zen = config->zen_config();
   // (asked only while the user uses zenz, read as it is now)
   bool composing = !overlay && output->has_preedit() && ZenzUsed(zen) &&
                    zen.completion();
@@ -135,7 +136,8 @@ void ZenCompletions::OnOutput(commands::Command* command, bool overlay) {
           if (!completion.value.empty()) {
             it->second.answer = std::move(completion);
           }
-        });
+        },
+        CompletionThreshold(zen));
   }
   if (state.reading != reading || state.display != display) {
     return;  // asked about another composition

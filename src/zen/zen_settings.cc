@@ -91,6 +91,10 @@ bool VoiceUsed(const config::Config::ZenConfig& zen) {
   return VoiceEngineOn(zen) && zen.voice();
 }
 
+double CompletionThreshold(const config::Config::ZenConfig& zen) {
+  return zen.completion_threshold_percent() / 100.0;
+}
+
 bool ZenzEngineOn(const ZenSettings& settings) {
   return ZenSettingIsOn(settings, "zenz_available", true);
 }

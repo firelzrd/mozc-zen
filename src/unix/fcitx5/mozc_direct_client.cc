@@ -33,6 +33,7 @@
 #include "session/session_handler.h"
 #include "unix/fcitx5/mozc_client_interface.h"
 #include "zen/zen_engine.h"
+#include "zen/zen_settings.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace fcitx {
@@ -333,7 +334,10 @@ void RequestCompletion(
       [done = std::move(done)](
           mozc::zenz::ZenzSupplementalModel::Completion completion) {
         done(std::move(completion.reading), std::move(completion.value));
-      });
+      },
+      // (the user's threshold as it is now)
+      mozc::zen::CompletionThreshold(
+          mozc::config::ConfigHandler::GetSharedConfig()->zen_config()));
 }
 
 std::unique_ptr<MozcClientInterface> createClient() {

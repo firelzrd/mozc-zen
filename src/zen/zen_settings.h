@@ -70,6 +70,10 @@ bool ZenzUsed(const ZenSettings& settings);
 bool VoiceEngineOn(const ZenSettings& settings);
 bool VoiceUsed(const ZenSettings& settings);
 
+// The user's completion threshold (completion_threshold_percent): a
+// completion is offered when its probability is at least this.
+double CompletionThreshold(const config::Config::ZenConfig& zen);
+
 // The first existing Mozc Zen data file <name> (the models), in
 // $MOZC_ZEN_DATA_DIR, then on Linux <data dir>/mozc-zen/ for $XDG_DATA_HOME
 // (default ~/.local/share), /usr/local/share and /usr/share, on Windows

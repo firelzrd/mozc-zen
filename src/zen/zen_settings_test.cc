@@ -78,5 +78,12 @@ TEST(ZenSettingsTest, TheSettingsFormsAgree) {
   EXPECT_FALSE(VoiceUsed(settings));
 }
 
+TEST(ZenSettingsTest, CompletionThresholdIsThePercentage) {
+  config::Config::ZenConfig zen;
+  EXPECT_DOUBLE_EQ(CompletionThreshold(zen), 0.05);  // the default
+  zen.set_completion_threshold_percent(30);
+  EXPECT_DOUBLE_EQ(CompletionThreshold(zen), 0.30);
+}
+
 }  // namespace
 }  // namespace mozc::zen

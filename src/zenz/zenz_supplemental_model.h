@@ -32,6 +32,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -155,9 +156,12 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // `display` (what the reading is shown as), in the background after any
   // keystroke decode; `done` gets it on the worker thread, or nothing (empty
   // reading) when unsure. A newer request replaces one not yet started.
+  // `threshold`: the user's (offered from this probability), as it is now;
+  // nullopt: Options::completion_threshold.
   void RequestCompletion(std::string left_context, std::string reading,
                          std::string display,
-                         std::function<void(Completion)> done);
+                         std::function<void(Completion)> done,
+                         std::optional<double> threshold = std::nullopt);
 
   void PostCorrect(const ConversionRequest& request,
                    std::vector<prediction::Result>& results) const override;
@@ -265,6 +269,7 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   struct CompletionJob {
     std::string left, reading, display;
     std::function<void(Completion)> done;
+    double threshold = 0;
   };
   void WorkerLoop();
   void RunCompletion(CompletionJob job) const;

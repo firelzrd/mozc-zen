@@ -375,7 +375,7 @@ void ZenzSupplementalModel::WorkerLoop() {
 
 void ZenzSupplementalModel::RequestCompletion(
     std::string left_context, std::string reading, std::string display,
-    std::function<void(Completion)> done) {
+    std::function<void(Completion)> done, std::optional<double> threshold) {
   if (!model_) return;
   absl::MutexLock lock(async_->mutex);
   if (!async_->worker.joinable()) {
@@ -383,7 +383,7 @@ void ZenzSupplementalModel::RequestCompletion(
   }
   async_->completion = CompletionJob{
       std::move(left_context), std::move(reading), std::move(display),
-      std::move(done)};
+      std::move(done), threshold.value_or(options_.completion_threshold)};
 }
 
 void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
@@ -395,7 +395,7 @@ void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
       p.reading.begin(), p.reading.end(),
       [](char c) { return static_cast<unsigned char>(c) >= 0x80; }) &&
       p.reading != "、" && p.reading != "。";
-  if (words && p.prob >= options_.completion_threshold) {
+  if (words && p.prob >= job.threshold) {
     const ZenzModel::GreedyResult g = model_->ConvertGreedy(
         job.left + job.display, "", p.reading, &async_->cancel);
     if (!g.value.empty()) {
