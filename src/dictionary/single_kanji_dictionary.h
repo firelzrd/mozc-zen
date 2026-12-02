@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/strings/string_view.h"
 #include "base/container/serialized_string_array.h"
 #include "data_manager/serialized_dictionary.h"
@@ -77,6 +78,17 @@ class SingleKanjiDictionary {
   // Returns false if the description was not found.
   virtual bool GenerateDescription(absl::string_view kanji_surface,
                                    std::string* desc) const;
+
+  // Mozc Zen: calls `fn` for each row of the variant table
+  // (data/single_kanji/variant_rule.txt): `target` is a variant form of
+  // `original` (GenerateDescription describes `target` as
+  // "<original>の<type>"). The direction depends on the type: some pairs
+  // have a row each way (叱 → 𠮟 under 異体字, 𠮟 → 叱 under 印刷標準字体),
+  // so a reader that wants the forms of a character takes the rows as
+  // unordered pairs.
+  void ForEachVariant(absl::FunctionRef<void(absl::string_view target,
+                                             absl::string_view original)>
+                          fn) const;
 
  private:
   absl::string_view single_kanji_token_array_;
