@@ -759,7 +759,7 @@
     </message>
     <message>
         <source>Completion confidence threshold:</source>
-        <translation>補完を出し始める確信度:</translation>
+        <translation>補完に必要な確信度:</translation>
     </message>
     <message>
         <source>Only completions at or above this probability are shown. Higher values show fewer, more reliable completions.</source>
