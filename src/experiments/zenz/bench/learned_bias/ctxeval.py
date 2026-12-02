@@ -39,6 +39,22 @@ ctxeval.py score NONE BIAS     -> wins and harm per kind and the §8 lines:
 ctxeval.py show NONE BIAS      -> each test's greedy output without and with
                                   the bias
 
+The same with the entries learned from commits as the engine learns them
+(zenz_learning.md §2-§4: the correction detected in a commit, classified
+with the OSS data set's dictionary, stored), end to end (batch_commits.sh):
+ctxeval.py learn               -> d/ctx_learn_in.tsv: each entry's sentence
+                                  as typed (one for each context it was
+                                  recorded in), for learned_bias_eval
+ctxeval.py commits LEARN       -> d/ctx_commits.tsv: the commits that
+                                  correct zenz's conversion of them (LEARN:
+                                  learned_bias_eval's output for
+                                  ctx_learn_in.tsv) to the entry's surface,
+                                  for zen/learning:commit_entries_main
+ctxeval.py scope ENTRIES       -> d/ctx_commit_entries.tsv: the entries
+                                  commit_entries_main learned (ENTRIES) for
+                                  the tests of each; compared with the
+                                  cases' on stderr
+
 ctx_cases.tsv rows:
   E  id  set  kind  reading  original  surface  other  left  left2  right
      sentence  [LEFT|LEFT2|RIGHT ...]
@@ -208,9 +224,65 @@ def show(none_path, bias_path):
         print(f"{t['id']:8s} {e['kind']:4s} {mark:4s} {b} -> {o}")
 
 
+def learn():
+    E, _ = read_cases()
+    with open(D + "ctx_learn_in.tsv", "w") as f:
+        for e in E.values():
+            for k, (left, left2, right) in enumerate(e["contexts"]):
+                f.write(f"{e['id']}#{k}\t{left2}{left}\t{e['reading']}{right}\n")
+
+
+def commits(learn_path):
+    E, _ = read_cases()
+    zenz = load(learn_path)
+    with open(D + "ctx_commits.tsv", "w") as f:
+        for e in E.values():
+            for k, (left, left2, right) in enumerate(e["contexts"]):
+                out = zenz.get(f"{e['id']}#{k}")
+                if out is None:
+                    continue
+                f.write("\t".join([e["id"], left2, left, e["reading"], right,
+                                   e["original"], e["surface"], out]) + "\n")
+
+
+def scope(entries_path):
+    E, T = read_cases()
+    learned = defaultdict(list)
+    for line in open(entries_path):
+        p = line.rstrip("\n").split("\t")
+        learned[p[0]].append(p[1:])
+    # What was learned against the case: its entry, kind and contexts.
+    for e in E.values():
+        rows = learned.get(e["id"], [])
+        mine = [r for r in rows if r[0] == e["reading"] and
+                r[1] == e["original"] and r[2] == e["surface"]]
+        if not mine:
+            print(f"{e['id']}: not learned as {e['reading']} {e['original']}"
+                  f" -> {e['surface']}: {rows}", file=sys.stderr)
+            continue
+        r = mine[0]
+        if r[3] != e["kind"] or r[4] != ("1" if triggered(e) else "0"):
+            print(f"{e['id']}: learned as {r[3]} trigger={r[4]}, the case: "
+                  f"{e['kind']}", file=sys.stderr)
+        contexts = [c[4:].split("|") for c in r[5:]]
+        if [tuple(c) for c in contexts] != [tuple(c) for c in e["contexts"]]:
+            print(f"{e['id']}: contexts {contexts}, the case: "
+                  f"{e['contexts']}", file=sys.stderr)
+    with open(D + "ctx_commit_entries.tsv", "w") as f:
+        for t in T:
+            for r in learned.get(t["entry"]["id"], []):
+                f.write("\t".join([t["id"]] + r) + "\n")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "make":
         make()
+    elif sys.argv[1] == "learn":
+        learn()
+    elif sys.argv[1] == "commits":
+        commits(sys.argv[2])
+    elif sys.argv[1] == "scope":
+        scope(sys.argv[2])
     elif sys.argv[1] == "score":
         score(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "show":
