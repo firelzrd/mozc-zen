@@ -804,8 +804,8 @@
         <translation>Not installed</translation>
     </message>
     <message>
-        <source>Hold to talk:</source>
-        <translation>Hold to talk:</translation>
+        <source>Voice input key (hold):</source>
+        <translation>Voice input key (hold):</translation>
     </message>
     <message>
         <source> characters</source>

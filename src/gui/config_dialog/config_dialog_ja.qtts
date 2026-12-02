@@ -743,7 +743,7 @@
     </message>
     <message>
         <source>Precompute the Space conversion (NPU)</source>
-        <translation>(NPU) Space の変換を先回りして計算する</translation>
+        <translation>（NPU）Space の変換を先回りして計算する</translation>
     </message>
     <message>
         <source>Auto-commit finished sentences of long input</source>
@@ -763,7 +763,7 @@
     </message>
     <message>
         <source>Accept-completion key (hold):</source>
-        <translation>補完を受け入れるキー(長押し):</translation>
+        <translation>補完を受け入れるキー（長押し）:</translation>
     </message>
     <message>
         <source>Show-reading key (while pressed):</source>
@@ -827,8 +827,8 @@
         <translation>インストールされていません</translation>
     </message>
     <message>
-        <source>Hold to talk:</source>
-        <translation>長押しで話すキー:</translation>
+        <source>Voice input key (hold):</source>
+        <translation>音声入力のキー（長押し）:</translation>
     </message>
     <message>
         <source> characters</source>

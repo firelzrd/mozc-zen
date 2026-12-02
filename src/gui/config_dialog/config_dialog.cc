@@ -688,7 +688,7 @@ void ConfigDialog::SetUpZenTab() {
   QFormLayout* voice = group(form, tr("Voice input"));
   // (this user's switch: applies at once, the engine stays loaded)
   voice->addRow(zen_voice_);
-  zen_voice_key_label_ = under_label(tr("Hold to talk:"));
+  zen_voice_key_label_ = under_label(tr("Voice input key (hold):"));
   voice->addRow(zen_voice_key_label_, under(zen_voice_key_));
   zen_voice_min_level_label_ = under_label(tr("Silence level:"));
   const QString silence_note =
