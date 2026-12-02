@@ -775,9 +775,7 @@ void ConfigDialog::SetUpZenTab() {
   // (zen/engine_reloader.h), so no restart is needed.
   {
     auto* note = new QLabel(
-        tr("Changes on this tab take effect when you click OK or Apply: the "
-           "engines are reloaded in the background, and the current ones "
-           "keep working until then."));
+        tr("Changing the settings on this tab restarts the engines."));
     note->setWordWrap(true);
     ai->addStretch(1);
     ai->addWidget(note);

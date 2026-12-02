@@ -847,8 +847,8 @@
         <translation>確定し始める入力の長さ:</translation>
     </message>
     <message>
-        <source>Changes on this tab take effect when you click OK or Apply: the engines are reloaded in the background, and the current ones keep working until then.</source>
-        <translation>このタブの設定は、［OK］または［適用］を押すと反映されます（エンジンはバックグラウンドで読み込み直され、それまでは現在のエンジンが使われます）。</translation>
+        <source>Changing the settings on this tab restarts the engines.</source>
+        <translation>このタブの設定を変更すると、エンジンが再起動されます。</translation>
     </message>
     <message>
         <source>Mozc Zen</source>
