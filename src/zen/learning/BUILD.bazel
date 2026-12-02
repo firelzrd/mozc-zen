@@ -267,6 +267,29 @@ mozc_cc_binary(
     ],
 )
 
+# The entries learned from commits as the engine learns them, for the
+# end-to-end evaluation (experiments/zenz/bench/learned_bias/ctxeval.py).
+mozc_cc_binary(
+    name = "commit_entries_main",
+    srcs = ["commit_entries_main.cc"],
+    deps = [
+        ":classifier",
+        ":learned_store",
+        ":zen_learning",
+        "//base:system_util",
+        "//base:util",
+        "//base/file:temp_dir",
+        "//data_manager/oss:oss_data_manager",
+        "//engine:commit_record",
+        "//engine:modules",
+        "//request:conversion_request",
+        "//zen:file_change_check",
+        "//zenz:learned_bias",
+        "//zenz:reading_alignment",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
 # The entries built from a profile's user dictionary, for evaluation
 # (experiments/zenz/bench/learned_bias_eval.cc).
 mozc_cc_binary(
