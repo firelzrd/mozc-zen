@@ -206,12 +206,16 @@ struct ZenzModel::Impl {
     }
   };
   std::unique_ptr<Npu> npu;
+#endif  // MOZC_ZENZ_NPU
 
   // A request runs on llama.cpp (the CPU) instead of the engine: one that
   // does not fit in the engine's context (npu_overflow, set when found).
+  // Without the engine, both stay false and Fitting just runs the request.
   bool cpu_only = false;
   bool npu_overflow = false;
+#ifdef MOZC_ZENZ_NPU
   bool OnNpu() const { return npu != nullptr && !cpu_only; }
+#endif  // MOZC_ZENZ_NPU
   // Runs a request on the engine; if it does not fit there, again on
   // llama.cpp (the cache entries of either are not used by the other).
   template <typename F>
@@ -243,6 +247,7 @@ struct ZenzModel::Impl {
     npu_overflow = false;
   }
 
+#ifdef MOZC_ZENZ_NPU
   // Opens the engine for the NPU's generation and this model's shape
   // (<root>/xdna1/<n_embd>x<n_layer>; or root itself, or <root>/<gguf
   // stem>, holding one engine): decoding then runs there; else (logged)
