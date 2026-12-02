@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -47,6 +48,7 @@
 #include "composer/composition_input.h"
 #include "composer/table.h"
 #include "composer/transliterators.h"
+#include "live/voice_segments.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "transliteration/transliteration.h"
@@ -56,14 +58,24 @@ namespace composer {
 
 std::shared_ptr<const commands::Request> GetSharedDefaultRequest();
 
-// ComposerData is a data structure that represents the current state of the
-// Text recognized from speech, kept as the conversion of its reading.
+// Text recognized from speech, kept as recognized: a voice result in its
+// blocks (docs/design_doc/voice_segments.md), or a completion (the
+// supplemental model's continuation, with its reading) as one.
 struct SpokenSpan {
+  enum class Source {
+    kVoice,       // a voice result
+    kCompletion,  // a completion (Tab)
+  };
   size_t start = 0;  // in characters of GetQueryForPrediction()
   std::string reading;
-  std::string value;
+  std::string value;  // the recognized text (a voice result's T)
+  Source source = Source::kVoice;
+  // A voice result's blocks, their readings making up `reading` and their
+  // ASR's texts `value` (empty: one block, shown as `value`).
+  std::vector<live::VoiceSegment> segments;
 };
 
+// ComposerData is a data structure that represents the current state of the
 // composer. It is used by Converter, Predictor and Rewriters as a const
 // object.
 class ComposerData {
@@ -288,8 +300,13 @@ class Composer final {
 
   // Text recognized from speech: `reading` (hiragana) is inserted as
   // preedit at the end, and `value` (what was recognized) is kept as its
-  // conversion while the query still has `reading` at that position.
-  void InsertSpokenText(absl::string_view reading, absl::string_view value);
+  // conversion while the query still has `reading` at that position. A
+  // voice result comes with its blocks (`segments`, their readings making
+  // up `reading`; else it is one), a completion as one.
+  void InsertSpokenText(
+      absl::string_view reading, absl::string_view value,
+      std::vector<live::VoiceSegment> segments = {},
+      SpokenSpan::Source source = SpokenSpan::Source::kVoice);
 
   // TEST ONLY: Set preedit text to composer.
   //
@@ -397,6 +414,14 @@ class Composer final {
   friend class ComposerTestPeer;
 
   bool ProcessCompositionInput(CompositionInput input);
+
+  // The spoken text after the characters [pos, pos + removed) of `length`
+  // became `inserted` ones (voice_segments.md §5 ⑥): what is after moves
+  // with the text, a voice result's blocks the edit touches are gone (a
+  // completion as a whole), and one a deletion from the end reaches into
+  // is cut where it is shown.
+  void EditSpokenSpans(size_t pos, size_t removed, size_t inserted,
+                       size_t length);
 
   // Change input mode temporarily according to the current context and
   // the given input character.
