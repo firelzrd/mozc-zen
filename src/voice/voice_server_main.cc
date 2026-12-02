@@ -36,9 +36,10 @@
 // (config1.db, looked at twice a second): a change of what the engine is
 // built with builds a new one in the background, used once it is loaded
 // and nothing is being recorded or recognized; speech recognition no more
-// wanted (the user's switch, voice, turned off: zen/engine_use.h) ends the
-// process, which frees the engine (the TIP starts it again when it is
-// turned on).
+// wanted (the user's switch, voice, turned off: zen/engine_use.h) closes
+// the engine the same way, after the recording or recognition in progress
+// and once its text has been fetched, and then ends the process (the TIP
+// starts it again when it is turned on).
 //   mozc_voice [--fake_microphone=a.wav]  (16 kHz mono 16-bit, for tests)
 
 #include <chrono>
@@ -98,7 +99,7 @@ class VoiceServer : public IPCServer {
 
   VoiceServer() : IPCServer("voice", /*num_connections=*/4, absl::Seconds(2)) {}
 
-  // A new engine (nullptr: none), put in use by SwapWhenIdle().
+  // A new engine (nullptr: none, closed), put in use by SwapWhenIdle().
   void Install(std::shared_ptr<VoiceInput> voice) {
     absl::MutexLock lock(mutex_);
     pending_ = std::move(voice);
@@ -114,8 +115,17 @@ class VoiceServer : public IPCServer {
     std::shared_ptr<VoiceInput> old = std::move(voice_);
     voice_ = std::move(*pending_);
     pending_.reset();
-    LOG(INFO) << "speech recognition: new engine in use";
+    LOG(INFO) << "speech recognition: "
+              << (voice_ != nullptr ? "new engine in use" : "engine closed");
     return old;
+  }
+
+  // No engine in use nor coming, and no recognized text waiting to be
+  // fetched (unless `give_up_on_text`): the process can end.
+  bool Closed(bool give_up_on_text) {
+    absl::MutexLock lock(mutex_);
+    return voice_ == nullptr && !pending_.has_value() &&
+           (give_up_on_text || !text_waiting_);
   }
 
   bool Process(absl::string_view request_data,
@@ -127,8 +137,9 @@ class VoiceServer : public IPCServer {
       return true;
     }
     absl::MutexLock lock(mutex_);
-    if (voice_ == nullptr) {
-      // Not loaded yet: no recording (the input method tries again later).
+    if (voice_ == nullptr && request.type() == VoiceRequest::START) {
+      // Not loaded yet (or closed): no recording (the input method tries
+      // again later). A text recognized before still goes out (POLL).
       response.set_recording(0);
       response.SerializeToString(response_data);
       return true;
@@ -142,6 +153,7 @@ class VoiceServer : public IPCServer {
           const uint64_t recording = ++recording_;
           partial_.clear();
           text_.reset();
+          text_waiting_ = false;
           voice_->SetPartialCallback(
               [this, recording](std::string partial) {
                 absl::MutexLock lock(mutex_);
@@ -154,19 +166,23 @@ class VoiceServer : public IPCServer {
         }
         break;
       case VoiceRequest::FINISH:
-        if (request.recording() == recording_) {
+        if (voice_ != nullptr && request.recording() == recording_) {
           const uint64_t recording = recording_;
           voice_->Finish([this, recording](std::string text) {
             absl::MutexLock lock(mutex_);
-            if (recording == recording_) text_ = std::move(text);
+            if (recording == recording_) {
+              text_ = std::move(text);
+              text_waiting_ = true;
+            }
           });
         }
         response.set_recording(recording_);
         break;
       case VoiceRequest::CANCEL:
         if (request.recording() == recording_) {
-          voice_->Cancel();
+          if (voice_ != nullptr) voice_->Cancel();
           ++recording_;  // drops what is still on the way
+          text_waiting_ = false;
         }
         response.set_recording(recording_);
         break;
@@ -178,6 +194,7 @@ class VoiceServer : public IPCServer {
           if (text_.has_value()) {
             response.set_text(*text_);
             response.set_done(true);
+            text_waiting_ = false;
           }
         }
         break;
@@ -193,6 +210,8 @@ class VoiceServer : public IPCServer {
   uint64_t recording_ ABSL_GUARDED_BY(mutex_) = 0;
   std::string partial_ ABSL_GUARDED_BY(mutex_);
   std::optional<std::string> text_ ABSL_GUARDED_BY(mutex_);
+  // text_ not yet fetched (POLL).
+  bool text_waiting_ ABSL_GUARDED_BY(mutex_) = false;
 };
 
 // Speech recognition built for its settings with the model loaded (on the
@@ -255,6 +274,8 @@ int main(int argc, char** argv) {
   reloader.Want(settings);
   server.LoopAndReturn();
   mozc::FileTimeStamp config_time = mozc::voice::ConfigTime();
+  // Since when speech recognition is not wanted (turned off).
+  std::optional<std::chrono::steady_clock::time_point> off_since;
   while (true) {
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     reloader.Retire(server.SwapWhenIdle());
@@ -264,11 +285,23 @@ int main(int argc, char** argv) {
       mozc::config::ConfigHandler::Reload();
       settings =
           mozc::zen::VoiceEngineSettingsOf(mozc::zen::ReadZenSettings());
-      if (!settings.has_value()) {
-        LOG(INFO) << "speech recognition turned off: exiting";
-        break;
+      // Turned off: the engine is closed as it is replaced, after the
+      // recording or recognition in progress (SwapWhenIdle); turned on
+      // again before that, it is built again.
+      if (!settings.has_value() && !off_since.has_value()) {
+        LOG(INFO) << "speech recognition turned off: closing";
+        off_since = std::chrono::steady_clock::now();
+      } else if (settings.has_value()) {
+        off_since.reset();
       }
       reloader.Want(settings);
+    }
+    // Closed, and its last text fetched (or not asked for in 10 s): done.
+    if (off_since.has_value() &&
+        server.Closed(std::chrono::steady_clock::now() - *off_since >
+                      std::chrono::seconds(10))) {
+      LOG(INFO) << "speech recognition closed: exiting";
+      break;
     }
   }
   server.Terminate();
