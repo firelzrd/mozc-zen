@@ -197,6 +197,69 @@ TEST_F(ZenzSwitcherTest, TheLearnedBiasGoesToEveryModel) {
   EXPECT_EQ(last()->learned_bias(), nullptr);
 }
 
+// Engines exist only while the use switch is on (engine_use.h): while
+// closed, the learning goes on (a correction is recorded, its table built)
+// and the model built when it is switched on again decodes with the latest.
+TEST_F(ZenzSwitcherTest, TheLearningGoesOnWhileClosed) {
+  const testing::MockDataManager data_manager;
+  const dictionary::PosMatcher pos_matcher(data_manager.GetPosMatcherData());
+  FakeUserDictionary user_dictionary;
+  std::mutex mutex;
+  Model* model = nullptr;
+  ZenzSwitcher switcher([&](const ZenzEngineSettings&) {
+    auto built = std::make_unique<Model>(nullptr, Model::Options());
+    std::lock_guard<std::mutex> lock(mutex);
+    model = built.get();
+    return built;
+  });
+  std::atomic<int> tables = 0;
+  switcher.SetLearning(std::make_unique<ZenLearning>(
+      user_dictionary, user_dictionary, pos_matcher, KanjiVariants(),
+      ZenLearning::Options(),
+      [&switcher, &tables](std::shared_ptr<const zenz::LearnedBias> bias) {
+        switcher.SetLearnedBias(std::move(bias));
+        ++tables;
+      }));
+  auto wait_for_tables = [&tables](int n) {
+    for (int i = 0; i < 2000 && tables < n; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_EQ(tables, n);
+  };
+  wait_for_tables(1);  // the first, empty
+  switcher.Want(Settings(1, /*npu=*/false, /*gpu=*/false));
+  WaitForInstalls(switcher, 1);
+  switcher.Want(std::nullopt);
+  WaitForInstalls(switcher, 2);
+  ASSERT_FALSE(switcher.IsAvailable());
+
+  const config::Config config;
+  const commands::Request request;
+  const composer::Composer composer;
+  const ConversionRequest conversion = ConversionRequestBuilder()
+                                           .SetConfig(config)
+                                           .SetRequest(request)
+                                           .SetComposer(composer)
+                                           .Build();
+  Correction correction;
+  correction.reading = "きかい";
+  correction.original = "機会";
+  correction.chosen = "機械";
+  ASSERT_TRUE(switcher.learning()->Record(conversion, correction));
+  wait_for_tables(2);
+
+  switcher.Want(Settings(1, /*npu=*/false, /*gpu=*/false));
+  WaitForInstalls(switcher, 3);
+  std::shared_ptr<const zenz::LearnedBias> bias;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    bias = model->learned_bias();
+  }
+  ASSERT_NE(bias, nullptr);
+  ASSERT_EQ(bias->entries().size(), 1);
+  EXPECT_EQ(bias->entries()[0].surface, "機械");
+}
+
 // The engine's hooks (SupplementalModelInterface) go to the learning, whose
 // tables go to the model in use.
 TEST_F(ZenzSwitcherTest, TheHooksGoToTheLearning) {
