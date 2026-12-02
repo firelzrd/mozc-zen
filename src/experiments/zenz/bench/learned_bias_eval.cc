@@ -43,8 +43,9 @@
 //
 // CASES rows: id, left context, reading (hiragana or katakana), ...
 // ENTRIES rows: scope ("*" for every case, else a case id), reading,
-// surface, kind (name, dict, orth, kana, homo), count, then contexts as
-// ctx=LEFT|LEFT2|RIGHT[|COUNT]; rows starting with "#" are skipped.
+// original (the trigger; empty: none, as for a dictionary word), surface,
+// kind (name, dict, orth, homo), then contexts as ctx=LEFT|LEFT2|RIGHT;
+// rows starting with "#" are skipped.
 // Output rows: id, mode, g (greedy) or b<k> (beam k), value, score (the
 // greedy one: its character probabilities, the beam's: its log prob).
 // --keystrokes also types each reading a character at a time (as
@@ -98,7 +99,6 @@ bool ParseKind(const std::string& s, LearnedKind* kind) {
   if (s == "name") *kind = LearnedKind::kName;
   else if (s == "dict") *kind = LearnedKind::kDictionary;
   else if (s == "orth") *kind = LearnedKind::kOrthographic;
-  else if (s == "kana") *kind = LearnedKind::kKana;
   else if (s == "homo") *kind = LearnedKind::kHomophone;
   else return false;
   return true;
@@ -114,12 +114,12 @@ std::map<std::string, std::vector<LearnedEntry>> ReadEntries(
     if (c.size() < 5 || c[0].empty() || c[0][0] == '#') continue;
     LearnedEntry e;
     e.reading = c[1];
-    e.surface = c[2];
-    if (!ParseKind(c[3], &e.kind)) {
+    e.original = c[2];
+    e.surface = c[3];
+    if (!ParseKind(c[4], &e.kind)) {
       std::fprintf(stderr, "unknown kind: %s\n", line.c_str());
       std::exit(2);
     }
-    e.count = std::atoi(c[4].c_str());
     for (size_t i = 5; i < c.size(); ++i) {
       if (c[i].rfind("ctx=", 0) != 0) continue;
       const std::vector<std::string> p = Split(c[i].substr(4), '|');
@@ -127,7 +127,6 @@ std::map<std::string, std::vector<LearnedEntry>> ReadEntries(
       if (p.size() > 0) ctx.left = p[0];
       if (p.size() > 1) ctx.left2 = p[1];
       if (p.size() > 2) ctx.right = p[2];
-      if (p.size() > 3 && !p[3].empty()) ctx.count = std::atoi(p[3].c_str());
       e.contexts.push_back(std::move(ctx));
     }
     scoped[c[0]].push_back(std::move(e));
@@ -211,7 +210,6 @@ int main(int argc, char** argv) {
     e.reading = "ゐゐゐ";
     e.surface = "井井井";
     e.kind = LearnedKind::kName;
-    e.count = 3;
     m.SetLearnedBias(
         std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e}));
   }

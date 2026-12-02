@@ -30,7 +30,9 @@
 
 ctxeval.py make                -> d/ctx_in.tsv (the tests' inputs),
                                   d/ctx_entries.tsv (each test's entry with
-                                  its kind, count and contexts)
+                                  its original, kind and contexts),
+                                  d/ctx_entries_notrigger.tsv (the same
+                                  without originals: no trigger)
 ctxeval.py score NONE BIAS     -> wins and harm per kind and the §8 lines:
                                   NONE is learned_bias_eval's output with
                                   --bias=none, BIAS with --bias=entries
@@ -38,16 +40,17 @@ ctxeval.py show NONE BIAS      -> each test's greedy output without and with
                                   the bias
 
 ctx_cases.tsv rows:
-  E  id  pref  kind  reading  surface  other  left  left2  right  sentence
-     [LEFT|LEFT2|RIGHT ...]
-    An entry: `surface` chosen for `reading` where zenz wrote `other`, in
-    the context left, left2, right (the sentence it was learned in); more
-    contexts it was recorded in follow (its count is the number of its
-    contexts). `kind` is its kind by §3 (name, orth, kana, homo), what the
-    bias uses. `pref` is what the test set means it to be: a preference
-    regardless of the context (orth, name: §8's 41 tests of group b), one
-    that depends on it (homo: §8's harm tests of group c), or kana (the
-    kKana cases, outside the 41s).
+  E  id  set  kind  reading  original  surface  other  left  left2  right
+     sentence  [LEFT|LEFT2|RIGHT ...]
+    An entry: `surface` chosen for `reading` where zenz wrote `original`
+    (the trigger, §6), in the context left, left2, right (the sentence it
+    was learned in); more contexts it was recorded in follow. `other` is
+    the other surface the case is about. `kind` is its kind by §3 (name,
+    orth, homo), what the bias uses. `set` is what the test set means it
+    to be: a preference regardless of the context (orth, name: §8's 41
+    tests of group b), one that depends on it (homo: §8's harm tests of
+    group c), or kana (the all-kana cases added later, outside the 41s).
+    Lines starting with "#" are comments.
   T  id  group  entry  reading  [expected]  [forbidden]  [note]
     A test. Groups: (a) the learned context, (b) another context where
     the learned surface is still right, (c) another context where it is
@@ -69,14 +72,14 @@ def read_cases():
     for line in open(os.path.join(HERE, "ctx_cases.tsv")):
         p = line.rstrip("\n").split("\t")
         if p[0] == "E":
-            p += [""] * (11 - len(p))
-            contexts = [(p[7], p[8], p[9])]
-            for extra in p[11:]:
+            p += [""] * (12 - len(p))
+            contexts = [(p[8], p[9], p[10])]
+            for extra in p[12:]:
                 left, left2, right = (extra.split("|") + ["", ""])[:3]
                 contexts.append((left, left2, right))
             E[p[1]] = dict(id=p[1], pref=p[2], kind=p[3], reading=p[4],
-                           surface=p[5], other=p[6], contexts=contexts,
-                           sentence=p[10])
+                           original=p[5], surface=p[6], other=p[7],
+                           contexts=contexts, sentence=p[11])
         elif p[0] == "T":
             p += [""] * (8 - len(p))
             e = E[p[3]]
@@ -86,8 +89,9 @@ def read_cases():
     return E, T
 
 
-def entry_row(scope, e):
-    f = [scope, e["reading"], e["surface"], e["kind"], str(len(e["contexts"]))]
+def entry_row(scope, e, trigger=True):
+    f = [scope, e["reading"], e["original"] if trigger else "", e["surface"],
+         e["kind"]]
     for c in e["contexts"]:
         f.append("ctx=" + "|".join(c))
     return "\t".join(f) + "\n"
@@ -99,9 +103,11 @@ def make():
     with open(D + "ctx_in.tsv", "w") as f:
         for t in T:
             f.write(f"{t['id']}\t\t{t['reading']}\n")
-    with open(D + "ctx_entries.tsv", "w") as f:
-        for t in T:
-            f.write(entry_row(t["id"], t["entry"]))
+    for name, trigger in (("ctx_entries", True),
+                          ("ctx_entries_notrigger", False)):
+        with open(D + name + ".tsv", "w") as f:
+            for t in T:
+                f.write(entry_row(t["id"], t["entry"], trigger))
     print(len(T), "tests", file=sys.stderr)
 
 
@@ -152,7 +158,7 @@ def score(none_path, bias_path):
     for g, what in (("a", "wins"), ("b", "wins"), ("c", "harm")):
         print(f"({g}) {what}")
         line(g, "all")
-        for kind in ("name", "orth", "kana", "homo"):
+        for kind in ("name", "orth", "homo"):
             line(g + ":" + kind, "kind " + kind)
         for pref in ("name", "orth", "kana", "homo"):
             line(g + ":pref=" + pref, "set " + pref)
