@@ -1125,8 +1125,8 @@ void ConfigDialog::ClearUserHistory() {
       QMessageBox::critical(
           this, windowTitle(),
           tr("Could not ask the input method to clear the history. To clear "
-             "it by hand, quit fcitx5 and delete segment.db, boundary.db and "
-             ".history.db in %1.")
+             "it by hand, quit fcitx5 and delete segment.db, boundary.db, "
+             ".history.db and zen_learning.db in %1.")
               .arg(QString::fromStdString(profile)));
     }
     return;
