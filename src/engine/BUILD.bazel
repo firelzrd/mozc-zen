@@ -410,6 +410,37 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_library(
+    name = "voice_segmenter",
+    srcs = ["voice_segmenter.cc"],
+    hdrs = ["voice_segmenter.h"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//base/strings:unicode",
+        "//converter:converter_interface",
+        "//converter:segments",
+        "//dictionary:dictionary_interface",
+        "//live:voice_segments",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "voice_segmenter_test",
+    srcs = ["voice_segmenter_test.cc"],
+    deps = [
+        ":engine",
+        ":modules",
+        ":voice_segmenter",
+        "//converter:converter_interface",
+        "//data_manager/testing:mock_data_manager",
+        "//live:voice_segments",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+    ],
+)
+
 mozc_cc_test(
     name = "engine_benchmark_test",
     srcs = ["engine_benchmark_test.cc"],
