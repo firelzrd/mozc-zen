@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -144,6 +145,10 @@ class Converter final : public ConverterInterface {
   void CommitContext(const ConversionRequest& request) const override;
   const engine::SupplementalModelInterface* GetLoadedSupplementalModel()
       const override;
+  const dictionary::UserDictionaryInterface* GetUserDictionary()
+      const override {
+    return &user_dictionary_;
+  }
 
   // Execute ImmutableConverter, Rewriters, SuppressionDictionary.
   // ApplyConversion does not initialize the Segment unlike StartConversion.

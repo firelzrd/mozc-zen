@@ -610,6 +610,7 @@ mozc_cc_library(
     ],
     deps = [
         ":segments",
+        "//dictionary:dictionary_interface",
         "//engine:supplemental_model_interface",
         "//request:conversion_request",
         "@com_google_absl//absl/strings",
