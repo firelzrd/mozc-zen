@@ -142,6 +142,7 @@ mozc_cc_library(
         "//engine:supplemental_model_interface",
         "//prediction:result",
         "//request:conversion_request",
+        "//zenz:learned_bias",
         "//zenz:zenz_supplemental_model",
         "@com_google_absl//absl/log",
     ],
@@ -155,6 +156,7 @@ mozc_cc_test(
         ":engine_settings",
         ":zenz_switcher",
         "//testing:gunit_main",
+        "//zenz:learned_bias",
         "//zenz:zenz_supplemental_model",
     ],
 )

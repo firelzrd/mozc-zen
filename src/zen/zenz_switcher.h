@@ -56,6 +56,7 @@
 #include "request/conversion_request.h"
 #include "zen/engine_reloader.h"
 #include "zen/engine_settings.h"
+#include "zenz/learned_bias.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace mozc {
@@ -85,6 +86,10 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   void SetDictionaries(const dictionary::UserDictionaryInterface* user,
                        const dictionary::DictionaryInterface* dictionary);
   void SetUpdateCallback(std::function<void()> callback);
+  // The learned bias (zenz_learning.md §7) the model in use decodes with
+  // from now on, and every model put in use after it; null: none. The
+  // model in use forgets what it decoded without it (ClearCache).
+  void SetLearnedBias(std::shared_ptr<const zenz::LearnedBias> bias);
   // To the model in use (none: no answer).
   void RequestCompletion(std::string left_context, std::string reading,
                          std::string display,
@@ -115,6 +120,7 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   std::function<void()> callback_;
   const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
   const dictionary::DictionaryInterface* dictionary_ = nullptr;
+  std::shared_ptr<const zenz::LearnedBias> learned_bias_;
   std::atomic<uint64_t> installs_ = 0;
   // Last: its thread stops first.
   EngineReloader<ZenzEngineSettings, Model> reloader_;

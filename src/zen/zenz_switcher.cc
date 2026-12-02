@@ -77,6 +77,8 @@ void ZenzSwitcher::Install(std::shared_ptr<Model> model) {
     // (its warm-up first) when a frontend is called back.
     if (model != nullptr) {
       model->SetDictionaries(user_dictionary_, dictionary_);
+      // (Nothing decodes yet: this does not wait.)
+      model->SetLearnedBias(learned_bias_);
       if (callback_) model->SetUpdateCallback(callback_);
     }
     old = std::move(current_);
@@ -107,6 +109,21 @@ void ZenzSwitcher::SetUpdateCallback(std::function<void()> callback) {
   std::lock_guard<std::mutex> lock(mutex_);
   callback_ = std::move(callback);
   if (current_ != nullptr) current_->SetUpdateCallback(callback_);
+}
+
+void ZenzSwitcher::SetLearnedBias(
+    std::shared_ptr<const zenz::LearnedBias> bias) {
+  std::shared_ptr<Model> model;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    learned_bias_ = bias;
+    model = current_;
+  }
+  // Not under the lock: the model may wait for a decode under way. A model
+  // put in use meanwhile got the bias from Install.
+  if (model == nullptr) return;
+  model->SetLearnedBias(std::move(bias));
+  model->ClearCache();
 }
 
 void ZenzSwitcher::RequestCompletion(

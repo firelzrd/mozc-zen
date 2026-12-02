@@ -40,6 +40,7 @@
 
 #include "testing/gunit.h"
 #include "zen/engine_settings.h"
+#include "zenz/learned_bias.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace mozc::zen {
@@ -134,6 +135,47 @@ TEST_F(ZenzSwitcherTest, NoHandOverWhenTheNextModelDoesNotUseTheNpu) {
   switcher.reset();
   EXPECT_EQ(events_.Get(),
             (std::vector<std::string>{"build 1", "build 2", "build 3"}));
+}
+
+std::shared_ptr<const zenz::LearnedBias> Bias(std::string reading,
+                                              std::string surface) {
+  zenz::LearnedEntry e;
+  e.reading = std::move(reading);
+  e.surface = std::move(surface);
+  e.kind = zenz::LearnedKind::kDictionary;
+  return std::make_shared<const zenz::LearnedBias>(
+      std::vector<zenz::LearnedEntry>{e});
+}
+
+TEST_F(ZenzSwitcherTest, TheLearnedBiasGoesToEveryModel) {
+  std::mutex mutex;
+  std::vector<Model*> built;
+  ZenzSwitcher switcher([&](const ZenzEngineSettings&) {
+    auto model = std::make_unique<Model>(nullptr, Model::Options());
+    std::lock_guard<std::mutex> lock(mutex);
+    built.push_back(model.get());
+    return model;
+  });
+  auto last = [&] {
+    std::lock_guard<std::mutex> lock(mutex);
+    return built.back();
+  };
+  // Set before any model: the first one gets it.
+  const auto first = Bias("はし", "橋");
+  switcher.SetLearnedBias(first);
+  switcher.Want(Settings(1, /*npu=*/false, /*gpu=*/false));
+  WaitForInstalls(switcher, 1);
+  EXPECT_EQ(last()->learned_bias(), first);
+  // A new one: to the model in use.
+  const auto second = Bias("はし", "箸");
+  switcher.SetLearnedBias(second);
+  EXPECT_EQ(last()->learned_bias(), second);
+  // And to the next model.
+  switcher.Want(Settings(2, /*npu=*/false, /*gpu=*/false));
+  WaitForInstalls(switcher, 2);
+  EXPECT_EQ(last()->learned_bias(), second);
+  switcher.SetLearnedBias(nullptr);
+  EXPECT_EQ(last()->learned_bias(), nullptr);
 }
 
 }  // namespace
