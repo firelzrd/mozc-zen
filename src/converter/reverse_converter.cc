@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -34,6 +35,7 @@
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
 #include "base/strings/unicode.h"
 #include "converter/candidate.h"
@@ -138,6 +140,27 @@ bool ReverseConverter::ReverseConvert(absl::string_view key,
       segments->Clear();
       LOG(WARNING) << "got an empty segment from reverse conversion";
       return false;
+    }
+  }
+  // Mozc Zen (docs/design_doc/voice_segments.md §5 ①): the content key as
+  // the segment's key writes it. The dictionary's reverse lookup also finds
+  // a word written otherwise (タナカ for たなか), whose form the candidate's
+  // key and content key then have; the word's node spans the same bytes of
+  // the segment's key.
+  for (Segment& seg : *segments) {
+    const absl::string_view key = seg.key();
+    for (size_t i = 0; i < seg.candidates_size(); ++i) {
+      Candidate* candidate = seg.mutable_candidate(i);
+      const std::string& content_key = candidate->content_key;
+      if (absl::StartsWith(key, content_key) ||
+          content_key.size() > key.size()) {
+        continue;
+      }
+      const absl::string_view prefix = key.substr(0, content_key.size());
+      if (strings::IsValidUtf8(prefix) &&
+          strings::CharsLen(prefix) == strings::CharsLen(content_key)) {
+        candidate->content_key = std::string(prefix);
+      }
     }
   }
   return true;

@@ -238,6 +238,23 @@ TEST(ReverseConverterTest, ReverseConvertKeepsContentBoundaries) {
   EXPECT_EQ(second.value, "なまえは");
   EXPECT_EQ(second.content_key, "名前");
   EXPECT_EQ(second.content_value, "なまえ");
+
+  // The content key is the segment's own text, also where the dictionary
+  // has the word written otherwise (in katakana for kana in hiragana).
+  for (const absl::string_view input :
+       {"たなかさんに", "あいすくりーむを", "ぐーぐるで", "しぶやで"}) {
+    SCOPED_TRACE(input);
+    Segments segments;
+    segments.add_segment()->set_key(input);
+    ASSERT_TRUE(reverse_converter.ReverseConvert(input, &segments));
+    for (const Segment& segment : segments) {
+      for (size_t i = 0; i < segment.candidates_size(); ++i) {
+        const converter::Candidate& c = segment.candidate(i);
+        EXPECT_TRUE(segment.key().starts_with(c.content_key))
+            << segment.key() << " " << c.content_key;
+      }
+    }
+  }
 }
 
 }  // namespace mozc
