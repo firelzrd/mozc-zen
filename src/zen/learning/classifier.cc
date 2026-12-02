@@ -159,8 +159,10 @@ std::optional<Classified> Classifier::Classify(
   if (IsDigitsOrAscii(chosen)) return std::nullopt;
   if (WithoutSymbols(original) == WithoutSymbols(chosen)) return std::nullopt;
 
-  // 2. A proper noun.
-  if (lid.has_value() && pos_matcher_.IsUniqueNoun(*lid)) {
+  // 2. A proper noun; never a choice all in kana (kana can write any word:
+  // the POS does not establish which).
+  if (lid.has_value() && pos_matcher_.IsUniqueNoun(*lid) &&
+      !IsAllKana(chosen)) {
     return Classified{LearnedKind::kName, /*triggered=*/false};
   }
 

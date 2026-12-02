@@ -107,6 +107,64 @@ int32_t CalculateCursorOffset(absl::string_view committed_text) {
   // If committed_text is a bracket pair, set the cursor in the middle.
   return Util::IsBracketPairText(committed_text) ? -1 : 0;
 }
+
+// Mozc Zen (zenz_learning.md §2): which characters of `value` the
+// supplemental model wrote, one per character (none: empty), for a
+// conversion with `attributes` and `unwritten` (Candidate::
+// model_unwritten).
+std::vector<bool> ByModel(absl::string_view value, uint32_t attributes,
+                          const std::vector<bool>& unwritten) {
+  if (!(attributes & converter::Attribute::SUPPLEMENTAL_MODEL)) return {};
+  const size_t length = Util::CharsLen(value);
+  // Of another length: changed since (by a rewriter), not the model's.
+  if (!unwritten.empty() && unwritten.size() != length) return {};
+  std::vector<bool> by_model(length, true);
+  for (size_t i = 0; i < unwritten.size(); ++i) {
+    if (unwritten[i]) by_model[i] = false;
+  }
+  return by_model;
+}
+
+std::vector<bool> ByModel(const converter::Candidate& candidate) {
+  return ByModel(candidate.value, candidate.attributes,
+                 candidate.model_unwritten);
+}
+
+// The part of `by_model` for the characters [begin, begin + length).
+std::vector<bool> ByModelSlice(const std::vector<bool>& by_model,
+                               size_t begin, size_t length) {
+  if (begin + length > by_model.size()) return {};
+  return std::vector<bool>(by_model.begin() + begin,
+                           by_model.begin() + begin + length);
+}
+
+// `candidate` as the spans of `key`, its reading: its inner segments where
+// they make it up, else one.
+std::vector<CommitRecord::Shown> CandidateSpans(
+    const converter::Candidate& candidate, absl::string_view key) {
+  std::vector<bool> by_model = ByModel(candidate);
+  std::vector<CommitRecord::Shown> spans;
+  if (candidate.inner_segment_boundary.size() > 1) {
+    std::string keys;
+    for (const auto& segment : candidate.inner_segments()) {
+      keys += segment.GetKey();
+    }
+    if (keys == key) {
+      size_t pos = 0;
+      for (const auto& segment : candidate.inner_segments()) {
+        const size_t length = Util::CharsLen(segment.GetValue());
+        spans.push_back({std::string(segment.GetKey()),
+                         std::string(segment.GetValue()),
+                         ByModelSlice(by_model, pos, length)});
+        pos += length;
+      }
+      return spans;
+    }
+  }
+  spans.push_back({std::string(key), candidate.value, std::move(by_model)});
+  return spans;
+}
+
 }  // namespace
 
 EngineConverter::EngineConverter(
@@ -186,7 +244,69 @@ bool EngineConverter::Convert(const composer::Composer& composer,
   candidate_list_visible_ = request_->is_a11y_talkback_enabled();
   UpdateCandidateList();
   InitializeSelectedCandidateIndices();
+  SaveShown();
   return true;
+}
+
+void EngineConverter::SaveShown() {
+  shown_.clear();
+  shown_committed_ = 0;
+  for (size_t i = 0; i < segments_.conversion_segments_size();) {
+    const Segment& segment = segments_.conversion_segment(i);
+    if (segment.candidates_size() == 0) {
+      shown_.push_back(
+          {std::string(segment.key()), std::string(segment.key()), {}});
+      ++i;
+      continue;
+    }
+    const converter::Candidate& candidate = segment.candidate(0);
+    // A candidate of several segments: of their readings.
+    const size_t span = std::min<size_t>(
+        candidate.effective_converted_segment_count(),
+        segments_.conversion_segments_size() - i);
+    std::string key;
+    for (size_t j = i; j < i + span; ++j) {
+      key += segments_.conversion_segment(j).key();
+    }
+    for (CommitRecord::Shown& s : CandidateSpans(candidate, key)) {
+      shown_.push_back(std::move(s));
+    }
+    i += span;
+  }
+}
+
+std::vector<CommitRecord::Committed> EngineConverter::CommittedSpans(
+    const size_t begin, const size_t end) const {
+  std::vector<CommitRecord::Committed> committed;
+  for (size_t i = begin; i < end;) {
+    const size_t span = std::max<size_t>(
+        1, std::min(GetSegmentSpan(i), end - i));
+    std::string key;
+    for (size_t j = i; j < i + span; ++j) {
+      key += segments_.conversion_segment(j).key();
+    }
+    for (CommitRecord::Shown& s : CandidateSpans(GetSelectedCandidate(i), key)) {
+      committed.push_back({std::move(s.reading), std::move(s.surface)});
+    }
+    i += span;
+  }
+  return committed;
+}
+
+void EngineConverter::Learn(const ConversionRequest& request,
+                            CommitRecord record) const {
+  const SupplementalModelInterface* model =
+      converter_->GetLoadedSupplementalModel();
+  if (model == nullptr) return;
+  // The last spans committed before: the history segments.
+  const size_t history = segments_.history_segments_size();
+  for (size_t i = history >= 2 ? history - 2 : 0; i < history; ++i) {
+    const Segment& segment = segments_.segment(i);
+    record.history.push_back(
+        segment.candidates_size() > 0 ? segment.candidate(0).value : "");
+  }
+  record.preceding_text = request.context().preceding_text();
+  model->Learn(request, record);
 }
 
 bool EngineConverter::GetReadingText(absl::string_view source_text,
@@ -738,6 +858,8 @@ bool EngineConverter::PredictForLiveConversion(
       InitializeSelectedCandidateIndices();
     }
   }
+  // What was shown before Space: the first candidate.
+  SaveShown();
   if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
       candidate_list_.size() > 1 && GetSelectedCandidateValue(0) == shown) {
     CandidateNext(composer);
@@ -805,6 +927,15 @@ void EngineConverter::Commit(const composer::Composer& composer,
     return;
   }
 
+  // What zenz's learning takes (zenz_learning.md §2), as selected.
+  CommitRecord record;
+  if (!shown_.empty()) {
+    record.shown = shown_;
+    record.shown_offset = shown_committed_;
+    record.committed =
+        CommittedSpans(0, segments_.conversion_segments_size());
+  }
+
   for (size_t i = 0; i < segments_.conversion_segments_size();
        i += GetSegmentSpan(i)) {
     const int cand_idx = GetCandidateIndexForConverter(i);
@@ -821,6 +952,7 @@ void EngineConverter::Commit(const composer::Composer& composer,
                                                    .SetContextView(context)
                                                    .SetConfigView(*config_)
                                                    .Build();
+  if (!record.committed.empty()) Learn(conversion_request, std::move(record));
   converter_->FinishConversion(conversion_request, &segments_);
   ResetState();
 }
@@ -974,6 +1106,26 @@ void EngineConverter::CommitSegmentsInternal(const composer::Composer& composer,
     // Accumulate the size of i-th segment's key.
     // The caller will remove corresponding characters from the composer.
     *consumed_key_size += segments_.conversion_segment(i).key_len();
+  }
+
+  // What zenz's learning takes (zenz_learning.md §2): the segments
+  // committed, followed by the next one.
+  if (!shown_.empty()) {
+    CommitRecord record;
+    record.shown = shown_;
+    record.shown_offset = shown_committed_;
+    record.committed = CommittedSpans(0, segments_to_commit);
+    record.following = segments_.conversion_segment(segments_to_commit).key();
+    for (size_t i = 0; i < segments_to_commit; ++i) {
+      shown_committed_ += segments_.conversion_segment(i).key_len();
+    }
+    Learn(ConversionRequestBuilder()
+              .SetComposer(composer)
+              .SetRequestView(*request_)
+              .SetContextView(context)
+              .SetConfigView(*config_)
+              .Build(),
+          std::move(record));
   }
 
   std::vector<size_t> candidate_ids;
@@ -1296,13 +1448,20 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
     result = *std::move(live);
   }
   // Over `reading`'s characters (the result's key may differ in width).
+  const std::vector<bool> by_model =
+      ByModel(result.value, result.attributes, result.model_unwritten);
   std::vector<live::Span> spans;
   size_t pos = 0;
+  size_t value_pos = 0;
   for (const auto& segment : result.inner_segments()) {
     const size_t length = Util::CharsLen(segment.GetKey());
+    const size_t value_length = Util::CharsLen(segment.GetValue());
     spans.push_back({std::string(Util::Utf8SubString(reading, pos, length)),
-                     std::string(segment.GetValue()), live::Origin::kMachine});
+                     std::string(segment.GetValue()), live::Origin::kMachine,
+                     /*interim=*/false,
+                     ByModelSlice(by_model, value_pos, value_length)});
     pos += length;
+    value_pos += value_length;
   }
   if (pos < Util::CharsLen(reading)) {
     const std::string rest(Util::Utf8SubString(reading, pos));
@@ -1329,23 +1488,93 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
     // The candidates chosen (e.g. a whole-sentence one, with Space).
     for (size_t i = 0; i < segments_.conversion_segments_size(); ++i) {
       const size_t length = segments_.conversion_segment(i).key_len();
+      const converter::Candidate& candidate = GetSelectedCandidate(i);
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
-                       GetSelectedCandidateValue(i), live::Origin::kMachine});
+                       candidate.value, live::Origin::kMachine,
+                       /*interim=*/false, ByModel(candidate)});
       pos += length;
     }
   } else if (const converter::Candidate* live =
                  GetLiveCandidate(composer, &pending)) {
+    const std::vector<bool> by_model = ByModel(*live);
+    size_t value_pos = 0;
     for (const auto& segment : live->inner_segments()) {
       const size_t length = Util::CharsLen(segment.GetKey());
+      const size_t value_length = Util::CharsLen(segment.GetValue());
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        std::string(segment.GetValue()),
-                       live::Origin::kMachine});
+                       live::Origin::kMachine, /*interim=*/false,
+                       ByModelSlice(by_model, value_pos, value_length)});
       pos += length;
+      value_pos += value_length;
     }
   }
   const std::string rest(Util::Utf8SubString(preedit, pos));
   if (!rest.empty()) spans.push_back({rest, rest, live::Origin::kMachine});
   return spans;
+}
+
+std::vector<live::Span> EngineConverter::GetLiveShownFirst(
+    const composer::Composer& composer) const {
+  if (shown_.empty() || !CheckState(PREDICTION | CONVERSION)) {
+    return GetLiveSpans(composer);
+  }
+  // What the conversion showed first, of the reading not committed yet,
+  // over the preedit's characters; a span the commit cut into, as its
+  // reading (not the model's).
+  const std::string preedit = composer.GetStringForPreedit();
+  std::vector<live::Span> spans;
+  size_t at = 0;   // in the reading shown
+  size_t pos = 0;  // in the preedit
+  for (const CommitRecord::Shown& shown : shown_) {
+    const size_t length = Util::CharsLen(shown.reading);
+    const size_t begin = at;
+    at += length;
+    if (at <= shown_committed_) continue;
+    const size_t part =
+        begin < shown_committed_ ? at - shown_committed_ : length;
+    const std::string reading(Util::Utf8SubString(preedit, pos, part));
+    if (part == length) {
+      spans.push_back({reading, shown.surface, live::Origin::kMachine,
+                       /*interim=*/false, shown.by_model});
+    } else {
+      spans.push_back({reading, reading, live::Origin::kMachine});
+    }
+    pos += part;
+  }
+  if (pos != Util::CharsLen(preedit)) return GetLiveSpans(composer);
+  return spans;
+}
+
+void EngineConverter::CommitLiveBlocks(const composer::Composer& composer,
+                                       const commands::Context& context,
+                                       CommitRecord record) {
+  // The blocks as the conversion segments after the history, committed.
+  segments_.clear_conversion_segments();
+  for (const CommitRecord::Committed& block : record.committed) {
+    if (block.reading.empty()) continue;
+    Segment* segment = segments_.add_segment();
+    segment->set_key(block.reading);
+    segment->set_segment_type(Segment::FIXED_VALUE);
+    converter::Candidate* candidate = segment->add_candidate();
+    candidate->key = block.reading;
+    candidate->content_key = block.reading;
+    candidate->value = block.surface;
+    candidate->content_value = block.surface;
+  }
+  if (segments_.conversion_segments_size() == 0) return;
+  ConversionRequest::Options options;
+  SetRequestType(ConversionRequest::CONVERSION, options);
+  const ConversionRequest conversion_request =
+      ConversionRequestBuilder()
+          .SetComposer(composer)
+          .SetRequestView(*request_)
+          .SetContextView(context)
+          .SetConfigView(*config_)
+          .SetOptions(std::move(options))
+          .Build();
+  Learn(conversion_request, std::move(record));
+  converter_->FinishConversion(conversion_request, &segments_);
 }
 
 std::optional<std::vector<live::Span>> EngineConverter::Display(
@@ -1698,6 +1927,8 @@ void EngineConverter::ResetResult() { result_.Clear(); }
 void EngineConverter::ResetState() {
   state_ = COMPOSITION;
   segment_index_ = 0;
+  shown_.clear();
+  shown_committed_ = 0;
   previous_suggestions_.clear();
   candidate_list_visible_ = false;
   candidate_list_.Clear();

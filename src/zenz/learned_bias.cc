@@ -75,7 +75,7 @@ std::string WithoutTags(absl::string_view s) {
 }
 
 // The function words (§5: a right context made of them only does not
-// count): a closed list of readings, the particles and the auxiliaries
+// count; §2: a correction leaves them out at its end): a closed list of readings, the particles and the auxiliaries
 // and forms of する that follow a word, matched as a whole sequence
 // (IsFunctionWordsOnly). It is part of the strength policy and changes
 // with it.

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -37,6 +38,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "composer/query.h"
+#include "engine/commit_record.h"
 #include "engine/supplemental_model_interface.h"
 #include "prediction/result.h"
 #include "protocol/commands.pb.h"
@@ -79,6 +81,9 @@ class MockSupplementalModel : public SupplementalModelInterface {
   MOCK_METHOD(void, ClearHistoryEntry,
               (absl::string_view key, absl::string_view value), (override));
   MOCK_METHOD(void, UserDictionaryReloading, (), (override));
+  MOCK_METHOD(void, Learn,
+              (const ConversionRequest& request, const CommitRecord& record),
+              (const, override));
   MOCK_METHOD(bool, DecodeEnglish,
               (const ConversionRequest& request,
                std::vector<prediction::Result>& results),

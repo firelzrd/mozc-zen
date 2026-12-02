@@ -91,6 +91,7 @@ mozc_cc_library(
         ":learned_store_cc_proto",
         "//base:clock",
         "//base:file_util",
+        "//engine:commit_record",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
         "//request:conversion_request",
@@ -124,6 +125,37 @@ mozc_cc_test(
         "//zenz:learned_bias",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/time",
+    ],
+)
+
+mozc_cc_library(
+    name = "correction_detector",
+    srcs = ["correction_detector.cc"],
+    hdrs = ["correction_detector.h"],
+    deps = [
+        ":classifier",
+        ":learned_store",
+        "//dictionary:dictionary_interface",
+        "//base:util",
+        "//engine:commit_record",
+        "//zenz:learned_bias",
+        "//zenz:reading_alignment",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "correction_detector_test",
+    size = "small",
+    srcs = ["correction_detector_test.cc"],
+    deps = [
+        ":correction_detector",
+        ":fake_user_dictionary",
+        ":learned_store",
+        "//base:util",
+        "//dictionary:dictionary_token",
+        "//engine:commit_record",
+        "//testing:gunit_main",
     ],
 )
 
@@ -174,7 +206,9 @@ mozc_cc_library(
     deps = [
         ":bias_builder",
         ":classifier",
+        ":correction_detector",
         ":learned_store",
+        "//engine:commit_record",
         "//base:config_file_stream",
         "//base:file_util",
         "//dictionary:dictionary_interface",
@@ -204,6 +238,7 @@ mozc_cc_test(
         "//data_manager/testing:mock_data_manager",
         "//dictionary:dictionary_token",
         "//dictionary:pos_matcher",
+        "//engine:commit_record",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
         "//request:conversion_request",
@@ -232,6 +267,29 @@ mozc_cc_binary(
         "//protocol:user_dictionary_storage_cc_proto",
         "//request:conversion_request",
         "@com_google_absl//absl/container:flat_hash_set",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
+# The entries learned from commits as the engine learns them, for the
+# end-to-end evaluation (experiments/zenz/bench/learned_bias/ctxeval.py).
+mozc_cc_binary(
+    name = "commit_entries_main",
+    srcs = ["commit_entries_main.cc"],
+    deps = [
+        ":classifier",
+        ":learned_store",
+        ":zen_learning",
+        "//base:system_util",
+        "//base:util",
+        "//base/file:temp_dir",
+        "//data_manager/oss:oss_data_manager",
+        "//engine:commit_record",
+        "//engine:modules",
+        "//request:conversion_request",
+        "//zen:file_change_check",
+        "//zenz:learned_bias",
+        "//zenz:reading_alignment",
         "@com_google_absl//absl/status:statusor",
     ],
 )

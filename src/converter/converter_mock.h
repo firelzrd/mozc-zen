@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -37,6 +38,7 @@
 #include "absl/types/span.h"
 #include "converter/converter_interface.h"
 #include "converter/segments.h"
+#include "engine/supplemental_model_interface.h"
 #include "request/conversion_request.h"
 #include "testing/gmock.h"
 
@@ -99,6 +101,8 @@ class StrictMockConverter : public ConverterInterface {
               (const, override));
   MOCK_METHOD(void, CommitContext, (const ConversionRequest& request),
               (const, override));
+  MOCK_METHOD(const engine::SupplementalModelInterface*,
+              GetLoadedSupplementalModel, (), (const, override));
 };
 
 typedef ::testing::NiceMock<StrictMockConverter> MockConverter;

@@ -70,6 +70,10 @@ struct Span {
   // yet): it may be replaced when the conversion comes, also while a
   // candidate is chosen (not after Enter).
   bool interim = false;
+  // Which characters of `display` the model (zenz) wrote, one per character
+  // (docs/design_doc/zenz_learning.md §2); of another length (e.g. empty):
+  // none.
+  std::vector<bool> by_model;
 };
 
 // A conversion the editor asks for.
@@ -110,11 +114,16 @@ class LiveEditor {
 
   // Starts cutting with what was shown while composing (its spans, covering
   // the whole reading) and the cut after `cut` characters of the reading;
-  // `left` is the text before the input (the context).
-  void Start(std::vector<Span> shown, std::string left, size_t cut);
+  // `left` is the text before the input (the context). `original`: what was
+  // shown before the user changed it, if not `shown` (the conversion's
+  // first display, where a candidate was chosen since), over the same
+  // reading; see Original().
+  void Start(std::vector<Span> shown, std::string left, size_t cut,
+             std::vector<Span> original = {});
   // Starts moving between the blocks of what was shown (its spans, phrases
   // as converted): at the last one for `direction` < 0, else the first.
-  void StartMoving(std::vector<Span> shown, std::string left, int direction);
+  void StartMoving(std::vector<Span> shown, std::string left, int direction,
+                   std::vector<Span> original = {});
   bool active() const { return phase_ != Phase::kNone; }
   Phase phase() const { return phase_; }
   size_t focus() const { return focus_; }
@@ -163,12 +172,29 @@ class LiveEditor {
   struct Committed {
     std::string text;
     size_t reading_chars = 0;
+    // The blocks committed, and the reading of the block after them (empty:
+    // none).
+    std::vector<Span> blocks;
+    std::string following;
+    // What was shown before the user changed it (Original()) and where the
+    // blocks start in its reading.
+    std::vector<Span> original;
+    size_t original_offset = 0;
   };
   Committed Commit();
   // Ends the editor (back to composing).
   void Cancel();
 
   View GetView() const;
+
+  // What was shown before the user changed anything (docs/design_doc/
+  // zenz_learning.md §2: S0, a sentence, not the blocks): the display the
+  // editor started with, over the reading committed since (the first
+  // OriginalCommitted() characters) and Reading(). Where the reading was
+  // edited, the reading (interim, not the model's) until the latest
+  // display of the rest shows it, then that display.
+  const std::vector<Span>& Original() const { return original_; }
+  size_t OriginalCommitted() const { return original_committed_; }
 
   // The rules (see the design): empty if they hold, else what is wrong.
   std::string CheckInvariants(const std::string& reading) const;
@@ -206,9 +232,18 @@ class LiveEditor {
   // reference_ with `rest` (spans of the rest's reading) as its end.
   void UpdateReference(const std::vector<Span>& rest);
   bool HasInterimRest() const;
+  // The reading's characters [begin, end) replaced by `inserted` in
+  // original_ (positions in Reading()).
+  void EditOriginal(size_t begin, size_t end, const std::string& inserted);
+  // The interim spans of original_ in the rest (after the focus) shown by
+  // `spans` (the latest display of the rest), where they fit them exactly.
+  void FillOriginal(const std::vector<Span>& spans);
 
   std::string left_;
   std::vector<Span> blocks_;
+  // Original(), OriginalCommitted().
+  std::vector<Span> original_;
+  size_t original_committed_ = 0;
   // The best display known for the whole reading (what was shown while
   // composing, updated by conversions of the rest): the interim blocks
   // take from it where the reading ends the same.

@@ -106,7 +106,9 @@ double StrengthPolicy(const LearnedEntry& entry,
 
 // Whether `reading` (hiragana) is made of function words only (the closed
 // list in learned_bias.cc): a right context that is does not count as a
-// match (StrengthPolicy).
+// match (StrengthPolicy), and a correction leaves out such a run its two
+// surfaces end with (zen/learning's DetectCorrections, zenz_learning.md
+// §2). The one list of function words.
 bool IsFunctionWordsOnly(absl::string_view reading);
 
 // The entries zenz decodes with (immutable, shared by the decodes).

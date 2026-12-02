@@ -94,6 +94,11 @@ class ZenzModel {
     // byte tokens gets their product; the end-of-output probability is not
     // included).
     std::vector<double> char_probs;
+    // Of a result put together from an earlier one while the input is
+    // decoded (ZenzSupplementalModel's interim results), the characters of
+    // `value` the model did not write (the kana of the input added since);
+    // one per character, or empty: none.
+    std::vector<bool> unwritten;
     // The input is too long for zenz (zenz_limits.h), or zenz writes
     // nothing for it that aligns to the reading: no result, and none will
     // come for this input (empty otherwise means stopped or failed).
