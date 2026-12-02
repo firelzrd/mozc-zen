@@ -671,8 +671,8 @@
         <translation>Live conversion (show the conversion while typing)</translation>
     </message>
     <message>
-        <source>Neural conversion (zenz)</source>
-        <translation>Neural conversion (zenz)</translation>
+        <source>Use neural conversion</source>
+        <translation>Use neural conversion</translation>
     </message>
     <message>
         <source>Small (standard)</source>
@@ -693,6 +693,10 @@
     <message>
         <source>Voice input</source>
         <translation>Voice input</translation>
+    </message>
+    <message>
+        <source>Use speech recognition</source>
+        <translation>Use speech recognition</translation>
     </message>
     <message>
         <source> ms</source>
@@ -755,12 +759,12 @@
         <translation>A recording whose loudest moment is quieter than this is dropped as silence.</translation>
     </message>
     <message>
-        <source>Use neural conversion on this computer</source>
-        <translation>Use neural conversion on this computer</translation>
+        <source>Start the neural conversion engine</source>
+        <translation>Start the neural conversion engine</translation>
     </message>
     <message>
-        <source>Use speech recognition on this computer</source>
-        <translation>Use speech recognition on this computer</translation>
+        <source>Start the speech recognition engine</source>
+        <translation>Start the speech recognition engine</translation>
     </message>
     <message>
         <source>Conversion</source>

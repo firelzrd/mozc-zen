@@ -694,8 +694,8 @@
         <translation>ライブ変換（入力中に変換結果を表示）</translation>
     </message>
     <message>
-        <source>Neural conversion (zenz)</source>
-        <translation>ニューラル変換（zenz）</translation>
+        <source>Use neural conversion</source>
+        <translation>ニューラル変換を利用</translation>
     </message>
     <message>
         <source>Small (standard)</source>
@@ -716,6 +716,10 @@
     <message>
         <source>Voice input</source>
         <translation>音声入力</translation>
+    </message>
+    <message>
+        <source>Use speech recognition</source>
+        <translation>音声認識を利用</translation>
     </message>
     <message>
         <source> ms</source>
@@ -778,12 +782,12 @@
         <translation>いちばん大きいところでもこの音量に届かない録音は、無音として捨てます。</translation>
     </message>
     <message>
-        <source>Use neural conversion on this computer</source>
-        <translation>このパソコンでニューラル変換を使う</translation>
+        <source>Start the neural conversion engine</source>
+        <translation>ニューラル変換エンジンを起動</translation>
     </message>
     <message>
-        <source>Use speech recognition on this computer</source>
-        <translation>このパソコンで音声認識を使う</translation>
+        <source>Start the speech recognition engine</source>
+        <translation>音声認識エンジンを起動</translation>
     </message>
     <message>
         <source>Conversion</source>

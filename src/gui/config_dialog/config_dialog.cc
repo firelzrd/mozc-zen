@@ -585,7 +585,7 @@ void ConfigDialog::SetUpZenTab() {
   auto* ai = new QFormLayout(ai_tab);
   zen_live_conversion_ =
       new QCheckBox(tr("Live conversion (show the conversion while typing)"));
-  zen_zenz_ = new QCheckBox(tr("Neural conversion (zenz)"));
+  zen_zenz_ = new QCheckBox(tr("Use neural conversion"));
   zen_zenz_model_ = new QComboBox;
   zen_zenz_model_->addItem(tr("Small (standard)"));
   zen_zenz_model_->addItem(tr("XSmall (for slow CPUs)"));
@@ -599,7 +599,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
   FillZenKeys(zen_completion_key_);
-  zen_voice_ = new QCheckBox(tr("Voice input"));
+  zen_voice_ = new QCheckBox(tr("Use speech recognition"));
   zen_voice_key_ = new QComboBox;
   FillZenKeys(zen_voice_key_);
   zen_hold_ms_ = ZenSpinBox(100, 2000, tr(" ms"));
@@ -726,7 +726,7 @@ void ConfigDialog::SetUpZenTab() {
     return contents_rows;
   };
   zen_zenz_available_ =
-      new QCheckBox(tr("Use neural conversion on this computer"));
+      new QCheckBox(tr("Start the neural conversion engine"));
   {
     QFormLayout* rows = engine_group(tr("Conversion (zenz)"),
                                      zen_zenz_available_, zen_ai_conversion_);
@@ -736,7 +736,7 @@ void ConfigDialog::SetUpZenTab() {
     rows->addRow(zen_npu_);
   }
   zen_voice_available_ =
-      new QCheckBox(tr("Use speech recognition on this computer"));
+      new QCheckBox(tr("Start the speech recognition engine"));
   {
     QFormLayout* rows = engine_group(tr("Speech recognition"),
                                      zen_voice_available_, zen_ai_voice_);
