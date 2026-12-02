@@ -176,5 +176,16 @@ TEST(ReadingPrefixTest, UntypedSentencePunctuationOnlyAtTheEnd) {
   EXPECT_EQ(Fitting("たべる", {"食べる", "」"}), 1);
 }
 
+TEST(ReadingPrefixTest, Restrict) {
+  ReadingPrefix p("あゆみちゃん");
+  p.Append("歩");
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{1, 2, 3, 4, 5, 6}));
+  EXPECT_FALSE(p.Restrict(std::vector<size_t>{0}));  // not reachable
+  EXPECT_TRUE(p.Restrict(std::vector<size_t>{3}));
+  EXPECT_EQ(p.Ends(), (std::vector<size_t>{3}));
+  EXPECT_FALSE(p.CanAppend("み"));
+  EXPECT_TRUE(p.CanAppend("ちゃん"));
+}
+
 }  // namespace
 }  // namespace mozc::zenz

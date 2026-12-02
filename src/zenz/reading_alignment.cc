@@ -164,6 +164,26 @@ void ReadingPrefix::Append(absl::string_view text) {
   state_ = Step(state_, text);
 }
 
+std::vector<size_t> ReadingPrefix::Ends() const {
+  std::vector<size_t> ends;
+  for (size_t i = 0; i < state_.reach.size(); ++i) {
+    if (state_.reach[i]) ends.push_back(i);
+  }
+  return ends;
+}
+
+bool ReadingPrefix::Restrict(absl::Span<const size_t> ends) {
+  std::vector<bool> reach(state_.reach.size(), false);
+  bool any = false;
+  for (const size_t e : ends) {
+    if (e < reach.size() && state_.reach[e]) any = reach[e] = true;
+  }
+  if (!any) return false;
+  state_.reach = std::move(reach);
+  state_.trail.assign(state_.trail.size(), false);
+  return true;
+}
+
 std::string MatchSymbolForms(absl::string_view value,
                              absl::string_view reference) {
   std::vector<std::pair<char32_t, char32_t>> forms;  // folded -> as written
