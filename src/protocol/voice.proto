@@ -45,6 +45,9 @@ message VoiceRequest {
   optional Type type = 1;
   // POLL, FINISH, CANCEL: the recording asked about (from START's answer).
   optional uint64 recording = 2;
+  // START: the user's silence level (ZenConfig.voice_min_level_permille),
+  // as it is now; unset keeps the voice process's.
+  optional int32 min_level_permille = 3;
 }
 
 message VoiceResponse {

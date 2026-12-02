@@ -115,6 +115,7 @@ class TipThreadContext {
     // The settings, read now and then from the server.
     bool voice_engine = false;   // the machine's: the voice process runs
     bool voice_enabled = false;  // this user's: the voice key records
+    int voice_min_level_permille = 0;  // this user's silence level
     bool completion_enabled = false;
     std::string voice_key;
     std::string completion_key;

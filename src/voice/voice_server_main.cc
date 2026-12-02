@@ -92,6 +92,9 @@ class VoiceServer : public IPCServer {
     absl::MutexLock lock(mutex_);
     switch (request.type()) {
       case VoiceRequest::START:
+        if (request.min_level_permille() > 0) {
+          voice_->SetMinPeakRms(request.min_level_permille() / 1000.0f);
+        }
         if (voice_->Start()) {
           const uint64_t recording = ++recording_;
           partial_.clear();

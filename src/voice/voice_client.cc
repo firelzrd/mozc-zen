@@ -82,9 +82,12 @@ void VoiceClient::Prepare() {
   }
 }
 
-uint64_t VoiceClient::Start() {
+uint64_t VoiceClient::Start(int min_level_permille) {
   VoiceRequest request;
   request.set_type(VoiceRequest::START);
+  if (min_level_permille > 0) {
+    request.set_min_level_permille(min_level_permille);
+  }
   VoiceResponse response;
   return Call(request, &response) ? response.recording() : 0;
 }

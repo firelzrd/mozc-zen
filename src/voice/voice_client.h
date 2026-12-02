@@ -50,8 +50,8 @@ class VoiceClient {
   // first recording does not wait for it.
   void Prepare();
   // Starts recording: the recording's number, or 0 (no voice process yet,
-  // or no microphone).
-  uint64_t Start();
+  // or no microphone). `min_level_permille` > 0: the user's silence level.
+  uint64_t Start(int min_level_permille = 0);
   // Stops recording and has it recognized (Poll() gives the text).
   void Finish(uint64_t recording);
   // Stops recording and drops it.

@@ -72,6 +72,9 @@ class VoiceInput {
 
   // Starts recording; false if already recording.
   virtual bool Start() = 0;
+  // Options::min_peak_rms from now on (the user's setting, applied without
+  // reloading the model).
+  virtual void SetMinPeakRms(float min_peak_rms) = 0;
   // Stops recording and recognizes it; `done` gets the text (empty if
   // nothing was recognized or the recording failed).
   virtual void Finish(std::function<void(std::string)> done) = 0;

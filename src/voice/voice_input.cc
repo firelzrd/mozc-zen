@@ -44,6 +44,7 @@
 #endif  // _WIN32
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -216,7 +217,8 @@ float PeakFrameRms(const float* samples, size_t size) {
 class VoiceInputImpl : public VoiceInput {
  public:
   VoiceInputImpl(const Options& options, const Sherpa* sherpa)
-      : options_(options), sherpa_(*sherpa) {
+      : options_(options), sherpa_(*sherpa),
+        min_peak_rms_(options.min_peak_rms) {
     worker_ = std::thread([this] { WorkerLoop(); });
   }
 
@@ -230,6 +232,10 @@ class VoiceInputImpl : public VoiceInput {
     worker_.join();
     if (vad_ != nullptr) sherpa_.destroy_vad(vad_);
     if (recognizer_ != nullptr) sherpa_.destroy_recognizer(recognizer_);
+  }
+
+  void SetMinPeakRms(float min_peak_rms) override {
+    min_peak_rms_ = min_peak_rms;
   }
 
   bool Start() override {
@@ -556,7 +562,7 @@ class VoiceInputImpl : public VoiceInput {
   std::string Decode(const float* samples, size_t size) {
     if (recognizer_ == nullptr || size == 0) return "";
     const float peak = PeakFrameRms(samples, size);
-    if (peak < options_.min_peak_rms) {
+    if (peak < min_peak_rms_.load()) {
       VLOG(1) << "voice input: silence (peak RMS " << peak << ")";
       return "";
     }
@@ -576,6 +582,7 @@ class VoiceInputImpl : public VoiceInput {
   }
 
   const Options options_;
+  std::atomic<float> min_peak_rms_;
   const Sherpa& sherpa_;
   // Worker thread only (created before any job runs).
   const SherpaOnnxOfflineRecognizer* recognizer_ = nullptr;

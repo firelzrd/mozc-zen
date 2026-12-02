@@ -178,6 +178,7 @@ void ReadSettings(TipTextService* text_service, ITfContext* context) {
                            zen_config.completion() &&
                            !zen.completion_key.empty();
   zen.hold_ms = zen_config.hold_ms() > 0 ? zen_config.hold_ms() : 250;
+  zen.voice_min_level_permille = zen_config.voice_min_level_permille();
 }
 
 // What the key is to the hold keys.
@@ -312,7 +313,7 @@ void Apply(TipTextService* text_service, ITfContext* context,
   if (effects.start_voice) {
     // 0: the voice process is not there yet (being started); the press is
     // held back all the same, and the hold time tries again.
-    zen.recording = voice::VoiceClient().Start();
+    zen.recording = voice::VoiceClient().Start(zen.voice_min_level_permille);
     zen.partial.clear();
     zen.failed_polls = 0;
     ZenLog("start recording=%llu", zen.recording);
@@ -572,7 +573,8 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
     text_service->KillZenTimer(kVoiceHoldTimer);
     if (zen.hold_keys.holding_voice() && zen.recording == 0) {
       // Not recording yet (the voice process was starting): once more.
-      zen.recording = voice::VoiceClient().Start();
+      zen.recording =
+          voice::VoiceClient().Start(zen.voice_min_level_permille);
       if (zen.recording == 0) {
         HoldKeys::Effects cancel = zen.hold_keys.CancelVoice();
         cancel.redraw = false;

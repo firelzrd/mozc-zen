@@ -372,6 +372,11 @@ bool MozcState::ApplyHoldEffects(const HoldKeys::Effects& effects,
   }
   if (effects.start_voice) {
     mozc::voice::VoiceInput* voice = engine_->voice();
+    // (the user's silence level as it is now)
+    if (voice != nullptr) {
+      voice->SetMinPeakRms(engine_->zenConfig().voice_min_level_permille() /
+                           1000.0f);
+    }
     if (voice == nullptr || !voice->Start()) {
       ApplyHoldEffects(hold_keys_.CancelVoice(), layout_is_jp, 0);
       return false;
