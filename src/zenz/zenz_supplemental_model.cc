@@ -226,6 +226,9 @@ struct ZenzSupplementalModel::Async {
   // Newest first, at most kMaxCompared each.
   std::deque<std::pair<CompareJob, bool>> decided ABSL_GUARDED_BY(mutex);
   std::deque<std::pair<CompareJob, double>> priors ABSL_GUARDED_BY(mutex);
+  // Counts ClearCache calls: a decode that started before the latest one
+  // is not remembered.
+  int generation ABSL_GUARDED_BY(mutex) = 0;
 
 };
 
@@ -274,6 +277,7 @@ void ZenzSupplementalModel::WorkerLoop() {
   model()->WarmUp(options_.beam_width, &a.cancel);
   while (true) {
     Async::Job job;
+    int generation = 0;
     std::optional<CompareJob> compare;
     std::optional<CompletionJob> completion;
     std::optional<Async::Job> speculation;
@@ -350,6 +354,7 @@ void ZenzSupplementalModel::WorkerLoop() {
       a.running = true;
       a.running_job = job;
       a.running_since = std::chrono::steady_clock::now();
+      generation = a.generation;
     }
     ZenzModel::GreedyResult result =
         model()->ConvertGreedy(job.left, job.right, job.key, &a.cancel);
@@ -357,6 +362,11 @@ void ZenzSupplementalModel::WorkerLoop() {
     {
       absl::MutexLock lock(a.mutex);
       a.running = false;
+      // Decoded before ClearCache: again, unless a newer job waits.
+      if (generation != a.generation) {
+        if (!a.pending.has_value()) a.pending = std::move(job);
+        continue;
+      }
       // Cancelled (an input zenz refuses is remembered: asked again, it
       // gives the same answer at once).
       if (result.value.empty() && !result.refused) continue;
@@ -417,6 +427,17 @@ void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
   job.done(std::move(completion));
 }
 
+void ZenzSupplementalModel::ClearCache() {
+  Async& a = *async_;
+  absl::MutexLock lock(a.mutex);
+  ++a.generation;
+  a.done_job.reset();
+  a.done = {};
+  a.recent.clear();
+  a.memo.clear();
+  a.speculation.reset();
+}
+
 void ZenzSupplementalModel::CancelBackground() const {
   absl::MutexLock lock(async_->mutex);
   async_->pending.reset();
@@ -439,8 +460,10 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
     bool peek) const {
   Async& a = *async_;
   Async::Job job{std::string(left_context), std::string(right_context), key};
+  int generation = 0;
   {
     absl::MutexLock lock(a.mutex);
+    generation = a.generation;
     if (a.callback) {
       if (a.done_job == job) return a.done;
       if (peek) {
@@ -528,7 +551,8 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
   ZenzModel::GreedyResult result =
       model()->ConvertGreedy(left_context, right_context, key);
   absl::MutexLock lock(a.mutex);
-  if (a.callback && (!result.value.empty() || result.refused)) {
+  if (a.callback && generation == a.generation &&
+      (!result.value.empty() || result.refused)) {
     a.done_job = std::move(job);
     a.done = result;
   }
@@ -540,8 +564,10 @@ ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
     const std::string& key) const {
   Async& a = *async_;
   Async::Job job{std::string(left_context), std::string(right_context), key};
+  int generation = 0;
   {
     absl::MutexLock lock(a.mutex);
+    generation = a.generation;
     if (a.done_job == job) return a.done;
     for (const auto& [memo_job, result] : a.memo) {
       if (memo_job == job) return result;
@@ -564,7 +590,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
   ZenzModel::GreedyResult result =
       model()->ConvertGreedy(left_context, right_context, key);
   absl::MutexLock lock(a.mutex);
-  if (!result.value.empty() || result.refused) {
+  if (generation == a.generation && (!result.value.empty() || result.refused)) {
     a.memo.emplace_back(std::move(job), result);
     if (a.memo.size() > 32) a.memo.pop_front();
   }

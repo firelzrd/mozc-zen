@@ -76,6 +76,11 @@ class ReadingPrefix {
   bool CanAppend(absl::string_view text) const;
   // Appends `text`; afterwards CanAppend("") is false if it could not be.
   void Append(absl::string_view text);
+  // The reading positions (in characters) the output so far can end at.
+  std::vector<size_t> Ends() const;
+  // Keeps only the positions in `ends` the output can end at (and drops
+  // the trailing punctuation state); false, and unchanged, if there is none.
+  bool Restrict(absl::Span<const size_t> ends);
 
  private:
   struct State {

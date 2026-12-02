@@ -193,6 +193,12 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
       const ConversionRequest& request,
       const prediction::Result& base) const override;
   bool IsBackgroundBusy() const override;
+  // Forgets the results decoded so far (the latest keystroke results, the
+  // remembered pieces, the input whose Space conversion is computed ahead):
+  // for when the model decodes otherwise from now on (a new learned bias,
+  // ZenzModel::SetLearnedBias). A decode under way when it is called is
+  // decoded again.
+  void ClearCache() override;
 
  private:
   struct Async;

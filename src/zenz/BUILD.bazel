@@ -134,6 +134,7 @@ mozc_cc_library(
     deps = [
         ":cpu_variant",
         ":gpu_device",
+        ":learned_bias",
         ":npu_weights",
         ":reading_alignment",
         ":zenz_limits",
@@ -156,9 +157,32 @@ mozc_cc_test(
     name = "zenz_model_test",
     srcs = ["zenz_model_test.cc"],
     deps = [
+        ":learned_bias",
         ":zenz_model",
         "//testing:gunit_main",
         "@com_google_absl//absl/status:statusor",
+    ],
+)
+
+mozc_cc_library(
+    name = "learned_bias",
+    srcs = ["learned_bias.cc"],
+    hdrs = ["learned_bias.h"],
+    deps = [
+        ":reading_alignment",
+        "//base:util",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
+    ],
+)
+
+mozc_cc_test(
+    name = "learned_bias_test",
+    srcs = ["learned_bias_test.cc"],
+    deps = [
+        ":learned_bias",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/strings",
     ],
 )
 
