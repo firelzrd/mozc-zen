@@ -314,6 +314,11 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
       if (!Written(m.entry)) written_.push_back(m.entry);
       continue;
     }
+    // Started here by the bias, not by the model: written to its end.
+    if (m.written == 0 &&
+        (top.empty() || rest.substr(0, top.size()) != top)) {
+      m.forced = true;
+    }
     m.written += piece.size();
     next.push_back(m);
   }
@@ -336,6 +341,16 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
       kana_bonus_ = pin_bonus;
     }
   }
+}
+
+absl::string_view LearnedBias::Tracker::Forced() const {
+  for (const Match& m : matches_) {
+    if (m.forced) {
+      return absl::string_view(bias_->entries_[m.entry].surface)
+          .substr(m.written);
+    }
+  }
+  return {};
 }
 
 bool LearnedBias::Tracker::Fits(absl::string_view piece) const {

@@ -180,5 +180,21 @@ TEST(ZenzModelTest, LearnedBiasPushesItsSurface) {
               RunAll(*plain, "", kReading).values);
 }
 
+// A surface the bias started is written to its end (光瑠, not 光る), by
+// greedy decoding and by each beam.
+TEST(ZenzModelTest, LearnedBiasFinishesWhatItStarts) {
+  std::unique_ptr<ZenzModel> model = LoadModel();
+  if (model == nullptr) GTEST_SKIP() << "no $MOZC_ZENZ_TEST_MODEL";
+  constexpr char kReading[] = "きのうひかるとえいがをみた";
+  model->SetLearnedBias(NameBias("ひかる", "光瑠"));
+  const ZenzModel::GreedyResult g = model->ConvertGreedy("", "", kReading);
+  EXPECT_NE(g.value.find("光瑠"), std::string::npos) << g.value;
+  for (const ZenzModel::Candidate& c : model->Convert("", "", kReading, 4)) {
+    if (c.value.find("光") != std::string::npos) {
+      EXPECT_NE(c.value.find("光瑠"), std::string::npos) << c.value;
+    }
+  }
+}
+
 }  // namespace
 }  // namespace mozc::zenz

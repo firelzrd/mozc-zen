@@ -116,7 +116,9 @@ class LearnedBias {
   // (the conversion's input). Its reading position is tracked; where an
   // entry's reading starts at a position the output can end at, the tokens
   // that write the entry's surface get its bonus (StrengthPolicy), until
-  // the output has written that surface once. A triggered entry starts
+  // the output has written that surface once; one the bias started (the
+  // model would have written something else) is written to its end
+  // (Forced). A triggered entry starts
   // only where zenz would write its original (the trigger): where the model's
   // most probable next token, before any bonus, is a prefix of the
   // original's bytes; once started, it goes on over its surface. Once
@@ -141,6 +143,12 @@ class LearnedBias {
     // is allowed); else any.
     bool Fits(absl::string_view piece) const;
     bool pinned() const { return pinned_; }
+    // The rest of a surface the bias started: its first token was not the
+    // model's own choice (the model's most probable token, before any
+    // bonus, did not begin the surface). The output goes on only with
+    // tokens that continue it, to its end (§6: no half-written 光る for
+    // 光瑠). Empty: none, the tokens are free.
+    absl::string_view Forced() const;
 
    private:
     struct Match {
@@ -148,6 +156,7 @@ class LearnedBias {
       size_t written;  // bytes of the surface written
       double bonus;
       size_t end;  // the reading position where the entry's reading ends
+      bool forced = false;  // started by the bias (Forced)
     };
     // The matches under way and those that may start here, but for the
     // entries already written.

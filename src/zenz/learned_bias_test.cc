@@ -336,6 +336,38 @@ TEST(LearnedBiasTest, NoPinWhenTheSurfaceIsLeft) {
   EXPECT_TRUE(t.Fits("み"));
 }
 
+TEST(LearnedBiasTest, ASurfaceTheBiasStartedIsForcedToItsEnd) {
+  // The model would have written ヒ: the bias started 光瑠, which is
+  // written to its end.
+  LearnedBias::Tracker t(Bias({Name("ひかる", "光瑠")}), "ひかるとみた");
+  EXPECT_EQ(t.Forced(), "");
+  t.Append("光", "ヒ");
+  EXPECT_EQ(t.Forced(), "瑠");
+  t.Append("瑠", "る");
+  EXPECT_EQ(t.Forced(), "");
+  // So is one where the model's own token is not a start of the surface.
+  LearnedBias::Tracker u(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  u.Append("光", "光る");
+  EXPECT_EQ(u.Forced(), "瑠");
+  // The model would have ended the output: the bias started it.
+  LearnedBias::Tracker v(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  v.Append("光", "");
+  EXPECT_EQ(v.Forced(), "瑠");
+}
+
+TEST(LearnedBiasTest, NothingForcedWhereTheModelStartedTheSurface) {
+  LearnedBias::Tracker t(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  t.Append("光", "光");
+  EXPECT_EQ(t.Forced(), "");
+  // Left again freely.
+  t.Append("る", "る");
+  EXPECT_EQ(Targets(t), Strings{});
+  // Written in one token: nothing left to force.
+  LearnedBias::Tracker u(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  u.Append("光瑠", "ヒ");
+  EXPECT_EQ(u.Forced(), "");
+}
+
 TEST(LearnedBiasTest, EntriesThatDoNotOccurGiveNothing) {
   LearnedBias::Tracker t(Bias({Name("ねこ", "猫"), Name("", "空"),
                                Name("きかい", "")}),

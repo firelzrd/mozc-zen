@@ -187,6 +187,17 @@ struct ZenzModel::Impl {
         std::max_element(logits, logits + n_vocab) - logits);
     return IsEnd(t) ? std::string() : Piece(t);
   }
+  // The tokens that continue `rest` (the rest of a surface the bias
+  // started: LearnedBias::Tracker::Forced).
+  std::vector<llama_token> Continuing(absl::string_view rest) const {
+    std::vector<llama_token> out;
+    for (size_t n = 1; n <= std::min(rest.size(), max_piece); ++n) {
+      auto it = piece_tokens.find(std::string(rest.substr(0, n)));
+      if (it == piece_tokens.end()) continue;
+      out.insert(out.end(), it->second.begin(), it->second.end());
+    }
+    return out;
+  }
   // `logits` with the bonus of the surfaces `tracker` may continue added
   // (a token gets the largest bonus of the surfaces it continues), where
   // the model's most probable token is `top` (TopPiece).
@@ -1072,10 +1083,22 @@ int ZenzModel::Impl::BeamStep(BeamSearch& s) {
     const float* bg = biased.data();
     const double blse = LogSumExp(bg, n_vocab);
     const bool pinned = tracker->pinned();
-    const int n_sorted = std::min(n_vocab, pinned ? 8 * B : B);
-    for (int i = 0; i < n_vocab; ++i) idx[i] = i;
-    std::partial_sort(idx.begin(), idx.begin() + n_sorted, idx.end(),
-                      [bg](int a, int b) { return bg[a] > bg[b]; });
+    // A surface the bias started goes on to its end: only the tokens that
+    // continue it.
+    const absl::string_view forced = tracker->Forced();
+    int n_sorted;
+    if (!forced.empty()) {
+      const std::vector<llama_token> continuing = Continuing(forced);
+      std::copy(continuing.begin(), continuing.end(), idx.begin());
+      n_sorted = static_cast<int>(continuing.size());
+      std::sort(idx.begin(), idx.begin() + n_sorted,
+                [bg](int a, int b) { return bg[a] > bg[b]; });
+    } else {
+      n_sorted = std::min(n_vocab, pinned ? 8 * B : B);
+      for (int i = 0; i < n_vocab; ++i) idx[i] = i;
+      std::partial_sort(idx.begin(), idx.begin() + n_sorted, idx.end(),
+                        [bg](int a, int b) { return bg[a] > bg[b]; });
+    }
     for (int k = 0, taken = 0; k < n_sorted && taken < B; ++k) {
       if (pinned && !IsEnd(idx[k]) && !tracker->Fits(Piece(idx[k]))) continue;
       ++taken;
@@ -1427,6 +1450,17 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     }
     llama_token t =
         static_cast<llama_token>(std::max_element(lg, lg + m.n_vocab) - lg);
+    // A surface the bias started goes on to its end: the most probable
+    // token that continues it.
+    if (tracker) {
+      if (const absl::string_view rest = tracker->Forced(); !rest.empty()) {
+        llama_token best = -1;
+        for (const llama_token c : m.Continuing(rest)) {
+          if (best < 0 || lg[c] > lg[best]) best = c;
+        }
+        if (best >= 0) t = best;
+      }
+    }
     if (!fits(t)) {
       std::vector<llama_token> rejected = {t};
       const bool symbol = is_symbol(t);
