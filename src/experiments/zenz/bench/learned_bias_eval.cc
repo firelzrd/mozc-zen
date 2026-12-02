@@ -32,7 +32,7 @@
 // decoding and a beam search and prints the outputs with their scores.
 //
 //   learned_bias_eval MODEL CASES ENTRIES [--bias=MODE] [--beam=5]
-//       [--threads=N] [--no-beam] [--keystrokes]
+//       [--threads=N] [--no-beam] [--keystrokes] [--gpu]
 //
 // MODE: "entries" (default): each case with the entries that apply to it
 // (SetLearnedBias per case); "none": no bias set ever; "empty": an empty
@@ -49,6 +49,10 @@
 // skipped.
 // Output rows: id, mode, g (greedy) or b<k> (beam k), value, score (the
 // greedy one: its character probabilities, the beam's: its log prob).
+// --gpu is the product's GPU acceleration (ZenzModel::Options::gpu: the
+// Vulkan backend next to libllama, with build.sh's run-time loaded
+// backends; else the CPU). Outputs of the CPU and the GPU differ in
+// rounding: compare runs on the same backend.
 // --keystrokes also types each reading a character at a time (as
 // zenz_model_bench) and prints the median greedy time per keystroke.
 //
@@ -146,7 +150,7 @@ int main(int argc, char** argv) {
   }
   std::string mode = "entries";
   int beam = 5, threads = 8;
-  bool do_beam = true, keystrokes = false;
+  bool do_beam = true, keystrokes = false, gpu = false;
   for (int i = 4; i < argc; ++i) {
     const std::string a = argv[i];
     auto val = [&](const char* p) { return a.substr(std::string(p).size()); };
@@ -158,6 +162,8 @@ int main(int argc, char** argv) {
       threads = std::atoi(val("--threads=").c_str());
     } else if (a == "--no-beam") {
       do_beam = false;
+    } else if (a == "--gpu") {
+      gpu = true;
     } else if (a == "--keystrokes") {
       keystrokes = true;
     } else {
@@ -193,6 +199,7 @@ int main(int argc, char** argv) {
 
   mozc::zenz::ZenzModel::Options opt;
   opt.n_threads = threads;
+  opt.gpu = gpu;
   auto model = mozc::zenz::ZenzModel::Create(argv[1], opt);
   if (!model.ok()) {
     std::fprintf(stderr, "load failed\n");

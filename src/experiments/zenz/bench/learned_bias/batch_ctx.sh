@@ -42,15 +42,17 @@ export LB_WORK=${LB_WORK:-/tmp/lb}
 cd "$LB_WORK"
 M=${1:-/home/user/.cache/mozc-live-exp/models/small/zenz-v3.2-small-Q5_K_M.gguf}
 L=/home/user/.cache/mozc-zen-build/cpu.lock
+# learned_bias_eval's backend and threads (e.g. "--gpu --threads=2").
+LBE_FLAGS=${LBE_FLAGS:---threads=4}
 python3 "$HERE/ctxeval.py" make
 run() {
-  flock -o $L ./lbe "$M" d/ctx_in.tsv d/ctx_entries.tsv --bias="$1" --beam=5 \
+  flock -o $L nice -n 19 ./lbe "$M" d/ctx_in.tsv d/ctx_entries.tsv --bias="$1" --beam=5 $LBE_FLAGS \
     2> "d/ctx_$1.err" > "d/ctx_$1.out"
   echo "$1 done"
 }
 for mode in none empty nomatch entries; do run $mode; done
 # The entries with the trigger forced off: what the trigger does.
-flock -o $L ./lbe "$M" d/ctx_in.tsv d/ctx_entries_notrigger.tsv --bias=entries \
+flock -o $L nice -n 19 ./lbe "$M" d/ctx_in.tsv d/ctx_entries_notrigger.tsv --bias=entries $LBE_FLAGS \
   --beam=5 2> d/ctx_notrigger.err > d/ctx_notrigger.out
 echo "notrigger done"
 # The same outputs and scores without entries (the mode column aside).
@@ -64,7 +66,7 @@ for mode in empty nomatch; do
   fi
 done
 if [ -x ./lbe_old ]; then
-  flock -o $L ./lbe_old "$M" d/ctx_in.tsv d/ctx_entries.tsv --bias=none \
+  flock -o $L nice -n 19 ./lbe_old "$M" d/ctx_in.tsv d/ctx_entries.tsv --bias=none $LBE_FLAGS \
     --beam=5 2> d/ctx_old.err | cut -f1,3- > d/ctx_old.cut
   if cmp -s d/ctx_none.cut d/ctx_old.cut; then
     echo "before the learned bias: identical to none"
