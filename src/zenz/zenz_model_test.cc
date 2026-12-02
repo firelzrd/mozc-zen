@@ -102,7 +102,6 @@ std::shared_ptr<const LearnedBias> NameBias(std::string reading,
   e.reading = std::move(reading);
   e.surface = std::move(surface);
   e.kind = LearnedKind::kName;
-  e.count = 3;
   return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
 }
 

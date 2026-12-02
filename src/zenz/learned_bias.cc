@@ -31,7 +31,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -116,15 +115,13 @@ double StrengthPolicy(const LearnedEntry& entry,
   constexpr double kBoth = 1.33;  // left and right, or two to the left
   constexpr double kLeft = 1.0;
   constexpr double kRightOnly = 0.67;
-  // No context matches: by kind; for kKana and kHomophone, a surface
-  // committed after this many different left contexts is a preference
-  // regardless of the context, with kNonePromoted.
+  // No context matches: by kind; for kHomophone, a surface committed after
+  // this many different left contexts is a preference regardless of the
+  // context, with kNonePromoted.
   constexpr double kNoneAnyContext = 1.0;  // kName, kDictionary, kOrthographic
-  constexpr double kNoneContextBound = 0.0;  // kKana, kHomophone
+  constexpr double kNoneContextBound = 0.0;  // kHomophone
   constexpr double kNonePromoted = 0.33;
   constexpr size_t kPromotingLefts = 2;
-  // By the times recorded: 1, 2, 3 or more.
-  constexpr double kCountWeights[] = {0.7, 0.85, 1.0};
 
   double none = kNoneContextBound;
   switch (entry.kind) {
@@ -133,7 +130,6 @@ double StrengthPolicy(const LearnedEntry& entry,
     case LearnedKind::kOrthographic:
       none = kNoneAnyContext;
       break;
-    case LearnedKind::kKana:
     case LearnedKind::kHomophone: {
       std::vector<absl::string_view> lefts;
       for (const LearnedContext& c : entry.contexts) {
@@ -161,25 +157,23 @@ double StrengthPolicy(const LearnedEntry& entry,
                                                      : kNoMatch;
     best = std::max(best, level);
   }
-  double context = none;
+  double matched = 0.0;
   switch (best) {
     case kBothMatch:
-      context = kBoth;
+      matched = kBoth;
       break;
     case kLeftMatch:
-      context = kLeft;
+      matched = kLeft;
       break;
     case kRight:
-      context = kRightOnly;
+      matched = kRightOnly;
       break;
     case kNoMatch:
       break;
   }
-
-  const int count = std::max(entry.count, 1);
-  const double count_weight =
-      kCountWeights[std::min<size_t>(count, std::size(kCountWeights)) - 1];
-  return kBonus * context * count_weight;
+  // A matching context never weakens an entry. The count does not matter
+  // (learned at once, as Mozc's learning).
+  return kBonus * std::max(none, matched);
 }
 
 LearnedBias::LearnedBias(std::vector<LearnedEntry> entries)
@@ -246,8 +240,8 @@ bool LearnedBias::Tracker::Written(int entry) const {
   return std::find(written_.begin(), written_.end(), entry) != written_.end();
 }
 
-std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates()
-    const {
+std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
+    absl::string_view top) const {
   std::vector<Match> out;
   for (const Match& m : matches_) {
     if (!Written(m.entry)) out.push_back(m);
@@ -262,6 +256,13 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates()
       for (const Match& m : out) known |= m.entry == s.entry && m.written == 0;
       if (known) continue;
       const LearnedEntry& e = bias_->entries_[s.entry];
+      // The trigger: a correction applies only where zenz would write what
+      // it corrected (its most probable token begins the original).
+      if (!e.original.empty() &&
+          (top.empty() ||
+           absl::string_view(e.original).substr(0, top.size()) != top)) {
+        continue;
+      }
       context.clear();
       for (size_t i = 0; i < e.contexts.size(); ++i) {
         const LearnedContext& c = e.contexts[i];
@@ -281,9 +282,10 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates()
   return out;
 }
 
-std::vector<LearnedBias::Target> LearnedBias::Tracker::Targets() const {
+std::vector<LearnedBias::Target> LearnedBias::Tracker::Targets(
+    absl::string_view top) const {
   std::vector<Target> out;
-  for (const Match& m : Candidates()) {
+  for (const Match& m : Candidates(top)) {
     out.push_back(
         {absl::string_view(bias_->entries_[m.entry].surface).substr(m.written),
          m.bonus});
@@ -296,11 +298,12 @@ std::vector<LearnedBias::Target> LearnedBias::Tracker::Targets() const {
   return out;
 }
 
-void LearnedBias::Tracker::Append(absl::string_view piece) {
+void LearnedBias::Tracker::Append(absl::string_view piece,
+                                  absl::string_view top) {
   std::vector<Match> next;
   std::vector<size_t> pins;  // the ends of the surfaces this piece completes
   double pin_bonus = 0.0;
-  for (Match m : Candidates()) {
+  for (Match m : Candidates(top)) {
     const absl::string_view rest =
         absl::string_view(bias_->entries_[m.entry].surface).substr(m.written);
     // Kept while the surface goes on (one the output left is dropped).

@@ -180,12 +180,20 @@ struct ZenzModel::Impl {
   std::shared_ptr<const LearnedBias> bias;
   std::unordered_map<std::string, std::vector<llama_token>> piece_tokens;
   size_t max_piece = 0;
+  // The bytes of the most probable token of `logits` (the model's, before
+  // any bonus), for the learned bias's trigger; empty for the end.
+  std::string TopPiece(const float* logits) const {
+    const llama_token t = static_cast<llama_token>(
+        std::max_element(logits, logits + n_vocab) - logits);
+    return IsEnd(t) ? std::string() : Piece(t);
+  }
   // `logits` with the bonus of the surfaces `tracker` may continue added
-  // (a token gets the largest bonus of the surfaces it continues).
-  void ApplyBias(const LearnedBias::Tracker& tracker,
+  // (a token gets the largest bonus of the surfaces it continues), where
+  // the model's most probable token is `top` (TopPiece).
+  void ApplyBias(const LearnedBias::Tracker& tracker, absl::string_view top,
                  std::vector<float>& logits) const {
     std::unordered_map<llama_token, double> bonus;
-    for (const LearnedBias::Target& target : tracker.Targets()) {
+    for (const LearnedBias::Target& target : tracker.Targets(top)) {
       for (size_t n = 1; n <= std::min(target.rest.size(), max_piece); ++n) {
         auto it = piece_tokens.find(std::string(target.rest.substr(0, n)));
         if (it == piece_tokens.end()) continue;
@@ -1037,6 +1045,8 @@ int ZenzModel::Impl::BeamStep(BeamSearch& s) {
   std::vector<Expansion> exps;
   std::vector<int> idx(n_vocab);
   std::vector<float> biased;
+  // Per beam, with a learned bias: the model's most probable token.
+  std::vector<std::string> tops(beams.size());
   for (size_t bi = 0; bi < beams.size(); ++bi) {
     const float* lg = s.logits[bi].data();
     const double lse = LogSumExp(lg, n_vocab);
@@ -1056,8 +1066,9 @@ int ZenzModel::Impl::BeamStep(BeamSearch& s) {
     // beams, the model's log probability is kept as their score. After a
     // learned surface pinned the reading position, only tokens that fit
     // it (LearnedBias::Tracker::Fits), among more candidates.
+    tops[bi] = TopPiece(lg);
     biased = s.logits[bi];
-    ApplyBias(*tracker, biased);
+    ApplyBias(*tracker, tops[bi], biased);
     const float* bg = biased.data();
     const double blse = LogSumExp(bg, n_vocab);
     const bool pinned = tracker->pinned();
@@ -1095,7 +1106,7 @@ int ZenzModel::Impl::BeamStep(BeamSearch& s) {
       continue;
     }
     nb.out.push_back(e.token);
-    if (nb.tracker) nb.tracker->Append(Piece(e.token));
+    if (nb.tracker) nb.tracker->Append(Piece(e.token), tops[e.parent]);
     next.push_back(std::move(nb));  // seq: the parent's, until placed
   }
   if (static_cast<int>(done.size()) >= B) {
@@ -1389,6 +1400,7 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   std::optional<LearnedBias::Tracker> tracker;
   if (m.bias) tracker.emplace(m.bias, reading, left_context);
   std::vector<float> biased;
+  std::string top;  // the model's most probable token at the last pick
   std::string partial;  // the bytes of a character not yet complete
   // The text `t` completes (empty if a character is still incomplete).
   auto text_of = [&](llama_token t) {
@@ -1408,8 +1420,9 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   auto pick = [&](const float* model_lg) {
     const float* lg = model_lg;
     if (tracker) {
+      top = m.TopPiece(model_lg);
       biased.assign(model_lg, model_lg + m.n_vocab);
-      m.ApplyBias(*tracker, biased);
+      m.ApplyBias(*tracker, top, biased);
       lg = biased.data();
     }
     llama_token t =
@@ -1445,7 +1458,7 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   auto output = [&](llama_token t, double p) {
     out.push_back(t);
     token_probs.push_back(p);
-    if (tracker) tracker->Append(m.Piece(t));
+    if (tracker) tracker->Append(m.Piece(t), top);
     partial += m.Piece(t);
     if (Util::IsValidUtf8(partial)) {
       aligned.Append(StripTags(partial));

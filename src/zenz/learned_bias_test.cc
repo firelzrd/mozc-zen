@@ -44,29 +44,36 @@ namespace {
 using Strings = std::vector<std::string>;
 
 LearnedEntry Entry(std::string reading, std::string surface, LearnedKind kind,
-                   int count, std::vector<LearnedContext> contexts = {}) {
-  return {std::move(reading), std::move(surface), kind, count,
-          std::move(contexts)};
+                   std::vector<LearnedContext> contexts = {},
+                   std::string original = "") {
+  LearnedEntry e;
+  e.reading = std::move(reading);
+  e.original = std::move(original);
+  e.surface = std::move(surface);
+  e.kind = kind;
+  e.contexts = std::move(contexts);
+  return e;
 }
 
 LearnedContext Context(std::string left, std::string right = "",
                        std::string left2 = "") {
-  return {std::move(left), std::move(left2), std::move(right), 1};
+  return {std::move(left), std::move(left2), std::move(right)};
 }
 
-// A name recorded three times: the full bonus (3) in any context.
+// A name (a user dictionary word): the full bonus (3) in any context.
 LearnedEntry Name(std::string reading, std::string surface) {
-  return Entry(std::move(reading), std::move(surface), LearnedKind::kName, 3);
+  return Entry(std::move(reading), std::move(surface), LearnedKind::kName);
 }
 
 std::shared_ptr<const LearnedBias> Bias(std::vector<LearnedEntry> entries) {
   return std::make_shared<const LearnedBias>(std::move(entries));
 }
 
-// "rest:bonus" of each target, the bonus in hundredths.
-Strings Targets(const LearnedBias::Tracker& t) {
+// "rest:bonus" of each target, the bonus in hundredths, where the model's
+// most probable token is `top`.
+Strings Targets(const LearnedBias::Tracker& t, absl::string_view top = "") {
   Strings out;
-  for (const LearnedBias::Target& target : t.Targets()) {
+  for (const LearnedBias::Target& target : t.Targets(top)) {
     out.push_back(std::string(target.rest) + ":" +
                   std::to_string(std::lround(target.bonus * 100)));
   }
@@ -77,7 +84,6 @@ TEST(StrengthPolicyTest, Table) {
   const LearnedKind kName = LearnedKind::kName;
   const LearnedKind kDictionary = LearnedKind::kDictionary;
   const LearnedKind kOrthographic = LearnedKind::kOrthographic;
-  const LearnedKind kKana = LearnedKind::kKana;
   const LearnedKind kHomophone = LearnedKind::kHomophone;
   const ContextMatch none;
   const ContextMatch left{.left = true};
@@ -91,55 +97,50 @@ TEST(StrengthPolicyTest, Table) {
     double bonus;
   };
   const Case cases[] = {
-      // bonus 3 x context weight x count weight (1: 0.7, 2: 0.85, 3+: 1)
-      {"name, no context", Entry("", "", kName, 1), {}, 3 * 1.0 * 0.7},
-      {"dictionary, count 3", Entry("", "", kDictionary, 3), {}, 3.0},
-      {"count 5 as 3", Entry("", "", kDictionary, 5), {}, 3.0},
-      {"count 0 as 1", Entry("", "", kDictionary, 0), {}, 3 * 0.7},
+      // bonus 3 x max(the kind's weight without a match, the best match's)
+      {"name, no context", Entry("", "", kName), {}, 3.0},
+      {"dictionary, no context", Entry("", "", kDictionary), {}, 3.0},
       {"orthographic, none matches",
-       Entry("", "", kOrthographic, 2, {Context("a")}), {none},
-       3 * 1.0 * 0.85},
+       Entry("", "", kOrthographic, {Context("a")}), {none}, 3.0},
       {"homophone, none matches",
-       Entry("", "", kHomophone, 1, {Context("a", "があれば")}), {none}, 0.0},
-      {"kana, none matches", Entry("", "", kKana, 3, {Context("a")}), {none},
-       0.0},
-      {"homophone, left", Entry("", "", kHomophone, 1, {Context("a")}), {left},
-       3 * 1.0 * 0.7},
+       Entry("", "", kHomophone, {Context("a", "があれば")}), {none}, 0.0},
+      {"homophone, left", Entry("", "", kHomophone, {Context("a")}), {left},
+       3 * 1.0},
       {"homophone, left and right",
-       Entry("", "", kHomophone, 1, {Context("a", "があれば")}), {both},
-       3 * 1.33 * 0.7},
+       Entry("", "", kHomophone, {Context("a", "があれば")}), {both},
+       3 * 1.33},
       {"homophone, two to the left",
-       Entry("", "", kHomophone, 1, {Context("a", "", "b")}), {left2},
-       3 * 1.33 * 0.7},
+       Entry("", "", kHomophone, {Context("a", "", "b")}), {left2}, 3 * 1.33},
       {"homophone, right only",
-       Entry("", "", kHomophone, 1, {Context("a", "があれば")}), {right},
-       3 * 0.67 * 0.7},
+       Entry("", "", kHomophone, {Context("a", "があれば")}), {right},
+       3 * 0.67},
       {"right only on function words does not count",
-       Entry("", "", kHomophone, 1, {Context("a", "する")}), {right}, 0.0},
+       Entry("", "", kHomophone, {Context("a", "する")}), {right}, 0.0},
       {"left and right on function words: left",
-       Entry("", "", kHomophone, 1, {Context("a", "をする")}), {both},
-       3 * 1.0 * 0.7},
-      {"name, right only (the right-only weight)",
-       Entry("", "", kName, 3, {Context("a", "さんに")}), {right}, 3 * 0.67},
+       Entry("", "", kHomophone, {Context("a", "をする")}), {both}, 3 * 1.0},
+      {"name, right only: never weaker than no match",
+       Entry("", "", kName, {Context("a", "さんに")}), {right}, 3 * 1.0},
+      {"name, left and right",
+       Entry("", "", kName, {Context("a", "さんに")}), {both}, 3 * 1.33},
       {"the best of the contexts",
-       Entry("", "", kHomophone, 2,
-             {Context("a", "があれば"), Context("b")}),
-       {right, left}, 3 * 1.0 * 0.85},
-      {"kana after two left contexts: promoted",
-       Entry("", "", kKana, 2, {Context("a"), Context("b")}), {none, none},
-       3 * 0.33 * 0.85},
+       Entry("", "", kHomophone, {Context("a", "があれば"), Context("b")}),
+       {right, left}, 3 * 1.0},
       {"homophone after two left contexts: promoted",
-       Entry("", "", kHomophone, 3, {Context("a"), Context("b")}),
-       {none, none}, 3 * 0.33},
+       Entry("", "", kHomophone, {Context("a"), Context("b")}), {none, none},
+       3 * 0.33},
+      {"promoted, a right-only match weighs more",
+       Entry("", "", kHomophone,
+             {Context("a", "があれば"), Context("b")}),
+       {right, none}, 3 * 0.67},
       {"the same left twice: not promoted",
-       Entry("", "", kKana, 2, {Context("a", "は"), Context("a", "が")}),
+       Entry("", "", kHomophone, {Context("a", "は"), Context("a", "が")}),
        {none, none}, 0.0},
       {"empty lefts: not promoted",
-       Entry("", "", kKana, 2, {Context("", "は"), Context("", "が")}),
+       Entry("", "", kHomophone, {Context("", "は"), Context("", "が")}),
        {none, none}, 0.0},
-      {"promoted, a left match still weighs more",
-       Entry("", "", kHomophone, 3, {Context("a"), Context("b")}),
-       {none, left}, 3.0},
+      {"promoted, a left match weighs more",
+       Entry("", "", kHomophone, {Context("a"), Context("b")}), {none, left},
+       3.0},
   };
   for (const Case& c : cases) {
     EXPECT_NEAR(StrengthPolicy(c.entry, c.matches), c.bonus, 1e-9) << c.name;
@@ -164,19 +165,19 @@ TEST(StrengthPolicyTest, FunctionWords) {
 TEST(LearnedBiasTest, StartsWhereTheReadingStartsAndFollowsTheSurface) {
   LearnedBias::Tracker t(Bias({Name("きかい", "機会")}), "いいきかい");
   EXPECT_EQ(Targets(t), Strings{});
-  t.Append("い");
-  t.Append("い");
+  t.Append("い", "");
+  t.Append("い", "");
   EXPECT_EQ(Targets(t), Strings{"機会:300"});
-  t.Append("機");
+  t.Append("機", "");
   EXPECT_EQ(Targets(t), Strings{"会:300"});
-  t.Append("会");
+  t.Append("会", "");
   EXPECT_EQ(Targets(t), Strings{});
 }
 
 TEST(LearnedBiasTest, DropsASurfaceTheOutputLeaves) {
   LearnedBias::Tracker t(Bias({Name("きかい", "機会")}), "きかい");
-  t.Append("機");
-  t.Append("械");
+  t.Append("機", "");
+  t.Append("械", "");
   EXPECT_EQ(Targets(t), Strings{});
 }
 
@@ -189,54 +190,82 @@ TEST(LearnedBiasTest, MultiTokenCharacters) {
   // 髙 (U+9AD9) written as three byte tokens.
   const std::string taka = "髙";
   LearnedBias::Tracker t(Bias({Name("たかはし", "髙橋")}), "たかはし");
-  t.Append(taka.substr(0, 1));
+  t.Append(taka.substr(0, 1), "");
   // No new start inside a character, the surface goes on.
   EXPECT_EQ(Targets(t), Strings{std::string("髙橋").substr(1) + ":300"});
-  t.Append(taka.substr(1, 2));
+  t.Append(taka.substr(1, 2), "");
   EXPECT_EQ(Targets(t), Strings{"橋:300"});
 }
 
 TEST(LearnedBiasTest, AfterAKanjiEveryPositionItMayEndAtIsAStart) {
   // 機 may stand for き, きか, ...: かい starts at one of them.
   LearnedBias::Tracker t(Bias({Name("かい", "会")}), "きかい");
-  t.Append("機");
+  t.Append("機", "");
   EXPECT_EQ(Targets(t), Strings{"会:300"});
 }
 
 TEST(LearnedBiasTest, UntilWritten) {
   // An occurrence written otherwise does not count; once written, no more.
   LearnedBias::Tracker t(Bias({Name("ねこ", "ネコ")}), "ねこがねこがねこ");
-  t.Append("猫");
-  t.Append("が");
+  t.Append("猫", "");
+  t.Append("が", "");
   EXPECT_EQ(Targets(t), Strings{"ネコ:300"});
-  t.Append("ネ");
-  t.Append("コ");
+  t.Append("ネ", "");
+  t.Append("コ", "");
   EXPECT_EQ(Targets(t), Strings{"がねこ:300"});  // the kana after the pin
-  t.Append("が");
+  t.Append("が", "");
   EXPECT_EQ(Targets(t), Strings{});
 }
 
+TEST(LearnedBiasTest, TriggerOnTheOriginal) {
+  // 感じ corrected to かんじ: pushed only where zenz would write 感じ.
+  const LearnedEntry e = Entry("かんじ", "かんじ", LearnedKind::kOrthographic,
+                               {Context("いい")}, "感じ");
+  LearnedBias::Tracker t(Bias({e}), "このかんじ");
+  t.Append("この", "この");
+  EXPECT_EQ(Targets(t, "感"), Strings{"かんじ:300"});
+  EXPECT_EQ(Targets(t, "感じ"), Strings{"かんじ:300"});
+  EXPECT_EQ(Targets(t, "漢"), Strings{});
+  EXPECT_EQ(Targets(t, ""), Strings{});  // the end of the output
+  EXPECT_EQ(Targets(t, "感じる"), Strings{});  // not a prefix of 感じ
+  // Once started, it goes on whatever zenz would write next.
+  t.Append("か", "感");
+  EXPECT_EQ(Targets(t, "ん"), Strings{"んじ:300"});
+  EXPECT_EQ(Targets(t, "漢"), Strings{"んじ:300"});
+}
+
+TEST(LearnedBiasTest, NotStartedWithoutTheTrigger) {
+  const LearnedEntry e = Entry("きかい", "機会", LearnedKind::kOrthographic,
+                               {}, "機械");
+  LearnedBias::Tracker t(Bias({e}), "きかい");
+  t.Append("機", "木");
+  EXPECT_EQ(Targets(t, "械"), Strings{});
+  LearnedBias::Tracker u(Bias({e}), "きかい");
+  u.Append("機", "機");
+  EXPECT_EQ(Targets(u, "械"), Strings{"会:300"});
+}
+
 TEST(LearnedBiasTest, Contexts) {
-  // Recorded once after いい, before があれば: bonus 3 x 0.7 x the context.
-  const LearnedEntry e = Entry("きかい", "機会", LearnedKind::kHomophone, 1,
-                               {Context("いい", "があれば")});
+  // Recorded after いい, before があれば: bonus 3 x the context weight.
+  const LearnedEntry e =
+      Entry("きかい", "機会", LearnedKind::kHomophone, {Context("いい", "があれば")});
   {  // left and right
     LearnedBias::Tracker t(Bias({e}), "いいきかいがあれば");
-    t.Append("いい");
-    EXPECT_EQ(Targets(t), Strings{"機会:279"});
+    t.Append("いい", "");
+    EXPECT_EQ(Targets(t), Strings{"機会:399"});
   }
   {  // left only
     LearnedBias::Tracker t(Bias({e}), "いいきかいを");
-    t.Append("いい");
-    EXPECT_EQ(Targets(t), Strings{"機会:210"});
+    t.Append("いい", "");
+    EXPECT_EQ(Targets(t), Strings{"機会:300"});
   }
   {  // right only, the left context before the conversion counts
     LearnedBias::Tracker t(Bias({e}), "きかいがあれば", "新しい");
-    EXPECT_EQ(Targets(t), Strings{"機会:141"});
+    EXPECT_EQ(Targets(t), Strings{"機会:201"});
   }
   {  // the left context ends with the learned left
     LearnedBias::Tracker t(Bias({e}), "きかいを", "とてもいい");
-    EXPECT_EQ(Targets(t), Strings{"機会:210"});
+    EXPECT_EQ(Targets(t), Strings{"機会:300"});
   }
   {  // none: a homophone is not pushed
     LearnedBias::Tracker t(Bias({e}), "きかいを");
@@ -247,7 +276,7 @@ TEST(LearnedBiasTest, Contexts) {
     f.contexts[0].right.clear();
     f.contexts[0].left2 = "また";
     LearnedBias::Tracker t(Bias({f}), "きかいを", "またいい");
-    EXPECT_EQ(Targets(t), Strings{"機会:279"});
+    EXPECT_EQ(Targets(t), Strings{"機会:399"});
   }
   {  // a right context of function words only is no match
     LearnedEntry f = e;
@@ -257,22 +286,22 @@ TEST(LearnedBiasTest, Contexts) {
   }
 }
 
-TEST(LearnedBiasTest, KanaPreferencePromotedByTwoLeftContexts) {
-  const LearnedEntry once = Entry("ねこ", "ネコ", LearnedKind::kKana, 1,
-                                  {Context("うちの")});
-  LearnedBias::Tracker t(Bias({once}), "ねこがすき");
+TEST(LearnedBiasTest, HomophonePromotedByTwoLeftContexts) {
+  const LearnedEntry once =
+      Entry("きかい", "機会", LearnedKind::kHomophone, {Context("いい")});
+  LearnedBias::Tracker t(Bias({once}), "きかいを");
   EXPECT_EQ(Targets(t), Strings{});
-  const LearnedEntry twice = Entry("ねこ", "ネコ", LearnedKind::kKana, 2,
-                                   {Context("うちの"), Context("あの")});
-  LearnedBias::Tracker u(Bias({twice}), "ねこがすき");
-  EXPECT_EQ(Targets(u), Strings{"ネコ:84"});
+  const LearnedEntry twice = Entry("きかい", "機会", LearnedKind::kHomophone,
+                                   {Context("いい"), Context("よい")});
+  LearnedBias::Tracker u(Bias({twice}), "きかいを");
+  EXPECT_EQ(Targets(u), Strings{"機会:99"});
 }
 
 TEST(LearnedBiasTest, PinsTheReadingAfterTheSurface) {
   LearnedBias::Tracker t(Bias({Name("あゆみ", "歩")}), "あゆみちゃん");
   EXPECT_FALSE(t.pinned());
   EXPECT_TRUE(t.Fits("美"));
-  t.Append("歩");
+  t.Append("歩", "");
   EXPECT_TRUE(t.pinned());
   EXPECT_FALSE(t.Fits("み"));
   EXPECT_TRUE(t.Fits("ち"));
@@ -280,13 +309,13 @@ TEST(LearnedBiasTest, PinsTheReadingAfterTheSurface) {
   // get the bonus for the next token.
   EXPECT_TRUE(t.Fits("美"));
   EXPECT_EQ(Targets(t), Strings{"ちゃん:300"});
-  t.Append("ち");
+  t.Append("ち", "");
   EXPECT_EQ(Targets(t), Strings{});
 }
 
 TEST(LearnedBiasTest, NoPinWhenTheSurfaceIsLeft) {
   LearnedBias::Tracker t(Bias({Name("あゆみ", "歩")}), "あゆみちゃん");
-  t.Append("亜");
+  t.Append("亜", "");
   EXPECT_FALSE(t.pinned());
   EXPECT_TRUE(t.Fits("み"));
 }
@@ -296,7 +325,7 @@ TEST(LearnedBiasTest, EntriesThatDoNotOccurGiveNothing) {
                                Name("きかい", "")}),
                          "きかいがすき");
   EXPECT_EQ(Targets(t), Strings{});
-  t.Append("機械がすき");
+  t.Append("機械がすき", "");
   EXPECT_EQ(Targets(t), Strings{});
   EXPECT_FALSE(t.pinned());
 }

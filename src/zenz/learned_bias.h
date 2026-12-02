@@ -52,8 +52,7 @@ namespace mozc::zenz {
 enum class LearnedKind {
   kName,          // a proper noun (people, places, organizations)
   kDictionary,    // a user dictionary word that is not a proper noun
-  kOrthographic,  // the same word written otherwise (子供 / 子ども)
-  kKana,          // one of the two all kana (猫 / ねこ)
+  kOrthographic,  // the same word written otherwise (子供 / 子ども, 猫 / ねこ)
   kHomophone,     // any other (機会 / 機械)
 };
 
@@ -63,14 +62,15 @@ struct LearnedContext {
   std::string left;   // the previous segment's surface, as committed
   std::string left2;  // the surface of the segment before that
   std::string right;  // the reading that followed (hiragana)
-  int count = 1;      // times recorded in this context
 };
 
 struct LearnedEntry {
   std::string reading;  // hiragana (katakana is taken as hiragana)
+  // What zenz wrote for the reading before the user corrected it to
+  // `surface` (the trigger, §6); empty for dictionary words.
+  std::string original;
   std::string surface;
   LearnedKind kind = LearnedKind::kHomophone;
-  int count = 1;  // times recorded in all
   std::vector<LearnedContext> contexts;  // none for dictionary words
 };
 
@@ -111,7 +111,11 @@ class LearnedBias {
   // (the conversion's input). Its reading position is tracked; where an
   // entry's reading starts at a position the output can end at, the tokens
   // that write the entry's surface get its bonus (StrengthPolicy), until
-  // the output has written that surface once. Once it is written, the
+  // the output has written that surface once. An entry with an original
+  // starts only where zenz would write it (the trigger): where the model's
+  // most probable next token, before any bonus, is a prefix of the
+  // original's bytes; once started, it goes on over its surface. Once
+  // the surface is written, the
   // reading position is pinned to the end of the entry's reading (歩 for
   // あゆみ leaves no み for 美) and the next token gets the same bonus if it
   // writes the reading from there in kana. Copyable (beams are).
@@ -120,10 +124,13 @@ class LearnedBias {
     // `left_context`: the text before the conversion (for the contexts).
     Tracker(std::shared_ptr<const LearnedBias> bias, absl::string_view reading,
             absl::string_view left_context = "");
-    // What the next token may continue, with its bonus.
-    std::vector<Target> Targets() const;
-    // A token was output (its bytes; a character may take several tokens).
-    void Append(absl::string_view piece);
+    // What the next token may continue, with its bonus. `top`: the bytes of
+    // the model's most probable next token, before any bonus (empty if it
+    // is the end of the output), for the trigger.
+    std::vector<Target> Targets(absl::string_view top) const;
+    // A token was output (its bytes; a character may take several tokens),
+    // where the most probable one was `top` (as for Targets).
+    void Append(absl::string_view piece, absl::string_view top);
     // Whether a token may follow: after a pin, only one the reading allows
     // from the pinned position (a token that does not complete a character
     // is allowed); else any.
@@ -139,7 +146,7 @@ class LearnedBias {
     };
     // The matches under way and those that may start here, but for the
     // entries already written.
-    std::vector<Match> Candidates() const;
+    std::vector<Match> Candidates(absl::string_view top) const;
     bool Written(int entry) const;
 
     struct Plan;  // per input: the entries starting at each reading position
