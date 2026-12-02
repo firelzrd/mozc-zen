@@ -111,11 +111,6 @@
         <translation></translation>
     </message>
     <message>
-        <location filename="dictionary_tool.cc" line="471"/>
-        <source>Priority</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="dictionary_tool.cc" line="402"/>
         <source>New dictionary...</source>
         <translation></translation>

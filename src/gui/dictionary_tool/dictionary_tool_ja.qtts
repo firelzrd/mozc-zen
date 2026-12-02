@@ -111,11 +111,6 @@
         <translation>コメント</translation>
     </message>
     <message>
-        <location filename="dictionary_tool.cc" line="471"/>
-        <source>Priority</source>
-        <translation>優先度</translation>
-    </message>
-    <message>
         <location filename="dictionary_tool.cc" line="403"/>
         <source>Rename dictionary...</source>
         <translation>辞書名を変更...</translation>
