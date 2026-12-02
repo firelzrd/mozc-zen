@@ -29,6 +29,7 @@
 
 #include "zen/zenz_switcher.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <map>
@@ -38,8 +39,19 @@
 #include <thread>
 #include <vector>
 
+#include "composer/composer.h"
+#include "data_manager/testing/mock_data_manager.h"
+#include "dictionary/pos_matcher.h"
+#include "protocol/commands.pb.h"
+#include "protocol/config.pb.h"
+#include "request/conversion_request.h"
 #include "testing/gunit.h"
 #include "zen/engine_settings.h"
+#include "zen/file_change_check.h"
+#include "zen/learning/classifier.h"
+#include "zen/learning/fake_user_dictionary.h"
+#include "zen/learning/learned_store.h"
+#include "zen/learning/zen_learning.h"
 #include "zenz/learned_bias.h"
 #include "zenz/zenz_supplemental_model.h"
 
@@ -176,6 +188,83 @@ TEST_F(ZenzSwitcherTest, TheLearnedBiasGoesToEveryModel) {
   EXPECT_EQ(last()->learned_bias(), second);
   switcher.SetLearnedBias(nullptr);
   EXPECT_EQ(last()->learned_bias(), nullptr);
+}
+
+// The engine's hooks (SupplementalModelInterface) go to the learning, whose
+// tables go to the model in use.
+TEST_F(ZenzSwitcherTest, TheHooksGoToTheLearning) {
+  const testing::MockDataManager data_manager;
+  const dictionary::PosMatcher pos_matcher(data_manager.GetPosMatcherData());
+  FakeUserDictionary user_dictionary;
+  std::atomic<uint64_t> stamp = 1;
+  std::mutex mutex;
+  Model* model = nullptr;
+  ZenzSwitcher switcher([&](const ZenzEngineSettings&) {
+    auto built = std::make_unique<Model>(nullptr, Model::Options());
+    std::lock_guard<std::mutex> lock(mutex);
+    model = built.get();
+    return built;
+  });
+  switcher.Want(Settings(1, /*npu=*/false, /*gpu=*/false));
+  WaitForInstalls(switcher, 1);
+  // Without a learning: nothing.
+  switcher.ClearUserHistory();
+  switcher.ClearHistoryEntry("きかい", "機械");
+  switcher.UserDictionaryReloading();
+
+  ZenLearning::Options options;
+  options.dictionary_stamp = [&stamp]() -> FileChangeCheck::Stamp {
+    return stamp.load();
+  };
+  switcher.SetLearning(std::make_unique<ZenLearning>(
+      user_dictionary, user_dictionary, pos_matcher, KanjiVariants(),
+      std::move(options),
+      [&switcher](std::shared_ptr<const zenz::LearnedBias> bias) {
+        switcher.SetLearnedBias(std::move(bias));
+      }));
+  ZenLearning& learning = *switcher.learning();
+
+  const config::Config config;
+  const commands::Request request;
+  const composer::Composer composer;
+  const ConversionRequest conversion = ConversionRequestBuilder()
+                                           .SetConfig(config)
+                                           .SetRequest(request)
+                                           .SetComposer(composer)
+                                           .Build();
+  auto fix = [](const char* reading, const char* original,
+                const char* chosen) {
+    Correction c;
+    c.reading = reading;
+    c.original = original;
+    c.chosen = chosen;
+    return c;
+  };
+  ASSERT_TRUE(learning.Record(conversion, fix("きかい", "機会", "機械")));
+  ASSERT_TRUE(learning.Record(conversion, fix("いし", "意思", "意志")));
+  switcher.ClearHistoryEntry("きかい", "機械");
+  ASSERT_EQ(learning.store().GetSnapshot().entries.size(), 1);
+  EXPECT_EQ(learning.store().GetSnapshot().entries[0].surface, "意志");
+  switcher.ClearUserHistory();
+  EXPECT_TRUE(learning.store().GetSnapshot().entries.empty());
+
+  // The user dictionary changed: a table with its word, in the model.
+  const uint16_t noun = pos_matcher.GetGeneralNounId();
+  user_dictionary.SetWords({FakeUserDictionary::Word("はし", "箸", noun)});
+  stamp = 2;
+  switcher.UserDictionaryReloading();
+  bool got = false;
+  for (int i = 0; i < 2000 && !got; ++i) {
+    std::shared_ptr<const zenz::LearnedBias> bias;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      bias = model->learned_bias();
+    }
+    got = bias != nullptr && bias->entries().size() == 1 &&
+          bias->entries()[0].surface == "箸";
+    if (!got) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_TRUE(got);
 }
 
 }  // namespace

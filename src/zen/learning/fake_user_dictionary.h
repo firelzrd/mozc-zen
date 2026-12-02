@@ -33,6 +33,7 @@
 // A user dictionary of words set by a test (GetWords, LookupExact,
 // suppression); thread-safe.
 
+#include <cstdint>
 #include <mutex>
 #include <set>
 #include <string>
@@ -48,6 +49,13 @@ namespace mozc::zen {
 
 class FakeUserDictionary : public dictionary::UserDictionaryInterface {
  public:
+  // A word of the POS `id`.
+  static dictionary::Token Word(absl::string_view key, absl::string_view value,
+                                uint16_t id) {
+    return dictionary::Token(key, value, 0, id, id,
+                             dictionary::Token::USER_DICTIONARY);
+  }
+
   void SetWords(std::vector<dictionary::Token> words) {
     std::lock_guard<std::mutex> lock(mutex_);
     words_ = std::move(words);

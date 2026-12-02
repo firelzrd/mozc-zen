@@ -38,6 +38,8 @@
 #include <vector>
 
 #include "absl/log/log.h"
+#include "absl/strings/string_view.h"
+#include "zen/learning/zen_learning.h"
 
 namespace mozc {
 namespace zen {
@@ -161,6 +163,23 @@ std::optional<prediction::Result> ZenzSwitcher::LiveConvert(
   const std::shared_ptr<Model> model = Current();
   if (model == nullptr) return std::nullopt;
   return model->LiveConvert(request, base);
+}
+
+void ZenzSwitcher::SetLearning(std::unique_ptr<ZenLearning> learning) {
+  learning_ = std::move(learning);
+}
+
+void ZenzSwitcher::ClearUserHistory() {
+  if (learning_ != nullptr) learning_->Clear();
+}
+
+void ZenzSwitcher::ClearHistoryEntry(absl::string_view key,
+                                     absl::string_view value) {
+  if (learning_ != nullptr) learning_->DeleteSurface(key, value);
+}
+
+void ZenzSwitcher::UserDictionaryReloading() {
+  if (learning_ != nullptr) learning_->CheckUserDictionary();
 }
 
 bool ZenzSwitcher::IsBackgroundBusy() const {
