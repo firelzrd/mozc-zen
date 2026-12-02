@@ -38,6 +38,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QStyle>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <cstdint>
 #include <istream>
@@ -582,7 +583,10 @@ void ConfigDialog::SetUpZenTab() {
   auto* tab = new QWidget;
   auto* form = new QFormLayout(tab);
   auto* ai_tab = new QWidget;
-  auto* ai = new QFormLayout(ai_tab);
+  // (the groups at the top, the restart note at the bottom)
+  auto* ai_column = new QVBoxLayout(ai_tab);
+  auto* ai = new QFormLayout;
+  ai_column->addLayout(ai);
   zen_live_conversion_ =
       new QCheckBox(tr("Live conversion (show the conversion while typing)"));
   zen_zenz_ = new QCheckBox(tr("Use neural conversion"));
@@ -694,22 +698,6 @@ void ConfigDialog::SetUpZenTab() {
   zen_voice_min_level_->setToolTip(silence_note);
   voice->addRow(zen_voice_min_level_label_, under(zen_voice_min_level_));
 
-  // AI: every setting here applies when the engines start again (one note
-  // for the tab, as the restart means on each system: on Linux fcitx5's,
-  // which loads them in process; on Windows the server and the voice
-  // process, which run until the user signs out).
-  {
-    auto* note = new QLabel(
-#ifdef _WIN32
-        tr("Changes on this tab take effect after signing out and back in.")
-#else   // _WIN32
-        tr("Changes on this tab take effect after restarting fcitx5 or "
-           "logging in again.")
-#endif  // _WIN32
-    );
-    note->setWordWrap(true);
-    ai->addRow(note);
-  }
   // AI: the engines on this machine. Each group starts with its switch
   // (the machine's, depending on no user setting): while it is on the
   // engine is loaded, whatever the Mozc Zen tab says (which only says
@@ -742,6 +730,25 @@ void ConfigDialog::SetUpZenTab() {
     rows->addRow(tr("Speech recognition model:"), zen_voice_model_);
     rows->addRow(tr("Speech recognition CPU threads:"),
                  zen_voice_threads_);
+  }
+
+  // AI, at the bottom (below the stretch, however tall the window): every
+  // setting here applies when the engines start again, said once for the
+  // tab as the restart means on each system: on Linux fcitx5's, which loads
+  // them in process; on Windows the server and the voice process, which run
+  // until the user signs out.
+  {
+    auto* note = new QLabel(
+#ifdef _WIN32
+        tr("Changes on this tab take effect after signing out and back in.")
+#else   // _WIN32
+        tr("Changes on this tab take effect after restarting fcitx5 or "
+           "logging in again.")
+#endif  // _WIN32
+    );
+    note->setWordWrap(true);
+    ai_column->addStretch(1);
+    ai_column->addWidget(note);
   }
 
   // What can be changed follows the boxes it depends on (across the tabs).
