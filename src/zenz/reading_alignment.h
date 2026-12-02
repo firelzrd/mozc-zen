@@ -48,8 +48,11 @@ struct AlignedSpan {
 // consecutive spans of the reading (`span_keys` concatenated must equal
 // `reading`). Kana in `value` must match the reading (katakana is compared as
 // hiragana), any character equal to the reading character up to full/half
-// width matches it (and takes the reading's width in the result), and
-// other characters (kanji, digits, ...) consume 1 to 6 reading characters.
+// width matches it (and takes the reading's width in the result), a run of
+// Latin letters and digits stands for its reading as one unit (a run of n
+// characters consumes ceil(n / 3) to 6n reading characters: "Claude" for
+// くらうど), and other characters (kanji, ...) consume 1 to 6 reading
+// characters (the rules in reading_alignment.cc).
 // When a span boundary falls inside such a run, the span is merged with the
 // next one, so the result may have fewer spans than `span_keys`.
 // Returns std::nullopt if `value` cannot be aligned to `reading`.
@@ -63,8 +66,9 @@ bool IsPunctuationOrBrackets(absl::string_view text);
 
 // Whether an output written so far can still become a conversion of
 // `reading` that AlignToSpans accepts, for decoding: by its rules kana,
-// punctuation and brackets must match the reading, other characters consume
-// 1 to 6 reading characters. Sentence punctuation that was not typed
+// punctuation and brackets must match the reading, a Latin run consumes
+// reading as a whole (a run not finished yet can end at any position its
+// length allows so far), other characters consume 1 to 6 reading characters. Sentence punctuation that was not typed
 // (。、！？!?.,) is also accepted at the end, where the caller strips it
 // (ZenzSupplementalModel's StripAddedPunctuation). Whether the output covers
 // the whole reading is not checked.
@@ -82,6 +86,8 @@ class ReadingPrefix {
     std::vector<bool> reach;  // reading positions the output can end at
     // Positions before trailing punctuation that was not typed.
     std::vector<bool> trail;
+    // Characters of the Latin run the output ends with (0: none).
+    size_t run = 0;
     bool Empty() const;
   };
   State Step(const State& from, absl::string_view text) const;
