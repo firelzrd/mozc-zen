@@ -201,6 +201,9 @@ struct ZenzSupplementalModel::Async {
   // The input whose Space conversion is computed ahead (the latest
   // keystroke decode's), when there is nothing else to do.
   std::optional<Job> speculation ABSL_GUARDED_BY(mutex);
+  // Whether the latest keystroke's session wants it
+  // (SpeculationRequested).
+  std::atomic<bool> speculate{false};
   // Decodes of readings before a spoken part (not the one being typed).
   std::deque<std::pair<Job, ZenzModel::GreedyResult>> memo
       ABSL_GUARDED_BY(mutex);
@@ -288,7 +291,8 @@ void ZenzSupplementalModel::WorkerLoop() {
         if (a.stop) return;
       }
       if (!work(&a)) {
-        speculation = *std::move(a.speculation);
+        // (dropped if turned off since)
+        if (a.speculate) speculation = *std::move(a.speculation);
         a.speculation.reset();
         a.cancel = false;
       } else if (!a.pending.has_value()) {
@@ -360,7 +364,9 @@ void ZenzSupplementalModel::WorkerLoop() {
       a.done = std::move(result);
       a.recent.emplace_front(*a.done_job, a.done);
       if (a.recent.size() > 8) a.recent.pop_back();
-      if (options_.speculate_space) a.speculation = *a.done_job;
+      if (options_.speculate_space && a.speculate) {
+        a.speculation = *a.done_job;
+      }
       callback = a.callback;
     }
     if (callback) callback();
@@ -1103,6 +1109,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     bool no_wait, bool peek, bool* refused) const {
   top = Aligned{.prob = 1.0};
   gated = Aligned{.prob = 1.0};
+  async_->speculate = SpeculationRequested(request);
   const std::string& right = request.context().following_text();
   const std::vector<std::string> key_chars = SplitChars(key);
   no_wait = no_wait && use_async;
@@ -1211,6 +1218,11 @@ void ZenzSupplementalModel::PostCorrectKeystroke(
 bool ZenzSupplementalModel::Requested(const ConversionRequest& request) {
   return RewriterInterface::DisableLegacyRewriter(
       request, RewriterInterface::kDisableCollocation);
+}
+
+bool ZenzSupplementalModel::SpeculationRequested(
+    const ConversionRequest& request) {
+  return request.config().zen_config().npu_speculate_space();
 }
 
 std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(

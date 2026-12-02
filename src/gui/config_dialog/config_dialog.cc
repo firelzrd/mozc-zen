@@ -622,27 +622,6 @@ void ConfigDialog::SetUpZenTab() {
   zen_cut_guide_ =
       new QCheckBox(tr("Show the key that cancels the cut point"));
 
-  // A setting that changes only when the input method restarts: an
-  // information icon after it says so (in a tooltip, as the setting's own).
-  const QString restart_note =
-      tr("Changes when the input method restarts (e.g. after logging in "
-         "again).");
-  auto restarts = [&](QWidget* widget) {
-    auto* row = new QWidget;
-    auto* box = new QHBoxLayout(row);
-    box->setContentsMargins(0, 0, 0, 0);
-    box->addWidget(widget, 1);
-    auto* info = new QLabel;
-    const int size = info->style()->pixelMetric(QStyle::PM_SmallIconSize);
-    info->setPixmap(info->style()
-                        ->standardIcon(QStyle::SP_MessageBoxInformation)
-                        .pixmap(size, size));
-    info->setToolTip(restart_note);
-    widget->setToolTip(restart_note);
-    box->addWidget(info);
-    return row;
-  };
-
   // A titled group of rows; a setting that depends on the one above it is
   // indented under it.
   auto group = [](QFormLayout* tab_form, const QString& title) {
@@ -673,7 +652,7 @@ void ConfigDialog::SetUpZenTab() {
   conversion->addRow(zen_zenz_);
   // What zenz does: Space computed ahead (on the NPU, a choice of the
   // user's), next-phrase completion.
-  conversion->addRow(under(restarts(zen_npu_speculate_)));
+  conversion->addRow(under(zen_npu_speculate_));
   conversion->addRow(under(zen_completion_));
   zen_completion_threshold_label_ =
       under_label(tr("Confidence from which completions are offered:"));

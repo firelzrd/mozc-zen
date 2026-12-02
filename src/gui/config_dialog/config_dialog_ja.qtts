@@ -847,10 +847,6 @@
         <translation>このタブの設定は、入力メソッドを再起動すると（fcitx5 の再起動、またはログインし直したとき）反映されます。</translation>
     </message>
     <message>
-        <source>Changes when the input method restarts (e.g. after logging in again).</source>
-        <translation>入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
-    </message>
-    <message>
         <source>Mozc Zen</source>
         <translation>Mozc Zen</translation>
     </message>

@@ -180,3 +180,16 @@ mozc_cc_library(
         "@com_google_absl//absl/synchronization",
     ],
 )
+
+mozc_cc_test(
+    name = "zenz_supplemental_model_test",
+    srcs = ["zenz_supplemental_model_test.cc"],
+    deps = [
+        ":zenz_supplemental_model",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//rewriter:rewriter_interface",
+        "//testing:gunit_main",
+    ],
+)

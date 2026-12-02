@@ -93,9 +93,10 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     // 0.005 mostly not.
     double completion_threshold = 0.05;
     int completion_max_chars = 16;
-    // Computes Space's beam search ahead (ZenzModel::SpeculateConvert,
-    // which runs only on the NPU) in the background once a keystroke's
-    // decode is done and nothing else waits, after this delay.
+    // Space's beam search can be computed ahead (ZenzModel::
+    // SpeculateConvert, which runs only on the NPU) in the background once
+    // a keystroke's decode is done and nothing else waits, after this
+    // delay; whether it is depends on the session (SpeculationRequested).
     bool speculate_space = false;
     int speculate_delay_ms = 0;
   };
@@ -123,6 +124,12 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // model is loaded either way (it follows the machine's switch); a session
   // not using it sends it nothing.
   static bool Requested(const ConversionRequest& request);
+  // Whether this request's session wants Space computed ahead: its user's
+  // setting (ZenConfig.npu_speculate_space), from the session's config as
+  // it is now (a new config reaches the sessions at once), so turning it
+  // on or off needs no restart. Applies only where the model can
+  // (Options::speculate_space).
+  static bool SpeculationRequested(const ConversionRequest& request);
 
   // Makes keystroke decoding asynchronous: a keystroke that appends to the
   // reading returns at once with the last result plus the new kana, decoding

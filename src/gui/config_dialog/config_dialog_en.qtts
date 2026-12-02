@@ -824,10 +824,6 @@
         <translation>The settings on this tab apply when the input method restarts (restarting fcitx5, or logging in again).</translation>
     </message>
     <message>
-        <source>Changes when the input method restarts (e.g. after logging in again).</source>
-        <translation>Changes when the input method restarts (e.g. after logging in again).</translation>
-    </message>
-    <message>
         <source>Mozc Zen</source>
         <translation>Mozc Zen</translation>
     </message>
