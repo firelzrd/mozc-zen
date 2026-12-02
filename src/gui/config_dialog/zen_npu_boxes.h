@@ -49,17 +49,16 @@ struct ZenNpuBoxes {
 ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate);
 
 // Which settings of the Mozc Zen and AI tabs can be changed, from the boxes
-// they depend on (a disabled one keeps showing its value). The AI tab's
-// engine switches (the machine's) depend on no user setting, and an
-// engine's settings only on its switch (and the NPU on its support). In the
-// Mozc Zen tab, neural conversion and what it does (completion, Space
-// computed ahead) only while the AI tab's conversion is on, voice input
-// while its speech recognition is on; the options of a feature only while
-// it is on; Space computed ahead also only with the NPU.
+// they depend on (a disabled one keeps showing its value). The AI tab
+// (how the engines are built) depends on no switch but the NPU's support:
+// an engine runs while its use switch of the Mozc Zen tab is on
+// (zen/engine_use.h), and its settings apply when it next loads. In the
+// Mozc Zen tab, what neural conversion does (completion, Space computed
+// ahead) only while it is used, the voice input options while speech
+// recognition is; the options of a feature only while it is on; Space
+// computed ahead also only with the NPU.
 struct ZenTabBoxes {
   bool npu_supported = false;
-  bool zenz_available = true;   // the AI tab's conversion switch
-  bool voice_available = true;  // the AI tab's speech recognition switch
   bool zenz = false;
   bool completion = false;
   bool auto_commit = false;
@@ -68,14 +67,10 @@ struct ZenTabBoxes {
   bool speculate = false;  // as stored
 };
 struct ZenTabState {
-  bool zenz_enabled = false;
   bool completion_enabled = false;
   bool completion_options_enabled = false;
   bool auto_commit_chars_enabled = false;
-  bool voice_enabled = false;
   bool voice_options_enabled = false;
-  bool ai_conversion_enabled = false;  // the AI tab's engine settings
-  bool ai_voice_enabled = false;
   ZenNpuBoxes npu;  // the NPU boxes (also off and disabled if unsupported)
 };
 ZenTabState ZenTabStateOf(const ZenTabBoxes& boxes);

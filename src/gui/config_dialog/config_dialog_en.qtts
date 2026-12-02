@@ -763,14 +763,6 @@
         <translation>Recordings whose peak stays below this level are discarded as silence.</translation>
     </message>
     <message>
-        <source>Start the neural conversion engine</source>
-        <translation>Start the neural conversion engine</translation>
-    </message>
-    <message>
-        <source>Start the speech recognition engine</source>
-        <translation>Start the speech recognition engine</translation>
-    </message>
-    <message>
         <source>Conversion</source>
         <comment>settings group</comment>
         <translation>Conversion</translation>

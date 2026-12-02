@@ -786,14 +786,6 @@
         <translation>最大音量がこの値に満たない録音は、無音として破棄します。</translation>
     </message>
     <message>
-        <source>Start the neural conversion engine</source>
-        <translation>ニューラル変換エンジンを起動</translation>
-    </message>
-    <message>
-        <source>Start the speech recognition engine</source>
-        <translation>音声認識エンジンを起動</translation>
-    </message>
-    <message>
         <source>Conversion</source>
         <comment>settings group</comment>
         <translation>変換</translation>
