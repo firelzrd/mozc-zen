@@ -703,7 +703,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_completion_key_label_ =
       under_label(tr("Accept-completion key (hold):"));
   conversion->addRow(zen_completion_key_label_, under(zen_completion_key_));
-  QFormLayout* editing = group(form, tr("Committing and editing"));
+  QFormLayout* editing = group(form, tr("Editing and committing"));
   editing->addRow(zen_auto_commit_);
   zen_auto_commit_chars_label_ =
       under_label(tr("When the input is longer than:"));
