@@ -55,6 +55,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
+#include "engine/commit_record.h"
 #include "request/conversion_request.h"
 #include "zen/learning/classifier.h"
 #include "zenz/learned_bias.h"
@@ -79,6 +80,8 @@ struct Correction {
   // The POS of (reading, chosen) in the dictionaries (LookupLid); nullopt:
   // in none.
   std::optional<uint16_t> lid;
+  // How it was committed.
+  engine::CommitRecord::Source source = engine::CommitRecord::Source::kSpace;
 };
 
 class LearnedStore {
