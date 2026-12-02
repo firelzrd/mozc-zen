@@ -321,6 +321,8 @@ mozc_cc_library(
     hdrs = ["user_dictionary_selection.h"],
     visibility = [
         "//gui/dictionary_tool:__pkg__",
+        # For //zen/learning (when the user dictionary changed).
+        "//zen/learning:__pkg__",
     ],
     deps = [
         "//base:file_util",
@@ -357,6 +359,8 @@ mozc_cc_library(
         "//gui/base:__pkg__",
         "//gui/dictionary_tool:__pkg__",
         "//gui/word_register_dialog:__pkg__",
+        # For //zen/learning (when the user dictionary changed).
+        "//zen/learning:__pkg__",
     ],
     deps = [
         "//base:config_file_stream",

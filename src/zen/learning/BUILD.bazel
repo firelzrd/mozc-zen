@@ -166,3 +166,51 @@ mozc_cc_test(
         "//zenz:learned_bias",
     ],
 )
+
+mozc_cc_library(
+    name = "zen_learning",
+    srcs = ["zen_learning.cc"],
+    hdrs = ["zen_learning.h"],
+    deps = [
+        ":bias_builder",
+        ":classifier",
+        ":learned_store",
+        "//base:config_file_stream",
+        "//base:file_util",
+        "//dictionary:dictionary_interface",
+        "//dictionary:pos_matcher",
+        "//dictionary:user_dictionary_selection",
+        "//dictionary:user_dictionary_util",
+        "//request:conversion_request",
+        "//zen:engine_reloader",
+        "//zen:file_change_check",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/hash",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "zen_learning_test",
+    size = "small",
+    srcs = ["zen_learning_test.cc"],
+    deps = [
+        ":classifier",
+        ":fake_user_dictionary",
+        ":learned_store",
+        ":zen_learning",
+        "//composer",
+        "//data_manager/testing:mock_data_manager",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//testing:gunit_main",
+        "//zen:engine_settings",
+        "//zen:file_change_check",
+        "//zen:zenz_switcher",
+        "//zenz:learned_bias",
+    ],
+)
