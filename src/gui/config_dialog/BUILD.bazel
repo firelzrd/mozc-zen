@@ -237,6 +237,8 @@ mozc_cc_qt_library(
         "//composer:key_parser",
         "//zen:zen_history",
         "//zen:zen_settings",
+        "//zenz:gpu_device",
+        "//zenz:vulkan_devices",
         "//base:environ",
         "//config:config_handler",
         "//gui/base:gui_base",

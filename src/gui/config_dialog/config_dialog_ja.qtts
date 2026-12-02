@@ -738,6 +738,10 @@
         <translation>GPU アクセラレーション（Vulkan）</translation>
     </message>
     <message>
+        <source>%1 (not found)</source>
+        <translation>%1（見つかりません）</translation>
+    </message>
+    <message>
         <source>NPU acceleration (experimental)</source>
         <translation>NPU アクセラレーション（実験的）</translation>
     </message>
