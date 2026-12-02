@@ -41,6 +41,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "absl/synchronization/mutex.h"
+#include "zenz/learned_bias.h"
 
 namespace mozc::zenz {
 
@@ -130,7 +131,8 @@ class ZenzModel {
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Beam search. `reading` is hiragana (other characters are passed as is).
-  // Returns up to `beam_width` finished outputs, best first.
+  // Returns up to `beam_width` finished outputs, best first (with a learned
+  // bias, SetLearnedBias, as the bias ranks them; log_prob is the model's).
   std::vector<Candidate> Convert(absl::string_view left_context,
                                  absl::string_view right_context,
                                  absl::string_view reading, int beam_width)
@@ -185,6 +187,16 @@ class ZenzModel {
   // has been made. Returns whether it ran to the end. For a background
   // thread right after loading.
   bool WarmUp(int beam_width, const std::atomic<bool>* cancel = nullptr)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Decodes with `bias` (learned_bias.h) from now on: greedy decoding
+  // (ConvertGreedy) and the beam search (Convert, SpeculateConvert) push
+  // its surfaces. It changes which tokens are chosen only: every score
+  // returned (log_prob, char_probs) is the model's own, without the bonus.
+  // ScoreTails, Score and PredictReading do not use it. Null or empty: none
+  // (decoding as without it). Forgets the results it may have changed. Waits
+  // for a warm-up under way (it does not stop one).
+  void SetLearnedBias(std::shared_ptr<const LearnedBias> bias)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Whether decoding runs on the NPU engine.

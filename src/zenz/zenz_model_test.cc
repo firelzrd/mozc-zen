@@ -32,10 +32,12 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/status/statusor.h"
 #include "testing/gunit.h"
+#include "zenz/learned_bias.h"
 
 namespace mozc::zenz {
 namespace {
@@ -92,6 +94,91 @@ TEST(ZenzModelTest, FinishedSearchSurvivesOtherCalls) {
   // Only the latest search is kept.
   model->Convert(kLeft, "", kReading, 4);
   EXPECT_EQ(model->BeamSearchesForTest(), 5);
+}
+
+std::shared_ptr<const LearnedBias> NameBias(std::string reading,
+                                            std::string surface) {
+  LearnedEntry e;
+  e.reading = std::move(reading);
+  e.surface = std::move(surface);
+  e.kind = LearnedKind::kName;
+  e.count = 3;
+  return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
+}
+
+// What the calls return, scores included.
+struct Outputs {
+  std::string greedy;
+  std::vector<double> char_probs;
+  std::vector<std::string> values;
+  std::vector<double> log_probs;
+  bool operator==(const Outputs&) const = default;
+};
+
+Outputs RunAll(ZenzModel& model, const char* left, const char* reading) {
+  Outputs o;
+  const ZenzModel::GreedyResult g = model.ConvertGreedy(left, "", reading);
+  o.greedy = g.value;
+  o.char_probs = g.char_probs;
+  for (const ZenzModel::Candidate& c : model.Convert(left, "", reading, 4)) {
+    o.values.push_back(c.value);
+    o.log_probs.push_back(c.log_prob);
+  }
+  return o;
+}
+
+// Without entries, or with entries none of the inputs has, decoding is as
+// without a learned bias, to the last bit of every score.
+TEST(ZenzModelTest, LearnedBiasWithoutMatchesChangesNothing) {
+  std::unique_ptr<ZenzModel> plain = LoadModel();
+  if (plain == nullptr) GTEST_SKIP() << "no $MOZC_ZENZ_TEST_MODEL";
+  std::unique_ptr<ZenzModel> empty = LoadModel();
+  std::unique_ptr<ZenzModel> other = LoadModel();
+  ASSERT_NE(empty, nullptr);
+  ASSERT_NE(other, nullptr);
+  empty->SetLearnedBias(
+      std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{}));
+  other->SetLearnedBias(NameBias("ぞうさん", "象さん"));
+  const char* inputs[][2] = {
+      {"", "いいてんきでしたね"},
+      {"昨日は", "いいてんきでしたね"},
+      {"", "あゆみちゃんがわらう"},
+      {"", "きかいがあれば"},
+  };
+  for (const auto& [left, reading] : inputs) {
+    const Outputs expected = RunAll(*plain, left, reading);
+    ASSERT_FALSE(expected.greedy.empty()) << reading;
+    EXPECT_TRUE(RunAll(*empty, left, reading) == expected) << reading;
+    EXPECT_TRUE(RunAll(*other, left, reading) == expected) << reading;
+  }
+}
+
+// A learned surface is written, pinned to its reading (歩 for あゆみ, not
+// 歩美 for あゆみ), and the scores returned stay the model's own.
+TEST(ZenzModelTest, LearnedBiasPushesItsSurface) {
+  std::unique_ptr<ZenzModel> model = LoadModel();
+  if (model == nullptr) GTEST_SKIP() << "no $MOZC_ZENZ_TEST_MODEL";
+  constexpr char kReading[] = "あゆみちゃんがわらう";
+  const double before = model->Score("", "", kReading, "歩ちゃんが笑う");
+  model->SetLearnedBias(NameBias("あゆみ", "歩"));
+  const ZenzModel::GreedyResult g = model->ConvertGreedy("", "", kReading);
+  EXPECT_EQ(g.value.rfind("歩ちゃん", 0), 0) << g.value;
+  for (const double p : g.char_probs) EXPECT_LE(p, 1.0);
+  const std::vector<ZenzModel::Candidate> beam =
+      model->Convert("", "", kReading, 4);
+  ASSERT_FALSE(beam.empty());
+  EXPECT_EQ(beam[0].value.rfind("歩ちゃん", 0), 0) << beam[0].value;
+  // Scoring is not biased; the beam's score is the model's (as scored).
+  EXPECT_NEAR(model->Score("", "", kReading, "歩ちゃんが笑う"), before, 1e-3);
+  if (beam[0].value == "歩ちゃんが笑う") {
+    EXPECT_NEAR(beam[0].log_prob, before, 1e-2);
+  }
+  // Without it again.
+  model->SetLearnedBias(nullptr);
+  std::unique_ptr<ZenzModel> plain = LoadModel();
+  ASSERT_NE(plain, nullptr);
+  EXPECT_TRUE(RunAll(*model, "", kReading).values ==
+              RunAll(*plain, "", kReading).values);
 }
 
 }  // namespace
