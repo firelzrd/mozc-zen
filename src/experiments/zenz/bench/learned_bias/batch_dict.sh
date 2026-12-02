@@ -30,7 +30,9 @@
 
 # User dictionary words as learned bias entries (dicteval.py): the
 # synthetic dict_words.tsv without the bias, with it, and with the kinds
-# swapped, greedy, niced:
+# swapped, greedy, niced; the words apply where Mozc's conversion of the
+# case has a segment of their reading (zenz::MozcSegment), from
+# //zen/learning:mozc_user_word_spans_main ($SPANS_TOOL, built):
 #   batch_dict.sh [MODEL]
 # in $LB_WORK, with ./lbe as for batch_ctx.sh.
 set -euo pipefail
@@ -41,10 +43,14 @@ M=${1:-/home/user/.cache/mozc-live-exp/models/small/zenz-v3.2-small-Q5_K_M.gguf}
 L=/home/user/.cache/mozc-zen-build/cpu.lock
 # learned_bias_eval's backend and threads (e.g. "--gpu --threads=2").
 LBE_FLAGS=${LBE_FLAGS:---threads=4}
+SPANS_TOOL=${SPANS_TOOL:-$HERE/../../../../bazel-bin/zen/learning/mozc_user_word_spans_main}
 python3 "$HERE/dicteval.py" make
+# Mozc's segments of each case, with the words as its user dictionary.
+SPANS_SEGMENTS=1 nice -n 19 "$SPANS_TOOL" "$HERE/dict_words.tsv" d/dict_in.tsv \
+  2>&1 >/dev/null | grep '^seg' | cut -f2-4 > d/dict_segments.tsv
 run() {
   flock -o $L nice -n 19 ./lbe "$M" d/dict_in.tsv "$2" --bias="$3" --no-beam \
-    $LBE_FLAGS 2> "d/dict_$1.err" > "d/dict_$1.out"
+    --segments=d/dict_segments.tsv $LBE_FLAGS 2> "d/dict_$1.err" > "d/dict_$1.out"
   echo "$1 done"
 }
 run none d/dict_entries.tsv none
