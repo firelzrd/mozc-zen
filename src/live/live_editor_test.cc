@@ -172,6 +172,14 @@ class LiveEditorTest : public ::testing::Test {
     driver_.Run(false);
     return committed;
   }
+  LiveEditor::Committed CommitAll() {
+    LiveEditor::Committed committed = editor_.CommitAll();
+    driver_.Run(false);
+    return committed;
+  }
+  // Runs random operations (Enter: Commit() if `to_block`, else
+  // CommitAll()) and checks the rules after each.
+  void RunRandomOperations(bool to_block);
   // A background update came.
   bool Refresh() { return driver_.OnBackgroundUpdate(); }
 
@@ -467,9 +475,53 @@ TEST_F(LiveEditorTest, AnEditedReadingIsInTheOriginalOnceDisplayed) {
   EXPECT_EQ(SpansText(editor_.Original()), "なえ:なえ~|は:は");
 }
 
+// Enter as a conventional input method's (enter_commits_to_block off): all
+// that is shown at once, wherever the cut or the focus is.
+TEST_F(LiveEditorTest, EnterOnceCommitsAllThatIsShown) {
+  StartWith("けんこうです", 2);
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(Joined(editor_), "県|校|です");
+  const std::string shown = editor_.Shown();
+  const LiveEditor::Committed committed = CommitAll();
+  EXPECT_EQ(committed.text, shown);
+  EXPECT_EQ(committed.reading_chars, 6);
+  EXPECT_EQ(SpansText(committed.blocks), "けん:県|こう:校|です:です");
+  EXPECT_EQ(committed.blocks[0].origin, Origin::kUser);
+  EXPECT_EQ(committed.following, "");
+  EXPECT_EQ(committed.original_offset, 0);
+  EXPECT_FALSE(editor_.active());
+  EXPECT_EQ(editor_.phase(), Phase::kNone);
+
+  // At the first block while moving; the block being cut, in its reading;
+  // the cut before the first character.
+  editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", +1);
+  driver_.Run(false);
+  EXPECT_EQ(editor_.focus(), 0);
+  EXPECT_EQ(CommitAll().text, "私の名前");
+  EXPECT_FALSE(editor_.active());
+  StartWith("わたしのなまえ", 3);
+  EXPECT_EQ(CommitAll().text, "わたしの名前");
+  EXPECT_FALSE(editor_.active());
+  StartWith("わたしのなまえ", 0);
+  EXPECT_EQ(CommitAll().text, "私の名前");
+  EXPECT_FALSE(editor_.active());
+  // Nothing when not active.
+  EXPECT_EQ(CommitAll().text, "");
+}
+
 // Random keys: after each, the rules hold, a non-editing operation changes
 // nothing but what a refresh may, and committing all gives what is shown.
 TEST_F(LiveEditorTest, RandomOperationsKeepTheRules) {
+  RunRandomOperations(/*to_block=*/true);
+}
+
+// The same with Enter committing all (enter_commits_to_block off): one
+// Enter commits exactly what is shown and ends the editor.
+TEST_F(LiveEditorTest, RandomOperationsKeepTheRulesCommittingAll) {
+  RunRandomOperations(/*to_block=*/false);
+}
+
+void LiveEditorTest::RunRandomOperations(const bool to_block) {
   std::mt19937 random(20261129);
   const std::vector<std::string> readings = {
       "わたしのなまえはなかのです", "けんこう", "なまえ"};
@@ -524,9 +576,14 @@ TEST_F(LiveEditorTest, RandomOperationsKeepTheRules) {
           break;
         }
         case 4: {
-          // Commit: a leading part of what is shown.
-          const LiveEditor::Committed c = Commit();
+          // Commit: a leading part of what is shown; committing all: all
+          // of it, and the editor ends.
+          const LiveEditor::Committed c = to_block ? Commit() : CommitAll();
           EXPECT_EQ(before.substr(0, c.text.size()), c.text);
+          if (!to_block) {
+            EXPECT_EQ(c.text, before);
+            EXPECT_FALSE(editor_.active());
+          }
           reading_ = std::string(
               Util::Utf8SubString(reading_, c.reading_chars));
           break;
@@ -564,7 +621,9 @@ TEST_F(LiveEditorTest, RandomOperationsKeepTheRules) {
       const std::string shown = editor_.Shown();
       std::string committed;
       for (int i = 0; i < 100 && editor_.active(); ++i) {
-        committed += Commit().text;
+        committed += to_block ? Commit().text : CommitAll().text;
+        // Committing all: done at once.
+        if (!to_block) EXPECT_FALSE(editor_.active());
       }
       EXPECT_EQ(committed, shown);
     }

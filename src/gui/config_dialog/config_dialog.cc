@@ -638,6 +638,8 @@ void ConfigDialog::SetUpZenTab() {
   zen_auto_commit_chars_->setSingleStep(10);
   zen_henkan_muhenkan_ = new QCheckBox(
       tr("Henkan turns the IME on and Muhenkan off (whatever the keymap)"));
+  zen_enter_commits_to_block_ =
+      new QCheckBox(tr("Enter commits up to the current segment"));
   zen_cut_guide_ =
       new QCheckBox(tr("Show the cut-point cancel key"));
 
@@ -706,6 +708,9 @@ void ConfigDialog::SetUpZenTab() {
   zen_auto_commit_chars_label_ =
       under_label(tr("When the input is longer than:"));
   editing->addRow(zen_auto_commit_chars_label_, under(zen_auto_commit_chars_));
+  // Live conversion: Enter after the cut or the blocks were used commits up
+  // to the current block (else all that is shown).
+  editing->addRow(zen_enter_commits_to_block_);
   editing->addRow(zen_cut_guide_);
   // Keys: turning the IME on / off, the key that shows the reading (as soon
   // as it is pressed: zen/hold_keys.cc PeekKey, no hold time), and the hold
@@ -803,6 +808,7 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   SelectZenKey(zen_peek_key_, zen.peek_key());
   zen_auto_commit_->setChecked(zen.auto_commit());
   zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
+  zen_enter_commits_to_block_->setChecked(zen.enter_commits_to_block());
   zen_cut_guide_->setChecked(zen.cut_guide());
   zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
   UpdateZenEnabled();
@@ -904,6 +910,7 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   zen->set_peek_key(zen_peek_key_->currentData().toString().toStdString());
   zen->set_auto_commit(zen_auto_commit_->isChecked());
   zen->set_auto_commit_chars(zen_auto_commit_chars_->value());
+  zen->set_enter_commits_to_block(zen_enter_commits_to_block_->isChecked());
   zen->set_cut_guide(zen_cut_guide_->isChecked());
   zen->set_henkan_muhenkan_on_off(zen_henkan_muhenkan_->isChecked());
 }

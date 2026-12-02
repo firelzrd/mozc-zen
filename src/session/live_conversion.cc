@@ -265,8 +265,9 @@ engine::CommitRecord RecordOf(const live::LiveEditor::Committed& committed) {
 
 }  // namespace
 
-void LiveConversion::Commit(commands::Command* command) {
-  const live::LiveEditor::Committed committed = editor_->Commit();
+void LiveConversion::Commit(commands::Command* command, const bool all) {
+  const live::LiveEditor::Committed committed =
+      all ? editor_->CommitAll() : editor_->Commit();
   driver_->Run(/*repeating=*/false);
   command->mutable_output()->set_consumed(true);
   if (!committed.text.empty()) {
@@ -388,9 +389,17 @@ bool LiveConversion::HandleKey(commands::Command* command) {
     case keymap::ConversionState::CONVERT_PREV:
     case keymap::ConversionState::CONVERT_PREV_PAGE:
       return done(editor_->Convert(-1));
-    case keymap::ConversionState::COMMIT:
+    case keymap::ConversionState::COMMIT: {
+      // Enter: all that is shown, or up to the block (the rest as shown,
+      // the next Enter commits it) by the user's setting; read here, so a
+      // change applies at once.
+      const bool to_block =
+          context()->GetConfig().zen_config().enter_commits_to_block();
+      Commit(command, /*all=*/!to_block);
+      return true;
+    }
     case keymap::ConversionState::COMMIT_SEGMENT:
-      Commit(command);
+      Commit(command, /*all=*/false);
       return true;
     case keymap::ConversionState::CANCEL:
     case keymap::ConversionState::CANCEL_AND_IME_OFF:
@@ -423,7 +432,7 @@ bool LiveConversion::HandleCommand(commands::Command* command) {
       while (editor_->active()) {
         const std::string before =
             command->output().result().value();
-        Commit(command);
+        Commit(command, /*all=*/false);
         command->mutable_output()->mutable_result()->set_value(
             before + command->output().result().value());
         command->mutable_output()->mutable_result()->set_key(

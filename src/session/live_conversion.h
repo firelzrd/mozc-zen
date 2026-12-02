@@ -80,8 +80,9 @@ class LiveConversion {
   // The edit `edit` at the cut through the composer, then the editor.
   template <typename EditFn>
   void EditAtCut(commands::Command* command, EditFn edit);
-  // Commits up to the focused block (see LiveEditor::Commit).
-  void Commit(commands::Command* command);
+  // Commits all that is shown (`all`: LiveEditor::CommitAll) or up to the
+  // focused block (LiveEditor::Commit).
+  void Commit(commands::Command* command, bool all);
   // The rules; when one is broken, the editor ends (composing again).
   bool Checked(commands::Command* command);
   // How to leave the cut, shown while it is placed.

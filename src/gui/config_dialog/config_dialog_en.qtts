@@ -731,6 +731,10 @@
         <translation>Auto-commit finished sentences of long input</translation>
     </message>
     <message>
+        <source>Enter commits up to the current segment</source>
+        <translation>Enter commits up to the current segment</translation>
+    </message>
+    <message>
         <source>Show the cut-point cancel key</source>
         <translation>Show the cut-point cancel key</translation>
     </message>

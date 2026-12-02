@@ -314,6 +314,10 @@ TEST_F(ConfigHandlerTest, GetDefaultConfig) {
       port::IsApplicationBuild() && !port::IsAndroid();
   EXPECT_EQ(output.has_use_emoji_conversion(), kExpectedEmojiConversion);
   EXPECT_EQ(output.use_emoji_conversion(), kExpectedEmojiConversion);
+
+  // Mozc Zen: Enter commits all that is shown (as a conventional input
+  // method), not up to the live editor's block.
+  EXPECT_FALSE(output.zen_config().enter_commits_to_block());
 }
 
 TEST_F(ConfigHandlerTest, DefaultConfig) {

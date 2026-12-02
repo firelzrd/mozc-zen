@@ -754,6 +754,10 @@
         <translation>長い入力の書き終えた文を自動で確定</translation>
     </message>
     <message>
+        <source>Enter commits up to the current segment</source>
+        <translation>Enter で今いる文節まで確定する</translation>
+    </message>
+    <message>
         <source>Show the cut-point cancel key</source>
         <translation>区切り取り消しのキーを案内</translation>
     </message>
