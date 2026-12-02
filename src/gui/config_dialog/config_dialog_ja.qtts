@@ -799,8 +799,8 @@
         <translation>キー</translation>
     </message>
     <message>
-        <source>Conversion (zenz)</source>
-        <translation>変換（zenz）</translation>
+        <source>Neural conversion</source>
+        <translation>ニューラル変換</translation>
     </message>
     <message>
         <source>Speech recognition</source>

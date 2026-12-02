@@ -776,8 +776,8 @@
         <translation>Keys</translation>
     </message>
     <message>
-        <source>Conversion (zenz)</source>
-        <translation>Conversion (zenz)</translation>
+        <source>Neural conversion</source>
+        <translation>Neural conversion</translation>
     </message>
     <message>
         <source>Speech recognition</source>

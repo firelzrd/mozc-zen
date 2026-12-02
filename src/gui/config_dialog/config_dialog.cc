@@ -732,7 +732,7 @@ void ConfigDialog::SetUpZenTab() {
   // the Mozc Zen tab is on (zen/engine_use.h); its settings here can be
   // changed whether or not it runs.
   {
-    QFormLayout* rows = group(ai, tr("Conversion (zenz)"));
+    QFormLayout* rows = group(ai, tr("Neural conversion"));
     rows->addRow(tr("Conversion model:"), zen_zenz_model_);
     rows->addRow(tr("Conversion CPU threads:"), zen_zenz_threads_);
     // The GPU's menu to the right of its box.
