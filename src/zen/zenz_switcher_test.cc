@@ -31,6 +31,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <atomic>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -41,6 +42,9 @@
 #include <tuple>
 #include <vector>
 
+#include "absl/synchronization/notification.h"
+#include "prediction/result.h"
+#include "request/conversion_request.h"
 #include "testing/gunit.h"
 #include "zen/engine_reloader.h"
 #include "zen/engine_settings.h"
@@ -157,6 +161,63 @@ TEST_F(ZenzSwitcherTest, ClosedReleasesTheNpuAndReopensWithANewModel) {
   switcher.reset();
   EXPECT_EQ(events_.Get(), (std::vector<std::string>{"build 1", "release 1",
                                                      "build 1"}));
+}
+
+// A model whose conversion (the call a keystroke or Space waits for) blocks
+// until it is let go, then gives its answer.
+class BlockingModel : public Model {
+ public:
+  BlockingModel(absl::Notification* entered, absl::Notification* release,
+                std::atomic<bool>* destroyed)
+      : Model(nullptr, Model::Options()),
+        entered_(entered),
+        release_(release),
+        destroyed_(destroyed) {}
+  ~BlockingModel() override { *destroyed_ = true; }
+  void PostCorrect(const ConversionRequest&,
+                   std::vector<prediction::Result>& results) const override {
+    entered_->Notify();
+    release_->WaitForNotification();
+    results.emplace_back();
+    results.back().value = "answer";
+  }
+
+ private:
+  absl::Notification* entered_;
+  absl::Notification* release_;
+  std::atomic<bool>* destroyed_;
+};
+
+// Closed (or replaced) while answering: the answer still comes from the
+// model it was asked of, which is destroyed only after it; the NPU is let go
+// of after the call, too (ReleaseNpu waits for the model's calls).
+TEST_F(ZenzSwitcherTest, ClosedWhileAnsweringFinishesTheAnswerFirst) {
+  absl::Notification entered, release;
+  std::atomic<bool> destroyed = false;
+  ZenzSwitcher switcher([&](const ZenzEngineSettings&) {
+    return std::make_unique<BlockingModel>(&entered, &release, &destroyed);
+  });
+  switcher.Want(Settings(1, /*npu=*/false, /*gpu=*/false));
+  WaitForInstalls(switcher, 1);
+  std::vector<prediction::Result> results;
+  std::thread call([&] {
+    switcher.PostCorrect(ConversionRequestBuilder().Build(), results);
+  });
+  entered.WaitForNotification();
+  switcher.Want(std::nullopt);
+  WaitForInstalls(switcher, 2);
+  // Out of use (nothing new reaches it) but kept for the call.
+  EXPECT_FALSE(switcher.IsAvailable());
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(destroyed);
+  release.Notify();
+  call.join();
+  ASSERT_EQ(results.size(), 1);
+  EXPECT_EQ(results[0].value, "answer");
+  for (int i = 0; i < 1000 && !destroyed; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_TRUE(destroyed);
 }
 
 // The two engines as the input method keeps them (zen_engine.cc's

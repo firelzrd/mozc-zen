@@ -76,13 +76,18 @@ void ZenzSwitcher::Install(std::shared_ptr<Model> model) {
     }
     old = std::move(current_);
     current_ = std::move(model);
-    // The old one's results are not shown any more.
-    if (old != nullptr) old->SetUpdateCallback(nullptr);
   }
-  // Closed (no engine wanted): the NPU is let go of now, not when the
-  // last call holding the old model ends, so that a model built soon
-  // after (switched on again) can open it.
-  if (!on && old != nullptr) ReleaseNpuOf(*old);
+  if (old != nullptr) {
+    // Out of use: its background work (results no one would see) stops
+    // now; a call already made on it (a keystroke's conversion, Space)
+    // finishes with its answer, and the model is destroyed after it
+    // (Retire). (Outside the lock: a completion dropped is answered.)
+    old->StopBackground();
+    // Closed (no engine wanted): the NPU is let go of now (after the call
+    // on it, if any), not when the model is destroyed, so that a model
+    // built soon after (switched on again) can open it.
+    if (!on) ReleaseNpuOf(*old);
+  }
   LOG(INFO) << "zenz: " << (on ? "new model in use" : "no model");
   ++installs_;
   reloader_.Retire(std::move(old));

@@ -35,6 +35,10 @@
 // built and loaded in the background (EngineReloader); the one in use keeps
 // serving until the new one is ready, then calls go to the new one. With no
 // model (off, or none ready yet) it is unavailable: Mozc's own results.
+// A model put out of use (replaced, or closed) answers the calls already
+// made on it and is destroyed after them; its background work (warm-up,
+// keystroke decodes queued, Space computed ahead, completions) is cancelled
+// at once (ZenzSupplementalModel::StopBackground).
 //
 // Threads: the calls of the engine and of the frontend (any thread) take
 // the model in use under the lock and call it without the lock, holding it

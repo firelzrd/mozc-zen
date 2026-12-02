@@ -165,8 +165,11 @@ mozc_cc_test(
         ":engine_settings",
         ":zen_settings",
         ":zenz_switcher",
+        "//prediction:result",
+        "//request:conversion_request",
         "//testing:gunit_main",
         "//zenz:zenz_supplemental_model",
+        "@com_google_absl//absl/synchronization",
     ],
 )
 

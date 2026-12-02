@@ -136,15 +136,24 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
 
   ~ZenzSupplementalModel() override;
 
+  // The model is put out of use (replaced, or closed): its background work,
+  // whose results would be thrown away (the warm-up, keystroke decodes not
+  // yet done, comparisons, Space computed ahead, a completion: its `done`
+  // gets no completion), is cancelled at once and none starts any more; no
+  // more callbacks. The calls made on it (a keystroke's conversion, Space's
+  // beam search) still finish with their results; the destructor then joins
+  // the worker.
+  void StopBackground();
+
   bool IsAvailable() const override { return model() != nullptr; }
   // The model's NPU (ZenzModel::UsesNpu, ReleaseNpu); false before it is
   // loaded.
   bool UsesNpu() const { return model() != nullptr && model()->UsesNpu(); }
   bool ReleaseNpu() { return model() != nullptr && model()->ReleaseNpu(); }
   // Whether this request's session uses zenz: the user's switch, which
-  // ApplyZenRequest (zen_engine.cc) turns into kDisableCollocation. The
-  // model is loaded either way (it follows the machine's switch); a session
-  // not using it sends it nothing.
+  // ApplyZenRequest (zen_engine.cc) turns into kDisableCollocation (and
+  // which the model's lifetime follows: zen/engine_use.h); a session not
+  // using it sends it nothing.
   static bool Requested(const ConversionRequest& request);
   // Whether this request's session wants Space computed ahead: its user's
   // setting (ZenConfig.npu_speculate_space), from the session's config as
