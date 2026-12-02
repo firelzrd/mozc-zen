@@ -204,8 +204,8 @@ TEST_F(ZenLearningTest, NothingRecordedWhereMozcLearnsNothing) {
 // A commit (zenz_learning.md §2): the corrections it makes.
 engine::CommitRecord CorrectedCommit() {
   engine::CommitRecord record;
-  record.shown = {{"きかいを", "機会を", {true, true, true}},
-                  {"とめる", "止める", {true, true, true}}};
+  const std::vector<live::Writer> model(3, live::Writer::kModel);
+  record.shown = {{"きかいを", "機会を", model}, {"とめる", "止める", model}};
   record.committed = {{"きかいを", "機械を"}, {"とめる", "止める"}};
   record.history = {"工場の"};
   record.preceding_text = "この工場の";

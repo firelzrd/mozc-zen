@@ -1522,9 +1522,11 @@ std::string ShownText(const CommitRecord& record) {
   for (const CommitRecord::Shown& s : record.shown) {
     if (!out.empty()) out += "|";
     out += s.reading + ":" + s.surface;
-    if (!s.by_model.empty()) {
+    if (!s.writer.empty()) {
       out += "/";
-      for (const bool b : s.by_model) out += b ? "1" : "0";
+      for (const live::Writer w : s.writer) {
+        out += w == live::Writer::kModel ? "1" : "0";
+      }
     }
   }
   return out;
@@ -1641,7 +1643,8 @@ TEST_F(EngineConverterTest, CommitLiveBlocks) {
   EngineConverter converter(mock_converter, request_, config_);
   CommitRecord record;
   record.source = CommitRecord::Source::kLiveEditor;
-  record.shown = {{"きかいを", "機会を", {true, true, true}}};
+  record.shown = {{"きかいを", "機会を",
+                   std::vector<live::Writer>(3, live::Writer::kModel)}};
   record.committed = {{"きかい", "機械", true}};
   record.following = "を";
   CommitRecord learned;

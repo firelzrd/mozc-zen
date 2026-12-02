@@ -106,6 +106,7 @@ mozc_cc_library(
     name = "commit_record",
     hdrs = ["commit_record.h"],
     visibility = ["//:__subpackages__"],
+    deps = ["//live:live_editor"],
 )
 
 mozc_cc_library(

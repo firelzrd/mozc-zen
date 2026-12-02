@@ -411,7 +411,7 @@ std::string SpansText(const std::vector<Span>& spans) {
 TEST_F(LiveEditorTest, TheOriginalIsWhatWasShownBeforeAnyChange) {
   std::vector<Span> shown = provider_.Convert("けんこうです");
   for (Span& span : shown) {
-    span.by_model.assign(Util::CharsLen(span.display), true);
+    span.writer.assign(Util::CharsLen(span.display), Writer::kModel);
   }
   editor_.Start(shown, "", 2);
   driver_.Run(false);
@@ -420,7 +420,8 @@ TEST_F(LiveEditorTest, TheOriginalIsWhatWasShownBeforeAnyChange) {
   ASSERT_TRUE(Convert(+1));
   EXPECT_EQ(Joined(editor_), "県|校|です");
   EXPECT_EQ(SpansText(editor_.Original()), "けんこう:健康|です:です");
-  EXPECT_EQ(editor_.Original()[0].by_model, std::vector<bool>(2, true));
+  EXPECT_EQ(editor_.Original()[0].writer,
+            std::vector<Writer>(2, Writer::kModel));
 
   const LiveEditor::Committed first = Commit();
   EXPECT_EQ(first.text, "県");

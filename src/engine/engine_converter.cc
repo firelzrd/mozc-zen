@@ -108,41 +108,40 @@ int32_t CalculateCursorOffset(absl::string_view committed_text) {
   return Util::IsBracketPairText(committed_text) ? -1 : 0;
 }
 
-// Mozc Zen (zenz_learning.md §2): which characters of `value` the
-// supplemental model wrote, one per character (none: empty), for a
-// conversion with `attributes` and `unwritten` (Candidate::
-// model_unwritten).
-std::vector<bool> ByModel(absl::string_view value, uint32_t attributes,
-                          const std::vector<bool>& unwritten) {
+// Mozc Zen (zenz_learning.md §2): who wrote each character of `value`, the
+// supplemental model or not (none was: empty), for a conversion with
+// `attributes` and `unwritten` (Candidate::model_unwritten).
+std::vector<live::Writer> Writers(absl::string_view value, uint32_t attributes,
+                                  const std::vector<bool>& unwritten) {
   if (!(attributes & converter::Attribute::SUPPLEMENTAL_MODEL)) return {};
   const size_t length = Util::CharsLen(value);
   // Of another length: changed since (by a rewriter), not the model's.
   if (!unwritten.empty() && unwritten.size() != length) return {};
-  std::vector<bool> by_model(length, true);
+  std::vector<live::Writer> writer(length, live::Writer::kModel);
   for (size_t i = 0; i < unwritten.size(); ++i) {
-    if (unwritten[i]) by_model[i] = false;
+    if (unwritten[i]) writer[i] = live::Writer::kOther;
   }
-  return by_model;
+  return writer;
 }
 
-std::vector<bool> ByModel(const converter::Candidate& candidate) {
-  return ByModel(candidate.value, candidate.attributes,
+std::vector<live::Writer> Writers(const converter::Candidate& candidate) {
+  return Writers(candidate.value, candidate.attributes,
                  candidate.model_unwritten);
 }
 
-// The part of `by_model` for the characters [begin, begin + length).
-std::vector<bool> ByModelSlice(const std::vector<bool>& by_model,
-                               size_t begin, size_t length) {
-  if (begin + length > by_model.size()) return {};
-  return std::vector<bool>(by_model.begin() + begin,
-                           by_model.begin() + begin + length);
+// The part of `writer` for the characters [begin, begin + length).
+std::vector<live::Writer> WriterSlice(const std::vector<live::Writer>& writer,
+                                      size_t begin, size_t length) {
+  if (begin + length > writer.size()) return {};
+  return std::vector<live::Writer>(writer.begin() + begin,
+                                   writer.begin() + begin + length);
 }
 
 // `candidate` as the spans of `key`, its reading: its inner segments where
 // they make it up, else one.
 std::vector<CommitRecord::Shown> CandidateSpans(
     const converter::Candidate& candidate, absl::string_view key) {
-  std::vector<bool> by_model = ByModel(candidate);
+  std::vector<live::Writer> writer = Writers(candidate);
   std::vector<CommitRecord::Shown> spans;
   if (candidate.inner_segment_boundary.size() > 1) {
     std::string keys;
@@ -155,13 +154,13 @@ std::vector<CommitRecord::Shown> CandidateSpans(
         const size_t length = Util::CharsLen(segment.GetValue());
         spans.push_back({std::string(segment.GetKey()),
                          std::string(segment.GetValue()),
-                         ByModelSlice(by_model, pos, length)});
+                         WriterSlice(writer, pos, length)});
         pos += length;
       }
       return spans;
     }
   }
-  spans.push_back({std::string(key), candidate.value, std::move(by_model)});
+  spans.push_back({std::string(key), candidate.value, std::move(writer)});
   return spans;
 }
 
@@ -1448,8 +1447,8 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
     result = *std::move(live);
   }
   // Over `reading`'s characters (the result's key may differ in width).
-  const std::vector<bool> by_model =
-      ByModel(result.value, result.attributes, result.model_unwritten);
+  const std::vector<live::Writer> writer =
+      Writers(result.value, result.attributes, result.model_unwritten);
   std::vector<live::Span> spans;
   size_t pos = 0;
   size_t value_pos = 0;
@@ -1459,7 +1458,7 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
     spans.push_back({std::string(Util::Utf8SubString(reading, pos, length)),
                      std::string(segment.GetValue()), live::Origin::kMachine,
                      /*interim=*/false,
-                     ByModelSlice(by_model, value_pos, value_length)});
+                     WriterSlice(writer, value_pos, value_length)});
     pos += length;
     value_pos += value_length;
   }
@@ -1491,12 +1490,12 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
       const converter::Candidate& candidate = GetSelectedCandidate(i);
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        candidate.value, live::Origin::kMachine,
-                       /*interim=*/false, ByModel(candidate)});
+                       /*interim=*/false, Writers(candidate)});
       pos += length;
     }
   } else if (const converter::Candidate* live =
                  GetLiveCandidate(composer, &pending)) {
-    const std::vector<bool> by_model = ByModel(*live);
+    const std::vector<live::Writer> writer = Writers(*live);
     size_t value_pos = 0;
     for (const auto& segment : live->inner_segments()) {
       const size_t length = Util::CharsLen(segment.GetKey());
@@ -1504,7 +1503,7 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        std::string(segment.GetValue()),
                        live::Origin::kMachine, /*interim=*/false,
-                       ByModelSlice(by_model, value_pos, value_length)});
+                       WriterSlice(writer, value_pos, value_length)});
       pos += length;
       value_pos += value_length;
     }
@@ -1536,7 +1535,7 @@ std::vector<live::Span> EngineConverter::GetLiveShownFirst(
     const std::string reading(Util::Utf8SubString(preedit, pos, part));
     if (part == length) {
       spans.push_back({reading, shown.surface, live::Origin::kMachine,
-                       /*interim=*/false, shown.by_model});
+                       /*interim=*/false, shown.writer});
     } else {
       spans.push_back({reading, reading, live::Origin::kMachine});
     }

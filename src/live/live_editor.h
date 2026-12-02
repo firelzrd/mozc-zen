@@ -55,6 +55,15 @@
 namespace mozc {
 namespace live {
 
+// Who wrote a character of what is shown (docs/design_doc/voice_segments.md
+// §3, zenz_learning.md §2).
+enum class Writer {
+  kModel,  // the model (zenz)
+  kAsr,    // speech recognition, as recognized
+  kWord,   // a user dictionary word put on a voice result
+  kOther,  // anything else (Mozc, the reading, ...)
+};
+
 enum class Origin {
   kMachine,  // made by conversion; may be converted again
   kUser,     // fixed by the user (a candidate chosen, the block left)
@@ -70,10 +79,9 @@ struct Span {
   // yet): it may be replaced when the conversion comes, also while a
   // candidate is chosen (not after Enter).
   bool interim = false;
-  // Which characters of `display` the model (zenz) wrote, one per character
-  // (docs/design_doc/zenz_learning.md §2); of another length (e.g. empty):
-  // none.
-  std::vector<bool> by_model;
+  // Who wrote each character of `display`; of another length (e.g. empty):
+  // kOther for all.
+  std::vector<Writer> writer;
 };
 
 // A conversion the editor asks for.
