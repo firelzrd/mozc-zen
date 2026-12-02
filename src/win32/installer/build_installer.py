@@ -35,6 +35,7 @@ import argparse
 import os
 import pathlib
 import subprocess
+import uuid
 
 from build_tools import mozc_version
 from build_tools import vs_util
@@ -151,6 +152,12 @@ def run_wix4(args) -> None:
       '-arch', arch,
       '-define', f'MozcVersion={product_version}',
       '-define', f'UpgradeCode={upgrade_code}',
+      # Mozc Zen: a new product code for every build, so that installing a
+      # build over another of the same version is a major upgrade (the
+      # Upgrade table takes versions up to and including this one) and
+      # replaces every file, instead of a maintenance install of the same
+      # product, which copies nothing.
+      '-define', f'ProductCode={{{str(uuid.uuid4()).upper()}}}',
       '-define', f'OmahaGuid={omaha_guid}',
       '-define', f'OmahaClientKey={omaha_client_key}',
       '-define', f'OmahaClientStateKey={omaha_clientstate_key}',
