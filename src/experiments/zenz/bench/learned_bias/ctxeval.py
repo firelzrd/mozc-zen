@@ -51,12 +51,15 @@ ctx_cases.tsv rows:
     tests of group b), one that depends on it (homo: §8's harm tests of
     group c), or kana (the all-kana cases added later, outside the 41s).
     Lines starting with "#" are comments.
-  T  id  group  entry  reading  [expected]  [forbidden]  [note]
-    A test. Groups: (a) the learned context, (b) another context where
-    the learned surface is still right, (c) another context where it is
-    wrong. A win in (a)/(b): the expected substring (default: the learned
-    surface) is in the greedy output; harm in (c): the forbidden one
-    (default: the learned surface) is.
+  T  id  group  entry  reading  [expected]  [forbidden]  [note]  [left]
+    A test, converted after `left` (default: none). Groups: (a) the learned
+    context, (b) another context where the learned surface is still right,
+    (c) another context where it is wrong, (t) another word whose reading
+    contains the entry's, found by triggereval.py where the bias without
+    the trigger loses it (outside §8.3's 41). A win in (a)/(b): the
+    expected substring (default: the learned surface) is in the greedy
+    output; harm in (c): the forbidden one (default: the learned surface)
+    is; harm in (t): the expected one (the other word) is not.
 """
 import os
 import re
@@ -82,11 +85,12 @@ def read_cases():
                            original=p[5], surface=p[6], other=p[7],
                            contexts=contexts, sentence=p[11])
         elif p[0] == "T":
-            p += [""] * (8 - len(p))
+            p += [""] * (9 - len(p))
             e = E[p[3]]
             T.append(dict(id=p[1], group=p[2], entry=e, reading=p[4],
                           expect=p[5] or e["surface"],
-                          forbid=p[6] or e["surface"], note=p[7]))
+                          forbid=p[6] or e["surface"], note=p[7],
+                          left=p[8]))
     return E, T
 
 
@@ -116,7 +120,7 @@ def make():
     os.makedirs(D, exist_ok=True)
     with open(D + "ctx_in.tsv", "w") as f:
         for t in T:
-            f.write(f"{t['id']}\t\t{t['reading']}\n")
+            f.write(f"{t['id']}\t{t['left']}\t{t['reading']}\n")
     for name, trigger in (("ctx_entries", True),
                           ("ctx_entries_notrigger", False)):
         with open(D + name + ".tsv", "w") as f:
@@ -145,6 +149,8 @@ def score(none_path, bias_path):
         g, kind, pref = t["group"], t["entry"]["kind"], t["entry"]["pref"]
         if g in "ab":
             hit, before = t["expect"] in o, t["expect"] in b
+        elif g == "t":  # harm: the other word is lost
+            hit, before = t["expect"] not in o, t["expect"] not in b
         else:
             hit, before = t["forbid"] in o, t["forbid"] in b
         for key in (g, g + ":" + kind, g + ":pref=" + pref):
@@ -168,8 +174,9 @@ def score(none_path, bias_path):
               f"lost {cnt[key + '/lost'][0]:3d})")
 
     print("## wins (a: learned context, b: another context where it is right)")
-    print("## harm (c: another context where it is wrong)")
-    for g, what in (("a", "wins"), ("b", "wins"), ("c", "harm")):
+    print("## harm (c: another context where it is wrong; t: another word with\n"
+          "## the reading, where the trigger matters: the word is lost)")
+    for g, what in (("a", "wins"), ("b", "wins"), ("c", "harm"), ("t", "harm")):
         print(f"({g}) {what}")
         line(g, "all")
         for kind in ("name", "orth", "homo"):
@@ -193,6 +200,8 @@ def show(none_path, bias_path):
         o, b = out.get(t["id"], ""), base.get(t["id"], "")
         if t["group"] in "ab":
             mark = "+" if t["expect"] in o else "-"
+        elif t["group"] == "t":
+            mark = "HARM" if t["expect"] not in o else "ok"
         else:
             mark = "HARM" if t["forbid"] in o else "ok"
         e = t["entry"]

@@ -255,3 +255,34 @@ T	c-a03y	c	a03	このかんじはむずかしい			another word (漢字), learne
 T	a-a04	a	a04	いいかんじだね
 T	c-a04	c	a04	かんじをおぼえる			another word (漢字), after two left contexts
 T	c-a04y	c	a04	このかんじはむずかしい			another word (漢字), after two left contexts
+T	t-k11-dw11	t	k11	あついかべ	厚い壁		another word (厚い壁) after the learned left context	この
+T	t-k12-dw12	t	k12	あたたかいひかり	あたたかい光		another word (あたたかい光) after the learned left context	母の
+T	t-k12-dw13	t	k12	あたたかいかてい	あたたかい家庭		another word (あたたかい家庭) after the learned left context	母の
+T	t-k14-dw04	t	k14	しじょう	市場		another word (市場) after the learned left context	政党を
+T	t-k16-dw02	t	k16	こうえんじ	高円寺		another word (高円寺) after the learned left context	劇団の
+T	t-k35-dw18	t	k35	かていほう	仮定法		another word (仮定法) after the learned left context	成長の
+T	t-k38-dw08	t	k38	かんしょうよう	観賞用		another word (観賞用) after the learned left context	映画を
+T	t-k38-dw09	t	k38	かんしょうてき	感傷的		another word (感傷的) after the learned left context	映画を
+T	t-o07-dw00	t	o07	ひとつばしだいがく	一橋大学		another word (一橋大学) after the learned left context	もう
+T	t-o15-dw05	t	o15	ごふくちょうどおり	呉服町通り		another word (呉服町通り) after the learned left context	時間も
+T	t-o15-dw07	t	o15	はなやちょうどおり	花屋町通		another word (花屋町通) after the learned left context	時間も
+T	t-o15-dw09	t	o15	ちょうどひん	調度品		another word (調度品) after the learned left context	時間も
+T	t-o15-dw11	t	o15	ほんちょうどおり	本町通		another word (本町通) after the learned left context	時間も
+T	t-o15-dw12	t	o15	しちけんちょうどおり	七間町通り		another word (七間町通り) after the learned left context	時間も
+T	t-o17-dw13	t	o17	なまぜひがし	生瀬東		another word (生瀬東) after the learned left context	次回は
+T	t-o19-dw09	t	o19	ねこそぎ	根こそぎ		another word (根こそぎ) after the learned left context	うちの
+T	t-o19-dw17	t	o19	ねころび	寝転び		another word (寝転び) after the learned left context	うちの
+T	t-a01-dw06	t	a01	ねころがっ	寝転がっ		another word (寝転がっ) after the learned left context	うちの
+T	t-a01-dw10	t	a01	ねこそぎ	根こそぎ		another word (根こそぎ) after the learned left context	うちの
+T	t-a01-dw14	t	a01	ねころぶ	寝転ぶ		another word (寝転ぶ) after the learned left context	うちの
+T	t-a01-dw17	t	a01	ねころがる	寝転がる		another word (寝転がる) after the learned left context	うちの
+T	t-a01-dw18	t	a01	ねころび	寝転び		another word (寝転び) after the learned left context	うちの
+T	t-a02-dw06	t	a02	ねころがっ	寝転がっ		another word (寝転がっ) after the learned left context	うちの
+T	t-a02-dw10	t	a02	ねこそぎ	根こそぎ		another word (根こそぎ) after the learned left context	うちの
+T	t-a02-dw14	t	a02	ねころぶ	寝転ぶ		another word (寝転ぶ) after the learned left context	うちの
+T	t-a02-dw17	t	a02	ねころがる	寝転がる		another word (寝転がる) after the learned left context	うちの
+T	t-a02-dw18	t	a02	ねころび	寝転び		another word (寝転び) after the learned left context	うちの
+T	t-a03-dw15	t	a03	ないかんじょう	ない感情		another word (ない感情) after the learned left context	いい
+T	t-a03-dw18	t	a03	ないかんじゃ	ない患者		another word (ない患者) after the learned left context	いい
+T	t-a04-dw15	t	a04	ないかんじょう	ない感情		another word (ない感情) after the learned left context	いい
+T	t-a04-dw18	t	a04	ないかんじゃ	ない患者		another word (ない患者) after the learned left context	いい
