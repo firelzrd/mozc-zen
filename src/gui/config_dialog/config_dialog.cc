@@ -143,9 +143,9 @@ ConfigDialog::ConfigDialog()
   miscLoggingWidget->setVisible(false);
 
   if constexpr (port::IsLinuxBase()) {
-    // The last "misc" tab has no valid configs on Linux
-    constexpr int kMiscTabIndex = 6;
-    configDialogTabWidget->removeTab(kMiscTabIndex);
+    // The "misc" tab has no valid configs on Linux (removed as itself: the
+    // Mozc Zen tabs come before it).
+    configDialogTabWidget->removeTab(configDialogTabWidget->indexOf(miscTab));
   }
 #endif  // NDEBUG
 
