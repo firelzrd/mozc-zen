@@ -54,6 +54,12 @@ void SetBackgroundUpdateCallback(std::function<void()> callback);
 // no-op for the IPC client (the tools tell the server).
 void ReloadUserDictionary();
 
+// Loads the config (config1.db) again if the file changed (a stat): what
+// ReloadUserDictionary() does for the config, when the settings dialog has
+// just saved it. The engine follows the new config (zen_engine.h). A no-op
+// for the IPC client (the dialog tells the server).
+void ReloadConfigFile();
+
 // Asks for a predicted continuation of the input (see
 // ZenzSupplementalModel::RequestCompletion); `done` gets its reading and
 // text on any thread, both empty when there is none. A no-op for clients

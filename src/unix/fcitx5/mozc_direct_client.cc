@@ -316,6 +316,8 @@ void ReloadConfig(mozc::SessionHandler* handler) {
 
 }  // namespace
 
+void ReloadConfigFile() { ReloadConfig(GetSessionHandler()); }
+
 void ReloadUserDictionary() {
   mozc::SessionHandler* handler = GetSessionHandler();
   ReloadConfig(handler);

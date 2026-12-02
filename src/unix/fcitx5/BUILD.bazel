@@ -135,6 +135,8 @@ mozc_cc_library(
         "//protocol:config_cc_proto",
         "//protocol:commands_cc_proto",
         "//voice:voice_input",
+        "//zen:engine_reloader",
+        "//zen:engine_settings",
         "@com_google_absl//absl/strings",
         "@fcitx5",
     ] + select({
