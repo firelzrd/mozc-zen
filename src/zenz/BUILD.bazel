@@ -27,7 +27,7 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-load("//:build_defs.bzl", "mozc_cc_library", "mozc_cc_test")
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library", "mozc_cc_test", "mozc_select")
 
 package(default_visibility = ["//:__subpackages__"])
 
@@ -70,6 +70,23 @@ mozc_cc_library(
     deps = [
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/types:span",
+    ],
+)
+
+mozc_cc_library(
+    name = "vulkan_devices",
+    srcs = ["vulkan_devices.cc"],
+    hdrs = ["vulkan_devices.h"],
+    linkopts = mozc_select(linux = ["-ldl"]),
+    deps = [":gpu_device"],
+)
+
+mozc_cc_binary(
+    name = "vulkan_devices_main",
+    srcs = ["vulkan_devices_main.cc"],
+    deps = [
+        ":gpu_device",
+        ":vulkan_devices",
     ],
 )
 

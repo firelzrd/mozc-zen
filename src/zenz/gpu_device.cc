@@ -51,7 +51,24 @@ bool IsUsableGpu(const GpuDevice& device) {
          !IsSoftwareRenderer(device.description);
 }
 
-std::optional<size_t> ChooseGpuDevice(absl::Span<const GpuDevice> devices) {
+std::optional<size_t> ChooseGpuDevice(absl::Span<const GpuDevice> devices,
+                                      const GpuChoice& choice, bool* missing) {
+  if (missing != nullptr) *missing = false;
+  if (!choice.name.empty()) {
+    std::optional<size_t> named;
+    for (size_t i = 0; i < devices.size(); ++i) {
+      if (!IsUsableGpu(devices[i]) || devices[i].description != choice.name) {
+        continue;
+      }
+      if (!named.has_value()) named = i;
+      if (!choice.pci_bus_id.empty() &&
+          devices[i].pci_bus_id == choice.pci_bus_id) {
+        return i;
+      }
+    }
+    if (named.has_value()) return named;
+    if (missing != nullptr) *missing = true;
+  }
   std::optional<size_t> best;
   for (size_t i = 0; i < devices.size(); ++i) {
     if (!IsUsableGpu(devices[i])) continue;
