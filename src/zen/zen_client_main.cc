@@ -35,7 +35,8 @@
 // Right, {SL} {SR} with Shift, {E} Enter, {SP} Space, {H} Home, {D} Delete,
 // {T} Tab, {ESC} Escape, {CD} Ctrl+Delete ("C" + a name: with Ctrl),
 // {RF} refresh, {W} wait --key_interval_ms and refresh, {X} a new session
-// (context, history and learning reset). With
+// (context, history and learning reset), {ZT<n>} {ZON} {ZOFF} {ZW} a new
+// config for zenz in process and the wait for its model (see below). With
 // --key_interval_ms, waits that long after each key and
 // refreshes when zenz finished in the background meanwhile (like typing);
 // with --poll, refreshes as long as the output asks for it. With --server it
@@ -46,6 +47,7 @@
 #include <cstdio>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -54,10 +56,13 @@
 
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
+#include "absl/strings/match.h"
 #include "base/init_mozc.h"
 #include "base/system_util.h"
 #include "client/client.h"
 #include "client/client_interface.h"
+#include "config/config_handler.h"
+#include "protocol/config.pb.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "session/session_handler.h"
@@ -230,6 +235,10 @@ int main(int argc, char** argv) {
   };
   start_session();
   const int interval = absl::GetFlag(FLAGS_key_interval_ms);
+  // {ZT<n>} ... {ZW}: when the config was sent, and the models put in use
+  // before.
+  std::chrono::steady_clock::time_point config_sent;
+  uint64_t installs_before = 0;
   auto refresh = [&] {
     Input input;
     input.set_type(Input::SEND_COMMAND);
@@ -292,6 +301,48 @@ int main(int argc, char** argv) {
           std::this_thread::sleep_for(std::chrono::milliseconds(interval));
           std::cout << "  key 'W' preedit=[" << Preedit(refresh(), "|")
                     << "]\n";
+          continue;
+        }
+        // The settings dialog's OK in process: {ZT<n>} zenz_threads=n,
+        // {ZON} / {ZOFF} the machine's zenz switch (SET_CONFIG, the config
+        // file written in --profile); {ZW} waits for the engine to switch
+        // to the model built for it (the keys between are served by the
+        // old one) and tells how long it took from the config.
+        if (!server && (absl::StartsWith(name, "ZT") || name == "ZON" ||
+                        name == "ZOFF")) {
+          mozc::config::Config config =
+              mozc::config::ConfigHandler::GetCopiedConfig();
+          auto* zen = config.mutable_zen_config();
+          if (name == "ZON" || name == "ZOFF") {
+            zen->set_zenz_available(name == "ZON");
+          } else {
+            zen->set_zenz_threads(std::atoi(name.c_str() + 2));
+          }
+          Input set;
+          set.set_type(Input::SET_CONFIG);
+          *set.mutable_config() = config;
+          installs_before = mozc::zen::Zenz()->installs();
+          config_sent = std::chrono::steady_clock::now();
+          eval(set);
+          std::cout << "  key '" << name << "' config sent ("
+                    << std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - config_sent)
+                           .count()
+                    << "ms)\n";
+          continue;
+        }
+        if (!server && name == "ZW") {
+          while (mozc::zen::Zenz()->installs() == installs_before &&
+                 std::chrono::steady_clock::now() - config_sent <
+                     std::chrono::seconds(120)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+          }
+          std::cout << "  key 'ZW' zenz switched "
+                    << std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - config_sent)
+                           .count()
+                    << "ms after the config (available="
+                    << mozc::zen::Zenz()->IsAvailable() << ")\n";
           continue;
         }
         if (name.size() == 2 && name[0] == 'S' && name != "SP") {

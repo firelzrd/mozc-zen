@@ -186,12 +186,15 @@ mozc_cc_binary(
         "//client",
         "//client:client_interface",
         "//base:system_util",
+        "//config:config_handler",
         "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
         "//session:session_handler",
         "//zenz:zenz_supplemental_model",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/strings",
     ],
 )
 

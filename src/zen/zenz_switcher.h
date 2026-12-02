@@ -41,6 +41,8 @@
 // for the call; the reloader's thread installs a new model under the lock
 // and destroys the old one once no call holds it.
 
+#include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -93,6 +95,9 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
       const prediction::Result& base) const override;
   bool IsBackgroundBusy() const override;
 
+  // How many times a model (or none) was put in use; for tools and tests.
+  uint64_t installs() const { return installs_.load(); }
+
  private:
   std::shared_ptr<Model> Current() const;
   void Install(std::shared_ptr<Model> model);
@@ -103,6 +108,7 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   std::function<void()> callback_;
   const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
   const dictionary::DictionaryInterface* dictionary_ = nullptr;
+  std::atomic<uint64_t> installs_ = 0;
   // Last: its thread stops first.
   EngineReloader<ZenzEngineSettings, Model> reloader_;
 };

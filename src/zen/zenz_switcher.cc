@@ -70,6 +70,7 @@ void ZenzSwitcher::Install(std::shared_ptr<Model> model) {
     if (old != nullptr) old->SetUpdateCallback(nullptr);
   }
   LOG(INFO) << "zenz: " << (on ? "new model in use" : "no model");
+  ++installs_;
   reloader_.Retire(std::move(old));
 }
 
