@@ -135,8 +135,8 @@ mozc_cc_library(
     deps = [
         ":learned_store",
         "//base:util",
-        "//base/strings:japanese",
         "//engine:commit_record",
+        "//zenz:learned_bias",
         "//zenz:reading_alignment",
         "@com_google_absl//absl/strings",
     ],

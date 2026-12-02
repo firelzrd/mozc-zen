@@ -71,7 +71,7 @@ std::vector<std::string> Texts(const CommitRecord& record) {
 
 using Texts_ = std::vector<std::string>;
 
-TEST(CorrectionDetectorTest, OnlyTheDifferingPartWithTheKanaTailMovedRight) {
+TEST(CorrectionDetectorTest, OnlyTheDifferingPartWithTheParticleMovedRight) {
   CommitRecord record;
   record.shown = {Shown("きかいを", "機会を"), Shown("とめる", "止める")};
   record.committed = {Committed("きかいを", "機械を"),
@@ -79,19 +79,34 @@ TEST(CorrectionDetectorTest, OnlyTheDifferingPartWithTheKanaTailMovedRight) {
   EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 ||をとめる"}));
 }
 
-TEST(CorrectionDetectorTest, TheKanaBothStartWithAreLeftOut) {
+// One span corrected, as "reading original>chosen left2|left|right".
+std::string OneCorrection(const char* reading, const char* original,
+                          const char* chosen) {
   CommitRecord record;
-  record.shown = {Shown("おちゃ", "お茶")};
-  record.committed = {Committed("おちゃ", "おチャ")};
-  EXPECT_EQ(Texts(record), Texts_({"ちゃ 茶>チャ ||"}));
+  record.shown = {Shown(reading, original)};
+  record.committed = {Committed(reading, chosen)};
+  const std::vector<Correction> corrections = DetectCorrections(record);
+  return corrections.size() == 1 ? Text(corrections[0]) : "";
 }
 
-TEST(CorrectionDetectorTest, EachSideKeepsACharacter) {
-  CommitRecord record;
-  record.shown = {Shown("かな", "かな")};
-  record.committed = {Committed("かな", "カな")};
-  // な is shared but leaving it out would leave nothing of it after か.
-  EXPECT_EQ(Texts(record), Texts_({"か か>カ ||な"}));
+TEST(CorrectionDetectorTest, OnlyFunctionWordsAtTheEndAreLeftOut) {
+  // Particles and auxiliaries (the one list of function words) go to the
+  // right context, the longest run of them.
+  EXPECT_EQ(OneCorrection("きかいを", "機会を", "機械を"),
+            "きかい 機会>機械 ||を");
+  EXPECT_EQ(OneCorrection("きかいでした", "機会でした", "機械でした"),
+            "きかい 機会>機械 ||でした");
+  EXPECT_EQ(OneCorrection("かもしれない", "かもしれない", "かも知れない"),
+            "かもしれ かもしれ>かも知れ ||ない");
+  // Okurigana stay.
+  EXPECT_EQ(OneCorrection("きく", "聞く", "聴く"), "きく 聞く>聴く ||");
+  EXPECT_EQ(OneCorrection("うまれる", "生まれる", "産まれる"),
+            "うまれる 生まれる>産まれる ||");
+  EXPECT_EQ(OneCorrection("かんじ", "感じ", "かんじ"), "かんじ 感じ>かんじ ||");
+  // Nothing at the start.
+  EXPECT_EQ(OneCorrection("おちゃ", "お茶", "おチャ"), "おちゃ お茶>おチャ ||");
+  // Each side keeps a character.
+  EXPECT_EQ(OneCorrection("かな", "かな", "カな"), "か か>カ ||な");
 }
 
 TEST(CorrectionDetectorTest, NothingWhereTheCommitIsWhatWasShown) {
@@ -193,18 +208,19 @@ TEST(CorrectionDetectorTest, TheLeftContext) {
   // Only its last span.
   record.preceding_text = "明日もまた";
   EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 また|いい|があれば"}));
+  // One span (nothing left out at its start).
   record.committed = {Committed("いいきかいが", "いい機械が")};
   record.shown = {Shown("いいきかいが", "いい機会が")};
-  EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 |また|があれば"}));
+  EXPECT_EQ(Texts(record), Texts_({"いいきかい いい機会>いい機械 |また|があれば"}));
   // Both.
   record.preceding_text = "今日はまた";
   EXPECT_EQ(Texts(record),
-            Texts_({"きかい 機会>機械 今日は|また|があれば"}));
+            Texts_({"いいきかい いい機会>いい機械 今日は|また|があれば"}));
   // Another field (the text before is not what was committed): none.
   record.preceding_text = "こんにちは";
-  EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 ||があれば"}));
+  EXPECT_EQ(Texts(record), Texts_({"いいきかい いい機会>いい機械 ||があれば"}));
   record.preceding_text.clear();
-  EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 ||があれば"}));
+  EXPECT_EQ(Texts(record), Texts_({"いいきかい いい機会>いい機械 ||があれば"}));
 }
 
 TEST(CorrectionDetectorTest, EverySpanThatDiffers) {

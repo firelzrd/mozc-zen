@@ -29,6 +29,7 @@
 
 #include "zen/learning/correction_detector.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -38,10 +39,10 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
-#include "base/strings/japanese.h"
 #include "base/util.h"
 #include "engine/commit_record.h"
 #include "zen/learning/learned_store.h"
+#include "zenz/learned_bias.h"
 #include "zenz/reading_alignment.h"
 
 namespace mozc::zen {
@@ -128,23 +129,31 @@ std::vector<Piece> CutShown(const CommitRecord& record,
   return pieces;
 }
 
-bool IsKana(absl::string_view c) {
-  const Util::ScriptType type = Util::GetScriptType(c);
-  return type == Util::HIRAGANA || type == Util::KATAKANA;
-}
-
-// Whether the surfaces' characters `a` and `b` are the same kana, which is
-// the reading's character `r` too.
-bool SharedKana(absl::string_view a, absl::string_view b,
-                absl::string_view r) {
-  return a == b && IsKana(a) &&
-         japanese::KatakanaToHiragana(a) == japanese::KatakanaToHiragana(r);
-}
-
 std::string Join(const std::vector<std::string>& chars) {
   std::string out;
   for (const std::string& c : chars) out += c;
   return out;
+}
+
+// The characters of the longest run of function words (zenz::
+// IsFunctionWordsOnly, the list of §5's right context) that `original`,
+// `chosen` and `reading` all end with; each side keeps a character.
+size_t FunctionWordsTail(const std::vector<std::string>& original,
+                         const std::vector<std::string>& chosen,
+                         const std::vector<std::string>& reading) {
+  const size_t most =
+      std::min({original.size(), chosen.size(), reading.size()});
+  size_t found = 0;
+  std::string tail;
+  for (size_t n = 1; n < most; ++n) {
+    const std::string& ch = original[original.size() - n];
+    if (chosen[chosen.size() - n] != ch || reading[reading.size() - n] != ch) {
+      break;
+    }
+    tail.insert(0, ch);
+    if (zenz::IsFunctionWordsOnly(tail)) found = n;
+  }
+  return found;
 }
 
 }  // namespace
@@ -201,30 +210,20 @@ std::vector<Correction> DetectCorrections(const CommitRecord& record) {
       }
     }
     if (original.has_value() && *original != committed.surface) {
-      // Only what differs: the kana both end (start) with that the reading
-      // ends (starts) with too are left out; those at the end start the
-      // right context.
+      // Only what differs: the longest run of function words both end
+      // with that the reading ends with too is left out, and starts the
+      // right context (never okurigana, never what they start with).
       std::vector<std::string> o = Util::SplitStringToUtf8Chars(*original);
       std::vector<std::string> c =
           Util::SplitStringToUtf8Chars(committed.surface);
       std::vector<std::string> r =
           Util::SplitStringToUtf8Chars(committed.reading);
-      std::string tail;
-      while (o.size() > 1 && c.size() > 1 && r.size() > 1 &&
-             SharedKana(o.back(), c.back(), r.back())) {
-        tail.insert(0, r.back());
-        o.pop_back();
-        c.pop_back();
-        r.pop_back();
-      }
-      size_t head = 0;
-      while (o.size() - head > 1 && c.size() - head > 1 &&
-             r.size() - head > 1 && SharedKana(o[head], c[head], r[head])) {
-        ++head;
-      }
-      o.erase(o.begin(), o.begin() + head);
-      c.erase(c.begin(), c.begin() + head);
-      r.erase(r.begin(), r.begin() + head);
+      const size_t n = FunctionWordsTail(o, c, r);
+      const std::string tail = Join(
+          std::vector<std::string>(r.end() - n, r.end()));
+      o.resize(o.size() - n);
+      c.resize(c.size() - n);
+      r.resize(r.size() - n);
 
       Correction correction;
       correction.reading = Join(r);

@@ -46,13 +46,14 @@ namespace mozc::zen {
 // at the committed spans' boundaries by reading_alignment's AlignToSpans):
 //  - nothing where it cannot be cut there (a character of S0 across a
 //    boundary), nor where a character of that part is not the model's;
-//  - a correction where the surfaces differ: the kana both end with that
-//    the reading ends with too are dropped (機会を / 機械を: きかい, 機会 ->
-//    機械), then the kana both start with that the reading starts with;
-//    each keeps a character at least;
+//  - a correction where the surfaces differ: the longest run of function
+//    words (zenz::IsFunctionWordsOnly) both end with that the reading ends
+//    with too is dropped (機会を / 機械を: きかい, 機会 -> 機械), each side
+//    keeping a character; okurigana stay (聞く -> 聴く), and nothing is
+//    dropped at the start;
 //  - its context: left and left2 the surfaces committed before it (before
 //    the first span, the record's history where the preceding text ends
-//    with it, else none); right the reading of the kana dropped at the end
+//    with it, else none); right the reading of the function words dropped
 //    and of the next span (the record's following one after the last).
 // The POS (lid) is left to the recording. A pure function of `record`.
 std::vector<Correction> DetectCorrections(const engine::CommitRecord& record);
