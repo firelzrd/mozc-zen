@@ -63,6 +63,8 @@ mozc_cc_library(
         # For //unix/fcitx5:mozc_direct_client (user dictionary reload).
         "//unix/fcitx5:__pkg__",
         "//zen:__pkg__",
+        # For //zen/learning (the learning's POS and user words).
+        "//zen/learning:__pkg__",
     ],
     deps = [
         ":dictionary_token",
@@ -220,6 +222,8 @@ mozc_cc_library(
         "//converter:__subpackages__",
         # For //zenz:zenz_supplemental_model (user dictionary words).
         "//zenz:__pkg__",
+        # For //zen/learning (the learning's POS and user words).
+        "//zen/learning:__pkg__",
         "//dictionary/system:__subpackages__",
         # For //prediction:dictionary_predictor.
         "//prediction:__pkg__",
