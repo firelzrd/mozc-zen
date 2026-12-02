@@ -33,7 +33,7 @@
 
 #include <QCoreApplication>
 #include <QFormLayout>
-#include <QGroupBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
@@ -580,13 +580,16 @@ void ConfigDialog::SetUpZenTab() {
   // "AI", how and where the models run (later the system's settings, when
   // inference is a system service: only where their values are loaded and
   // saved would change).
+  // Both laid out as the other tabs (config_dialog.ui): a column without
+  // spacing of groups, each a header (its title and a line) over its rows
+  // (styled by kQss), then a stretch.
   auto* tab = new QWidget;
-  auto* form = new QFormLayout(tab);
+  auto* form = new QVBoxLayout(tab);
+  form->setSpacing(0);
   auto* ai_tab = new QWidget;
   // (the groups at the top, the restart note at the bottom)
-  auto* ai_column = new QVBoxLayout(ai_tab);
-  auto* ai = new QFormLayout;
-  ai_column->addLayout(ai);
+  auto* ai = new QVBoxLayout(ai_tab);
+  ai->setSpacing(0);
   zen_live_conversion_ =
       new QCheckBox(tr("Live conversion (show the conversion while typing)"));
   zen_zenz_ = new QCheckBox(tr("Use neural conversion"));
@@ -626,12 +629,27 @@ void ConfigDialog::SetUpZenTab() {
   zen_cut_guide_ =
       new QCheckBox(tr("Show the cut-point cancel key"));
 
-  // A titled group of rows; a setting that depends on the one above it is
-  // indented under it.
-  auto group = [](QFormLayout* tab_form, const QString& title) {
-    auto* box = new QGroupBox(title);
+  // A titled group of rows, as the other tabs' (setting-group-header,
+  // setting-group-line, setting-group-layout); a setting that depends on
+  // the one above it is indented under it.
+  auto group = [](QVBoxLayout* column, const QString& title) {
+    auto* header = new QFrame;
+    header->setFrameShape(QFrame::NoFrame);
+    header->setProperty("class", QStringLiteral("setting-group-header"));
+    auto* header_row = new QHBoxLayout(header);
+    header_row->addWidget(new QLabel(title));
+    auto* line = new QFrame;
+    line->setFrameShape(QFrame::HLine);
+    line->setFrameShadow(QFrame::Sunken);
+    line->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
+    line->setProperty("class", QStringLiteral("setting-group-line"));
+    header_row->addWidget(line);
+    column->addWidget(header);
+    auto* box = new QFrame;
+    box->setFrameShape(QFrame::NoFrame);
+    box->setProperty("class", QStringLiteral("setting-group-layout"));
     auto* rows = new QFormLayout(box);
-    tab_form->addRow(box);
+    column->addWidget(box);
     return rows;
   };
   const int indent =
@@ -747,8 +765,8 @@ void ConfigDialog::SetUpZenTab() {
 #endif  // _WIN32
     );
     note->setWordWrap(true);
-    ai_column->addStretch(1);
-    ai_column->addWidget(note);
+    ai->addStretch(1);
+    ai->addWidget(note);
   }
 
   // What can be changed follows the boxes it depends on (across the tabs).
@@ -759,6 +777,7 @@ void ConfigDialog::SetUpZenTab() {
             [this] { UpdateZenEnabled(); });
   }
 
+  form->addStretch(1);
   configDialogTabWidget->insertTab(0, tab, tr("Mozc Zen"));
   configDialogTabWidget->insertTab(1, ai_tab, tr("AI"));
   configDialogTabWidget->setCurrentIndex(0);
