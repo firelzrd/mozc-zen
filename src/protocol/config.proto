@@ -414,7 +414,7 @@ message Config {
     optional bool npu = 20 [default = true];
     // With the NPU: the conversion of Space is computed ahead while typing
     // pauses, npu_speculation_delay_ms after a keystroke's conversion.
-    optional bool npu_speculate_space = 21 [default = true];
+    optional bool npu_speculate_space = 21 [default = false];
     optional int32 npu_speculation_delay_ms = 22 [default = 0];
     // The engines on this machine (the settings tool's AI tab; later the
     // system's): neural conversion runs only if this and `zenz` are on,

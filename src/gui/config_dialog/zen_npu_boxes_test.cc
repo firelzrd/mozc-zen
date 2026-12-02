@@ -80,7 +80,7 @@ TEST(ZenNpuBoxesTest, UnsupportedKeepsTheStoredValues) {
   EXPECT_FALSE(unset.has_npu());
   EXPECT_FALSE(unset.has_npu_speculate_space());
   EXPECT_TRUE(unset.npu());  // the defaults
-  EXPECT_TRUE(unset.npu_speculate_space());
+  EXPECT_FALSE(unset.npu_speculate_space());
 }
 
 TEST(ZenNpuBoxesTest, SupportedSavesWhatIsShown) {

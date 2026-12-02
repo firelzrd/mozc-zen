@@ -61,13 +61,13 @@ ConversionRequest RequestWith(const config::Config& config,
 TEST(ZenzSupplementalModelTest, SpeculationFollowsTheConfigLive) {
   config::Config config;
   const commands::Request request;
-  EXPECT_TRUE(ZenzSupplementalModel::SpeculationRequested(
-      RequestWith(config, request)));  // the default
-  config.mutable_zen_config()->set_npu_speculate_space(false);
   EXPECT_FALSE(ZenzSupplementalModel::SpeculationRequested(
-      RequestWith(config, request)));
+      RequestWith(config, request)));  // the default
   config.mutable_zen_config()->set_npu_speculate_space(true);
   EXPECT_TRUE(ZenzSupplementalModel::SpeculationRequested(
+      RequestWith(config, request)));
+  config.mutable_zen_config()->set_npu_speculate_space(false);
+  EXPECT_FALSE(ZenzSupplementalModel::SpeculationRequested(
       RequestWith(config, request)));
 }
 
