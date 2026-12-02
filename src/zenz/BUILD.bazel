@@ -32,6 +32,21 @@ load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library", "mozc_cc_test", "
 package(default_visibility = ["//:__subpackages__"])
 
 mozc_cc_library(
+    name = "cpu_load",
+    srcs = ["cpu_load.cc"],
+    hdrs = ["cpu_load.h"],
+)
+
+mozc_cc_test(
+    name = "cpu_load_test",
+    srcs = ["cpu_load_test.cc"],
+    deps = [
+        ":cpu_load",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "cpu_variant",
     srcs = ["cpu_variant.cc"],
     hdrs = ["cpu_variant.h"],
@@ -132,6 +147,7 @@ mozc_cc_library(
     ],
     hdrs = ["zenz_model.h"],
     deps = [
+        ":cpu_load",
         ":cpu_variant",
         ":gpu_device",
         ":npu_weights",

@@ -53,6 +53,7 @@
 #include "absl/synchronization/mutex.h"
 #include "base/strings/japanese.h"
 #include "base/util.h"
+#include "zenz/cpu_load.h"
 #include "zenz/cpu_variant.h"
 #include "zenz/gpu_device.h"
 #include "zenz/reading_alignment.h"
@@ -163,6 +164,12 @@ struct ZenzModel::Impl {
   int n_vocab = 0;
   int n_seq_max = 0;
   llama_token end_token = -1;  // "</s>"
+
+  // On the CPU (with options.adapt_threads): the threads of each decode,
+  // scaled to the CPUs other programs leave free (cpu_load.h), and the
+  // count the context has now.
+  std::optional<CpuThreads> cpu_threads;
+  int n_threads = 0;
 
   // ConvertGreedy's state: tokens whose key/value entries are in sequence 0
   // (prompt followed by output), the prompt length, and the last output.
@@ -600,6 +607,10 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
   }
   if (!status.ok()) return status;
   impl->vocab = llama_model_get_vocab(impl->model);
+  impl->n_threads = options.n_threads;
+  if (gpu == nullptr && options.adapt_threads) {
+    impl->cpu_threads.emplace(options.n_threads);
+  }
   impl->n_vocab = llama_vocab_n_tokens(impl->vocab);
   for (int i = 0; i < impl->n_vocab; ++i) {
     if (std::strcmp(llama_vocab_get_text(impl->vocab, i), "</s>") == 0) {
@@ -872,6 +883,12 @@ int ZenzModel::Impl::Decode(const llama_batch& batch) {
     return 0;
   }
 #endif  // MOZC_ZENZ_NPU
+  if (cpu_threads.has_value()) {
+    if (const int n = cpu_threads->Next(); n != n_threads) {
+      llama_set_n_threads(ctx, n, n);
+      n_threads = n;
+    }
+  }
   return llama_decode(ctx, batch);
 }
 
