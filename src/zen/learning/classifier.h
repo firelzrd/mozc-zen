@@ -98,7 +98,8 @@ class Classifier {
   //     longer than 32 characters; chosen is digits and ASCII only; the two
   //     differ in symbols only;
   //  2. kName: the POS is a proper noun (PosMatcher::IsUniqueNoun,
-  //     名詞,固有名詞: 人名 (FirstName, LastName), 地域, 組織 and 一般);
+  //     名詞,固有名詞: 人名 (FirstName, LastName), 地域, 組織 and 一般),
+  //     unless chosen is all in kana;
   //  3. kOrthographic: the kanji of one side are kanji of the other in
   //     order, after the variant normalization (取り扱い / 取扱い,
   //     子供 / 子ども, 髙橋 / 高橋), which takes in a side all in kana

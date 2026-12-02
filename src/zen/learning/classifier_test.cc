@@ -109,6 +109,10 @@ TEST_F(ClassifierTest, Table) {
       {"まさひと", "正人", "正仁", unique_noun, name},
       {"まさひと", "まさひと", "正仁", first_name, name},
       {"たかはし", "高橋", "髙橋", last_name, name},
+      // never a choice all in kana: the rules below (triggered)
+      {"かんじ", "感じ", "かんじ", unique_noun, kana_ortho},
+      {"まさひと", "正仁", "まさひと", first_name, kana_ortho},
+      {"まさひと", "正仁", "マサヒト", first_name, kana_ortho},
       // 3. kOrthographic: the kanji of one side in the other's, in order.
       {"とりあつかい", "取り扱い", "取扱い", none, ortho},
       {"こども", "子供", "子ども", none, ortho},
