@@ -135,6 +135,16 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_test(
+    name = "zenz_model_test",
+    srcs = ["zenz_model_test.cc"],
+    deps = [
+        ":zenz_model",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
 mozc_cc_library(
     name = "reading_alignment",
     srcs = ["reading_alignment.cc"],
