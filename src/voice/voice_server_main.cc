@@ -35,8 +35,10 @@
 // runs per user session. It follows the settings as they are saved
 // (config1.db, looked at twice a second): a change of what the engine is
 // built with builds a new one in the background, used once it is loaded
-// and nothing is being recorded or recognized; the machine's switch turned
-// off ends the process (the TIP starts it again when it is turned on).
+// and nothing is being recorded or recognized; speech recognition no more
+// wanted (the user's switch, voice, turned off: zen/engine_use.h) ends the
+// process, which frees the engine (the TIP starts it again when it is
+// turned on).
 //   mozc_voice [--fake_microphone=a.wav]  (16 kHz mono 16-bit, for tests)
 
 #include <chrono>
@@ -231,11 +233,11 @@ FileTimeStamp ConfigTime() {
 int main(int argc, char** argv) {
   mozc::InitMozc(argv[0], &argc, &argv);
   using mozc::voice::VoiceServer;
-  // No engine while the machine's switch is off (zen_settings.h).
+  // No engine while it is not wanted (zen/engine_use.h).
   std::optional<mozc::zen::VoiceEngineSettings> settings =
       mozc::zen::VoiceEngineSettingsOf(mozc::zen::ReadZenSettings());
   if (!settings.has_value()) {
-    LOG(INFO) << "speech recognition is off on this machine (or no model)";
+    LOG(INFO) << "speech recognition is not used (or no model)";
     return 0;
   }
   VoiceServer server;

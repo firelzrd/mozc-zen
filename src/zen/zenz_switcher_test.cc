@@ -31,16 +31,20 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "testing/gunit.h"
+#include "zen/engine_reloader.h"
 #include "zen/engine_settings.h"
+#include "zen/zen_settings.h"
 #include "zenz/zenz_supplemental_model.h"
 
 namespace mozc::zen {
@@ -153,6 +157,83 @@ TEST_F(ZenzSwitcherTest, ClosedReleasesTheNpuAndReopensWithANewModel) {
   switcher.reset();
   EXPECT_EQ(events_.Get(), (std::vector<std::string>{"build 1", "release 1",
                                                      "build 1"}));
+}
+
+// The two engines as the input method keeps them (zen_engine.cc's
+// UpdateEngines, fcitx5's UpdateVoice, mozc_voice): each config goes to
+// both, each engine takes its own settings. Turning one on or off never
+// builds, replaces or closes the other.
+TEST_F(ZenzSwitcherTest, EachEngineFollowsOnlyItsOwnUseSwitch) {
+  setenv("MOZC_ZENZ_MODEL", "/models/zenz.gguf", 1);
+  setenv("MOZC_ZEN_VOICE_MODEL", "/models/reazon-k2", 1);
+  struct Voice {};
+  std::mutex voice_mutex;
+  std::shared_ptr<Voice> voice;  // in use
+  int voice_builds = 0;
+  int voice_installs = 0;
+  auto zenz = MakeSwitcher();
+  EngineReloader<VoiceEngineSettings, Voice> voice_reloader(
+      [&](const VoiceEngineSettings&) {
+        std::lock_guard<std::mutex> lock(voice_mutex);
+        ++voice_builds;
+        return std::make_unique<Voice>();
+      },
+      [&](std::shared_ptr<Voice> built) {
+        std::lock_guard<std::mutex> lock(voice_mutex);
+        voice = std::move(built);
+        ++voice_installs;
+      });
+  auto apply = [&](bool zenz_on, bool voice_on) {
+    const ZenSettings settings = {{"zenz", zenz_on ? "1" : "0"},
+                                  {"voice", voice_on ? "1" : "0"}};
+    zenz->Want(ZenzEngineSettingsOf(settings));
+    voice_reloader.Want(VoiceEngineSettingsOf(settings));
+  };
+  auto voice_state = [&] {
+    for (int i = 0; i < 1000; ++i) {
+      {
+        std::lock_guard<std::mutex> lock(voice_mutex);
+        if (voice_installs > 0) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::lock_guard<std::mutex> lock(voice_mutex);
+    return std::make_tuple(voice, voice_builds, voice_installs);
+  };
+
+  apply(true, true);
+  WaitForInstalls(*zenz, 1);
+  const auto [first_voice, builds, installs] = voice_state();
+  ASSERT_NE(first_voice, nullptr);
+  ASSERT_EQ(builds, 1);
+  ASSERT_EQ(installs, 1);
+
+  // Neural conversion off and on: zenz closed and built again, the voice
+  // engine the same instance, never rebuilt.
+  apply(false, true);
+  WaitForInstalls(*zenz, 2);
+  apply(true, true);
+  WaitForInstalls(*zenz, 3);
+  EXPECT_EQ(voice_state(), std::make_tuple(first_voice, 1, 1));
+
+  // Speech recognition off and on: zenz untouched.
+  apply(true, false);
+  for (int i = 0; i < 1000 && std::get<2>(voice_state()) < 2; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(voice_state(), std::make_tuple(std::shared_ptr<Voice>(), 1, 2));
+  apply(true, true);
+  for (int i = 0; i < 1000 && std::get<2>(voice_state()) < 3; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(std::get<1>(voice_state()), 2);
+  EXPECT_EQ(std::get<2>(voice_state()), 3);
+  EXPECT_EQ(zenz->installs(), 3);
+  zenz.reset();
+  EXPECT_EQ(events_.Get(), (std::vector<std::string>{"build 0", "release 0",
+                                                     "build 0"}));
+  unsetenv("MOZC_ZENZ_MODEL");
+  unsetenv("MOZC_ZEN_VOICE_MODEL");
 }
 
 }  // namespace

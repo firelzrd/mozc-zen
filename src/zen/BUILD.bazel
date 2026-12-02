@@ -54,11 +54,20 @@ mozc_cc_library(
     hdrs = ["zen_version.h"],
 )
 
+# Whether an engine is wanted: its use switch (also for the Windows TIP,
+# without the config handler).
+mozc_cc_library(
+    name = "engine_use",
+    hdrs = ["engine_use.h"],
+    deps = ["//protocol:config_cc_proto"],
+)
+
 mozc_cc_library(
     name = "zen_settings",
     srcs = ["zen_settings.cc"],
     hdrs = ["zen_settings.h"],
     deps = [
+        ":engine_use",
         "//base:file_util",
         "//base:system_util",
         "//config:config_handler",
@@ -152,7 +161,9 @@ mozc_cc_test(
     size = "small",
     srcs = ["zenz_switcher_test.cc"],
     deps = [
+        ":engine_reloader",
         ":engine_settings",
+        ":zen_settings",
         ":zenz_switcher",
         "//testing:gunit_main",
         "//zenz:zenz_supplemental_model",
