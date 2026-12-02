@@ -1,0 +1,113 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#ifndef MOZC_ZEN_ZENZ_SWITCHER_H_
+#define MOZC_ZEN_ZENZ_SWITCHER_H_
+
+// The engine's supplemental model: the zenz model built for the settings
+// wanted last (Want()), switched to a new one when they change. A model is
+// built and loaded in the background (EngineReloader); the one in use keeps
+// serving until the new one is ready, then calls go to the new one. With no
+// model (off, or none ready yet) it is unavailable: Mozc's own results.
+//
+// Threads: the calls of the engine and of the frontend (any thread) take
+// the model in use under the lock and call it without the lock, holding it
+// for the call; the reloader's thread installs a new model under the lock
+// and destroys the old one once no call holds it.
+
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "dictionary/dictionary_interface.h"
+#include "engine/supplemental_model_interface.h"
+#include "prediction/result.h"
+#include "request/conversion_request.h"
+#include "zen/engine_reloader.h"
+#include "zen/engine_settings.h"
+#include "zenz/zenz_supplemental_model.h"
+
+namespace mozc {
+namespace zen {
+
+class ZenzSwitcher : public engine::SupplementalModelInterface {
+ public:
+  using Model = zenz::ZenzSupplementalModel;
+  // Builds the model for the settings, loaded (on the reloader's thread).
+  using Build =
+      std::function<std::unique_ptr<Model>(const ZenzEngineSettings&)>;
+
+  explicit ZenzSwitcher(Build build);
+  ~ZenzSwitcher() override;
+
+  // The settings wanted (nullopt: no model); returns at once.
+  void Want(std::optional<ZenzEngineSettings> settings);
+
+  // As ZenzSupplementalModel's, kept for the models to come.
+  void SetDictionaries(const dictionary::UserDictionaryInterface* user,
+                       const dictionary::DictionaryInterface* dictionary);
+  void SetUpdateCallback(std::function<void()> callback);
+  // To the model in use (none: no answer).
+  void RequestCompletion(std::string left_context, std::string reading,
+                         std::string display,
+                         std::function<void(Model::Completion)> done,
+                         std::optional<double> threshold = std::nullopt);
+
+  bool IsAvailable() const override;
+  void PostCorrect(const ConversionRequest& request,
+                   std::vector<prediction::Result>& results) const override;
+  std::optional<prediction::Result> LiveDisplay(
+      const ConversionRequest& request, const prediction::Result& base,
+      bool start) const override;
+  std::optional<prediction::Result> LiveConvert(
+      const ConversionRequest& request,
+      const prediction::Result& base) const override;
+  bool IsBackgroundBusy() const override;
+
+ private:
+  std::shared_ptr<Model> Current() const;
+  void Install(std::shared_ptr<Model> model);
+
+  mutable std::mutex mutex_;
+  // Guarded by mutex_.
+  std::shared_ptr<Model> current_;
+  std::function<void()> callback_;
+  const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
+  const dictionary::DictionaryInterface* dictionary_ = nullptr;
+  // Last: its thread stops first.
+  EngineReloader<ZenzEngineSettings, Model> reloader_;
+};
+
+}  // namespace zen
+}  // namespace mozc
+
+#endif  // MOZC_ZEN_ZENZ_SWITCHER_H_

@@ -281,6 +281,7 @@ mozc_cc_library(
         "//converter:__subpackages__",
         "//engine:__subpackages__",
         "//request:__subpackages__",
+        "//zen:__pkg__",
         "//zenz:__pkg__",
     ],
     deps = [

@@ -62,6 +62,7 @@
 #include "protocol/commands.pb.h"
 #include "session/session_handler.h"
 #include "zen/zen_engine.h"
+#include "zen/zenz_switcher.h"
 #include "zenz/zenz_supplemental_model.h"
 
 #ifdef _WIN32
@@ -160,7 +161,7 @@ int main(int argc, char** argv) {
   int updates = 0;
   if (server) {
     // Not called back: asks again (--poll).
-  } else if (mozc::zenz::ZenzSupplementalModel* zenz = mozc::zen::Zenz();
+  } else if (mozc::zen::ZenzSwitcher* zenz = mozc::zen::Zenz();
              zenz == nullptr) {
     std::cout << "(no zenz)\n";
   } else if (!absl::GetFlag(FLAGS_poll)) {

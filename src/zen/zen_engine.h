@@ -39,23 +39,29 @@
 
 #include "protocol/commands.pb.h"
 #include "session/session_handler.h"
+#include "zen/zen_settings.h"
 
 namespace mozc {
 namespace dictionary {
 class UserDictionaryInterface;
 }  // namespace dictionary
-namespace zenz {
-class ZenzSupplementalModel;
-}  // namespace zenz
 
 namespace zen {
+
+class ZenzSwitcher;
 
 // Mozc Zen's settings applied to a request (live conversion, zenz, the
 // smartphone-like suggestion flags; see ReadZenSettings()).
 void ApplyZenRequest(commands::Request& request);
+void ApplyZenRequest(const ZenSettings& settings, commands::Request& request);
 
 // A session handler with the engine of Mozc Zen whose sessions start with
 // ApplyZenRequest() applied (a client may still send its own request).
+// The engine follows the settings: whenever the request filter runs (a new
+// config: on the server SET_CONFIG from the settings dialog, in fcitx5 the
+// config file read again), zenz is rebuilt in the background if what it is
+// built with changed (engine_settings.h), and on Windows the voice process
+// is started when the machine's switch is turned on.
 // `serve_completions`: for the server's clients, completions are added to
 // the outputs (zen_completions.h); a frontend running the engine itself asks
 // zenz on its own.
@@ -70,9 +76,10 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
 // asked over IPC instead. Returns whether the history was cleared.
 bool ClearHistoryIfRequested(SessionHandler& handler);
 
-// The zenz model and the user dictionary of the engine created last (owned
-// by it); null before, or without zenz.
-zenz::ZenzSupplementalModel* Zenz();
+// The zenz model (switched as the settings change; unavailable while there
+// is none) and the user dictionary of the engine created last (owned by
+// it); null before.
+ZenzSwitcher* Zenz();
 dictionary::UserDictionaryInterface* UserDictionary();
 
 }  // namespace zen

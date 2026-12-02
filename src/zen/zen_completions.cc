@@ -68,7 +68,7 @@ struct ZenCompletions::Shared {
   absl::flat_hash_map<uint64_t, State> sessions ABSL_GUARDED_BY(mutex);
 };
 
-ZenCompletions::ZenCompletions(zenz::ZenzSupplementalModel* zenz)
+ZenCompletions::ZenCompletions(ZenzSwitcher* zenz)
     : zenz_(zenz), shared_(std::make_shared<Shared>()) {}
 
 ZenCompletions::~ZenCompletions() = default;

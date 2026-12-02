@@ -57,6 +57,7 @@ mozc_cc_library(
     deps = [
         ":mozc_client_interface",
         "//zen:zen_engine",
+        "//zen:zenz_switcher",
         "//base:file_util",
         "//base:system_util",
         "//base:vlog",
