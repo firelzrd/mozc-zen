@@ -843,12 +843,8 @@
         <translation>確定し始める入力の長さ:</translation>
     </message>
     <message>
-        <source>Changes on this tab take effect after signing out and back in.</source>
-        <translation>このタブの設定は、サインアウトして再度サインインした後に反映されます。</translation>
-    </message>
-    <message>
-        <source>Changes on this tab take effect after restarting fcitx5 or logging in again.</source>
-        <translation>このタブの設定は、fcitx5 の再起動または再ログイン後に反映されます。</translation>
+        <source>Changes on this tab take effect when you click OK or Apply: the engines are reloaded in the background, and the current ones keep working until then.</source>
+        <translation>このタブの設定は、［OK］または［適用］を押すと反映されます（エンジンはバックグラウンドで読み込み直され、それまでは現在のエンジンが使われます）。</translation>
     </message>
     <message>
         <source>Mozc Zen</source>

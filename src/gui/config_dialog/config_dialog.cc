@@ -587,7 +587,7 @@ void ConfigDialog::SetUpZenTab() {
   auto* form = new QVBoxLayout(tab);
   form->setSpacing(0);
   auto* ai_tab = new QWidget;
-  // (the groups at the top, the restart note at the bottom)
+  // (the groups at the top, the note on when they apply at the bottom)
   auto* ai = new QVBoxLayout(ai_tab);
   ai->setSpacing(0);
   zen_live_conversion_ =
@@ -750,20 +750,16 @@ void ConfigDialog::SetUpZenTab() {
                  zen_voice_threads_);
   }
 
-  // AI, at the bottom (below the stretch, however tall the window): every
-  // setting here applies when the engines start again, said once for the
-  // tab as the restart means on each system: on Linux fcitx5's, which loads
-  // them in process; on Windows the server and the voice process, which run
-  // until the user signs out.
+  // AI, at the bottom (below the stretch, however tall the window): when
+  // the settings here apply. The engines follow the saved config (on Linux
+  // fcitx5 watches the file, on Windows the server gets it and the voice
+  // process looks at it) and are rebuilt in the background
+  // (zen/engine_reloader.h), so no restart is needed.
   {
     auto* note = new QLabel(
-#ifdef _WIN32
-        tr("Changes on this tab take effect after signing out and back in.")
-#else   // _WIN32
-        tr("Changes on this tab take effect after restarting fcitx5 or "
-           "logging in again.")
-#endif  // _WIN32
-    );
+        tr("Changes on this tab take effect when you click OK or Apply: the "
+           "engines are reloaded in the background, and the current ones "
+           "keep working until then."));
     note->setWordWrap(true);
     ai->addStretch(1);
     ai->addWidget(note);
