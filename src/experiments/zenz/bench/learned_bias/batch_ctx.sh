@@ -49,7 +49,7 @@ run() {
   echo "$1 done"
 }
 for mode in none empty nomatch entries; do run $mode; done
-# The entries without their originals: what the trigger does.
+# The entries with the trigger forced off: what the trigger does.
 flock -o $L ./lbe "$M" d/ctx_in.tsv d/ctx_entries_notrigger.tsv --bias=entries \
   --beam=5 2> d/ctx_notrigger.err > d/ctx_notrigger.out
 echo "notrigger done"

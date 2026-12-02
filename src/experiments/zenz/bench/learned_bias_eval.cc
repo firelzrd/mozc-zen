@@ -43,9 +43,10 @@
 //
 // CASES rows: id, left context, reading (hiragana or katakana), ...
 // ENTRIES rows: scope ("*" for every case, else a case id), reading,
-// original (the trigger; empty: none, as for a dictionary word), surface,
-// kind (name, dict, orth, homo), then contexts as ctx=LEFT|LEFT2|RIGHT;
-// rows starting with "#" are skipped.
+// original (empty for a dictionary word), surface, kind (name, dict, orth,
+// homo), triggered (1: only where zenz writes the original, 0: anywhere),
+// then contexts as ctx=LEFT|LEFT2|RIGHT; rows starting with "#" are
+// skipped.
 // Output rows: id, mode, g (greedy) or b<k> (beam k), value, score (the
 // greedy one: its character probabilities, the beam's: its log prob).
 // --keystrokes also types each reading a character at a time (as
@@ -111,7 +112,7 @@ std::map<std::string, std::vector<LearnedEntry>> ReadEntries(
   std::string line;
   while (std::getline(f, line)) {
     const std::vector<std::string> c = Split(line, '\t');
-    if (c.size() < 5 || c[0].empty() || c[0][0] == '#') continue;
+    if (c.size() < 6 || c[0].empty() || c[0][0] == '#') continue;
     LearnedEntry e;
     e.reading = c[1];
     e.original = c[2];
@@ -120,7 +121,8 @@ std::map<std::string, std::vector<LearnedEntry>> ReadEntries(
       std::fprintf(stderr, "unknown kind: %s\n", line.c_str());
       std::exit(2);
     }
-    for (size_t i = 5; i < c.size(); ++i) {
+    e.triggered = c[5] == "1";
+    for (size_t i = 6; i < c.size(); ++i) {
       if (c[i].rfind("ctx=", 0) != 0) continue;
       const std::vector<std::string> p = Split(c[i].substr(4), '|');
       LearnedContext ctx;

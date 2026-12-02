@@ -32,7 +32,7 @@ ctxeval.py make                -> d/ctx_in.tsv (the tests' inputs),
                                   d/ctx_entries.tsv (each test's entry with
                                   its original, kind and contexts),
                                   d/ctx_entries_notrigger.tsv (the same
-                                  without originals: no trigger)
+                                  with the trigger forced off)
 ctxeval.py score NONE BIAS     -> wins and harm per kind and the §8 lines:
                                   NONE is learned_bias_eval's output with
                                   --bias=none, BIAS with --bias=entries
@@ -59,6 +59,7 @@ ctx_cases.tsv rows:
     (default: the learned surface) is.
 """
 import os
+import re
 import sys
 from collections import defaultdict
 
@@ -89,9 +90,22 @@ def read_cases():
     return E, T
 
 
+KANA = re.compile(r"[ぁ-ゖァ-ヺー]+")
+
+
+def triggered(e):
+    """Whether the entry needs the trigger (zenz_learning.md §6), as the
+    classifier decides it: homophones, and orthographic variants one side
+    of which is all kana (the kind does not establish the same word)."""
+    if e["kind"] == "homo":
+        return True
+    return e["kind"] == "orth" and any(
+        KANA.fullmatch(s) for s in (e["original"], e["surface"]))
+
+
 def entry_row(scope, e, trigger=True):
-    f = [scope, e["reading"], e["original"] if trigger else "", e["surface"],
-         e["kind"]]
+    f = [scope, e["reading"], e["original"], e["surface"], e["kind"],
+         "1" if trigger and triggered(e) else "0"]
     for c in e["contexts"]:
         f.append("ctx=" + "|".join(c))
     return "\t".join(f) + "\n"
