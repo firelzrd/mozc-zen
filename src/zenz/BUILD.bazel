@@ -232,6 +232,7 @@ mozc_cc_library(
     srcs = ["zenz_supplemental_model.cc"],
     hdrs = ["zenz_supplemental_model.h"],
     deps = [
+        "//live:voice_segments",
         ":learned_bias",
         ":reading_alignment",
         ":zenz_model",
@@ -263,7 +264,9 @@ mozc_cc_test(
         ":learned_bias",
         ":zenz_model",
         ":zenz_supplemental_model",
+        "//composer",
         "//converter:inner_segment",
+        "//live:voice_segments",
         "@com_google_absl//absl/strings",
         "//prediction:result",
         "//protocol:commands_cc_proto",

@@ -616,7 +616,8 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
 
 ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
     absl::string_view left_context, absl::string_view right_context,
-    const std::string& key, const std::vector<MozcSegment>& segments) const {
+    const std::string& key, const std::vector<MozcSegment>& segments,
+    const bool only_cached) const {
   Async& a = *async_;
   Async::Job job{std::string(left_context), std::string(right_context), key,
                  segments};
@@ -643,6 +644,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
       }
     }
   }
+  if (only_cached) return ZenzModel::GreedyResult();
   ZenzModel::GreedyResult result = model()->ConvertGreedy(
       left_context, right_context, key, nullptr, segments);
   absl::MutexLock lock(a.mutex);
@@ -810,10 +812,12 @@ std::string JoinChars(const std::vector<std::string>& chars, size_t begin,
 }
 
 // The parts of the reading: typed (converted by zenz) or spoken (shown as
-// recognized).
+// recognized), a voice result's block each (voice_segments.md §5 ④).
 struct Piece {
   size_t begin = 0, end = 0;  // in characters of the key
   std::optional<std::string> spoken;
+  // A completion: the model's continuation (D13: written by the model).
+  bool by_model = false;
 };
 
 std::vector<Piece> SplitBySpoken(
@@ -822,25 +826,37 @@ std::vector<Piece> SplitBySpoken(
   std::vector<Piece> pieces;
   size_t pos = 0;
   for (const composer::SpokenSpan& span : spans) {
-    const size_t len = Util::CharsLen(span.reading);
-    if (span.start < pos || span.start >= key_chars.size()) continue;
-    const size_t end = std::min(span.start + len, key_chars.size());
-    const std::string here = JoinChars(key_chars, span.start, end);
-    std::string value = span.value;
-    if (here != span.reading) {
-      // Deleted from the end into the span: the recognized text cut at the
-      // new end (a cut inside a kanji run leaves its kana).
-      if (end != key_chars.size() || !absl::StartsWith(span.reading, here)) {
-        continue;
-      }
-      const std::optional<ZenzModel::GreedyResult> cut = TruncateToReading(
-          span.reading, ZenzModel::GreedyResult{.value = span.value}, here);
-      if (!cut.has_value()) continue;
-      value = cut->value;
+    const bool completion =
+        span.source == composer::SpokenSpan::Source::kCompletion;
+    // Its blocks (one if it has none), as long as the reading has them.
+    std::vector<std::pair<std::string, std::string>> blocks;
+    for (const live::VoiceSegment& segment : span.segments) {
+      blocks.emplace_back(segment.reading, segment.surface);
     }
-    if (span.start > pos) pieces.push_back({pos, span.start, std::nullopt});
-    pieces.push_back({span.start, end, std::move(value)});
-    pos = end;
+    if (blocks.empty()) blocks.emplace_back(span.reading, span.value);
+    size_t at = span.start;
+    for (const auto& [reading, surface] : blocks) {
+      const size_t len = Util::CharsLen(reading);
+      if (at < pos || at >= key_chars.size()) break;
+      const size_t end = std::min(at + len, key_chars.size());
+      const std::string here = JoinChars(key_chars, at, end);
+      std::string value = surface;
+      if (here != reading) {
+        // Deleted from the end into the block: the recognized text cut at
+        // the new end (a cut inside a kanji run leaves its kana).
+        if (end != key_chars.size() || !absl::StartsWith(reading, here)) {
+          break;
+        }
+        const std::optional<ZenzModel::GreedyResult> cut = TruncateToReading(
+            reading, ZenzModel::GreedyResult{.value = surface}, here);
+        if (!cut.has_value()) break;
+        value = cut->value;
+      }
+      if (at > pos) pieces.push_back({pos, at, std::nullopt});
+      pieces.push_back({at, end, std::move(value), completion});
+      pos = end;
+      at += len;
+    }
   }
   if (pos < key_chars.size()) pieces.push_back({pos, key_chars.size(), {}});
   return pieces;
@@ -1133,8 +1149,8 @@ void ZenzSupplementalModel::KeepUserWords(const prediction::Result& base,
       ++k;
     }
     if (at != start || k >= top.spans.size() ||
-        top.spans[k].key != seg.GetKey()) {
-      continue;
+        top.spans[k].key != seg.GetKey() || top.spans[k].fixed) {
+      continue;  // also not on spoken text (V6)
     }
     const absl::string_view mozc = seg.GetValue();
     const std::string& zenz = top.spans[k].value;
@@ -1214,6 +1230,10 @@ ZenzSupplementalModel::SuppressedSpans(const prediction::Result& base,
   for (size_t k = 0; k < conversion.spans.size(); ++k) {
     const AlignedSpan& span = conversion.spans[k];
     const size_t end = start + Util::CharsLen(span.key);
+    if (span.fixed) {
+      start = end;  // spoken text stays as recognized (D6)
+      continue;
+    }
     // The segments the span covers (none if not on their boundaries).
     auto first = std::find_if(segments.begin(), segments.end(),
                               [&](const Segment& s) { return s.start == start; });
@@ -1320,12 +1340,15 @@ bool ZenzSupplementalModel::ConvertKeystroke(
   const std::vector<MozcSegment> segments = MozcSegments(base);
   no_wait = no_wait && use_async;
   // Without waiting: one background decode of the whole reading (the pieces
-  // before the last one would be decoded in the foreground).
+  // before the last one would be decoded in the foreground), but around
+  // what is shown as it is (the live editor's voice blocks).
+  const std::vector<composer::SpokenSpan>& spoken =
+      request.composer().spoken_spans();
   const std::vector<Piece> pieces =
-      no_wait ? std::vector<Piece>{{0, key_chars.size(), std::nullopt}}
-              : CutLongPieces(key_chars,
-                              SplitBySpoken(key_chars,
-                                            request.composer().spoken_spans()));
+      no_wait ? (spoken.empty()
+                     ? std::vector<Piece>{{0, key_chars.size(), std::nullopt}}
+                     : SplitBySpoken(key_chars, spoken))
+              : CutLongPieces(key_chars, SplitBySpoken(key_chars, spoken));
   if (pieces.size() <= 1 && !HasSpoken(pieces)) {
     ZenzModel::GreedyResult g =
         use_async ? KeystrokeGreedy(left_context, right, key, segments,
@@ -1355,9 +1378,11 @@ bool ZenzSupplementalModel::ConvertKeystroke(
       for (auto& entry : piece_of.earlier) entry.second += piece_key;
     }
     if (piece.spoken.has_value()) {
-      // As recognized, not written by the model.
+      // As recognized, not written by the model (a completion is the
+      // model's); nothing replaces it.
       top.spans.push_back({piece_key, *piece.spoken});
-      MarkUnwritten(top.spans.back());
+      if (!piece.by_model) MarkUnwritten(top.spans.back());
+      top.spans.back().fixed = true;
       gated.spans.push_back(top.spans.back());
       top.value += *piece.spoken;
       gated.value += *piece.spoken;
@@ -1370,9 +1395,13 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     ZenzModel::GreedyResult g =
         last && use_async
             ? KeystrokeGreedy(left, right, piece_key, piece_segments,
-                              HasSpoken(pieces) ? nullptr : &piece_of)
-            : CachedGreedy(left, right, piece_key, piece_segments);
+                              HasSpoken(pieces) ? nullptr : &piece_of,
+                              no_wait, peek)
+            : CachedGreedy(left, right, piece_key, piece_segments,
+                           /*only_cached=*/peek);
     if (g.refused && refused != nullptr) *refused = true;
+    // Not decoded yet (without waiting).
+    if (no_wait && g.value.empty() && !g.refused) return false;
     const size_t top_size = top.value.size();
     if (!AppendTypedPiece(
             std::move(g), piece_key,
