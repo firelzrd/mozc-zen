@@ -126,3 +126,43 @@ mozc_cc_test(
         "@com_google_absl//absl/time",
     ],
 )
+
+mozc_cc_library(
+    name = "bias_builder",
+    srcs = ["bias_builder.cc"],
+    hdrs = ["bias_builder.h"],
+    deps = [
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/container:flat_hash_map",
+    ],
+)
+
+mozc_cc_library(
+    name = "fake_user_dictionary",
+    testonly = True,
+    hdrs = ["fake_user_dictionary.h"],
+    deps = [
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "bias_builder_test",
+    size = "small",
+    srcs = ["bias_builder_test.cc"],
+    deps = [
+        ":bias_builder",
+        ":fake_user_dictionary",
+        "//data_manager/testing:mock_data_manager",
+        "//dictionary:dictionary_token",
+        "//dictionary:pos_matcher",
+        "//testing:gunit_main",
+        "//zenz:learned_bias",
+    ],
+)
