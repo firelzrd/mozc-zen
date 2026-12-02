@@ -59,16 +59,21 @@ class ConversionProvider {
  public:
   virtual ~ConversionProvider() = default;
   // The display of `reading` after `left` (parts the model is unsure of in
-  // kana), if ready; else nullopt, and it is decoded in the background (a
-  // background update follows).
+  // kana), `fixed` shown as they are, if ready; else nullopt, and it is
+  // decoded in the background (a background update follows).
   virtual std::optional<std::vector<Span>> Display(
-      const std::string& left, const std::string& reading) = 0;
+      const std::string& left, const std::string& reading,
+      const std::vector<FixedSpan>& fixed) = 0;
   // The display if decoded by now; nothing is started.
   virtual std::optional<std::vector<Span>> Peek(
-      const std::string& left, const std::string& reading) = 0;
-  // The candidates for one block, best first (may wait).
+      const std::string& left, const std::string& reading,
+      const std::vector<FixedSpan>& fixed) = 0;
+  // The candidates for one block, best first (may wait); with
+  // `words_first`, the user dictionary's words of the reading before the
+  // others.
   virtual std::vector<std::string> Candidates(const std::string& left,
-                                              const std::string& reading) = 0;
+                                              const std::string& reading,
+                                              bool words_first) = 0;
 };
 
 class LiveDriver {

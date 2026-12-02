@@ -82,6 +82,26 @@ struct Span {
   // Who wrote each character of `display`; of another length (e.g. empty):
   // kOther for all.
   std::vector<Writer> writer;
+  // Of a block of a voice result (docs/design_doc/voice_segments.md): its
+  // text as recognized, the candidate after what is shown (kept when the
+  // user chooses another, for going back to it).
+  std::string asr;
+};
+
+// Spoken and user dictionary word blocks: shown as they are, never
+// converted again (voice_segments.md V6).
+inline bool IsVoice(const Span& span) {
+  return span.origin == Origin::kSpoken || span.origin == Origin::kWord;
+}
+
+// A part of a request's reading to be shown as it is (a voice block): where
+// it starts (characters of the reading), its reading and display.
+struct FixedSpan {
+  size_t start = 0;
+  std::string reading;
+  std::string display;
+
+  bool operator==(const FixedSpan&) const = default;
 };
 
 // A conversion the editor asks for.
@@ -94,6 +114,13 @@ struct Request {
   Kind kind = kDisplay;
   std::string left;  // the text before (the context)
   std::string reading;
+  // A display: the parts shown as they are, converted around (in the left
+  // context of what follows them); the result's spans for them are not
+  // used (voice_segments.md §5 ④).
+  std::vector<FixedSpan> fixed;
+  // Candidates: the user dictionary's words of the reading first (a word
+  // block, voice_segments.md §5 ⑤).
+  bool words_first = false;
 };
 
 enum class Phase {
@@ -216,6 +243,10 @@ class LiveEditor {
     bool choose = false;  // to choose from (else: fixing the block)
     int direction = 1;
     bool from_cutting = false;  // the first candidate (else the next one)
+    // Voice: what is shown then the text as recognized, first; a block
+    // made over voice blocks: what it showed (see ShownBefore()).
+    std::optional<std::string> shown;
+    std::string asr;
   };
 
   std::string LeftOf(size_t index) const;
@@ -223,12 +254,25 @@ class LiveEditor {
   void ConvertRest();
   // Leaving the block being cut: fixed, with its best candidate.
   void FixFocused();
-  uint64_t Ask(Request::Kind kind, std::string left, std::string reading);
+  uint64_t Ask(Request::Kind kind, std::string left, std::string reading,
+               std::vector<FixedSpan> fixed = {}, bool words_first = false);
   // Asks for the candidates of the focused block, to fix it with the best
   // one (leaving the block being cut) or to choose from.
   void AskCandidates(bool choose, int direction);
   std::vector<Span> SliceRest(const std::vector<Span>& old_rest,
                               const std::string& reading) const;
+  // The rest (after the focus) with `spans` of its reading where it is the
+  // machine's, its voice blocks as they are; nullopt where a span runs over
+  // a voice block's edge.
+  std::optional<std::vector<Span>> KeepVoice(
+      const std::vector<Span>& spans) const;
+  // The rest (after the focus) can be converted again: the machine's and
+  // voice blocks only.
+  bool RestReplaceable() const;
+  // The displays of reference_ that make up the reading of block `index`
+  // exactly, joined, where one of them is a voice block's: what the block
+  // showed before it was cut (voice_segments.md §5 ⑥); else nullopt.
+  std::optional<std::string> ShownBefore(size_t index) const;
   // The interim blocks after the focus replaced by `spans` (covering the
   // rest's reading) where they fit them exactly.
   void ReplaceInterimWith(const std::vector<Span>& spans);

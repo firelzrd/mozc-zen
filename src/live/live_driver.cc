@@ -55,7 +55,8 @@ void LiveDriver::Run(const bool repeating) {
     for (Request& request : requests) {
       if (request.kind == Request::kCandidates) {
         editor_->OnCandidates(
-            request.id, provider_->Candidates(request.left, request.reading));
+            request.id, provider_->Candidates(request.left, request.reading,
+                                              request.words_first));
         continue;
       }
       if (repeating && !asked_.empty()) {
@@ -70,7 +71,7 @@ void LiveDriver::Run(const bool repeating) {
 
 void LiveDriver::Ask(Request request) {
   if (std::optional<std::vector<Span>> spans =
-          provider_->Display(request.left, request.reading)) {
+          provider_->Display(request.left, request.reading, request.fixed)) {
     editor_->OnDisplay(request.id, *std::move(spans));
     return;
   }
@@ -89,8 +90,9 @@ bool LiveDriver::OnBackgroundUpdate() {
     const Request& request = asked[i];
     const bool newest = i + 1 == asked.size() && !waiting_.has_value();
     std::optional<std::vector<Span>> spans =
-        newest ? provider_->Display(request.left, request.reading)
-               : provider_->Peek(request.left, request.reading);
+        newest ? provider_->Display(request.left, request.reading,
+                                    request.fixed)
+               : provider_->Peek(request.left, request.reading, request.fixed);
     if (spans.has_value()) {
       changed = editor_->OnDisplay(request.id, *std::move(spans)) || changed;
     } else if (newest || i + kMaxAsked >= asked.size()) {
