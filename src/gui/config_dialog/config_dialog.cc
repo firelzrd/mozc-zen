@@ -594,7 +594,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
   zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
   zen_npu_speculate_ =
-      new QCheckBox(tr("(NPU) Compute the conversion of Space ahead"));
+      new QCheckBox(tr("Precompute the Space conversion (NPU)"));
   zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
@@ -614,13 +614,13 @@ void ConfigDialog::SetUpZenTab() {
   zen_peek_key_ = new QComboBox;
   FillZenKeys(zen_peek_key_);
   zen_auto_commit_ = new QCheckBox(
-      tr("Commit the finished sentences of long input automatically"));
+      tr("Auto-commit finished sentences of long input"));
   zen_auto_commit_chars_ = ZenSpinBox(20, 230, tr(" characters"));
   zen_auto_commit_chars_->setSingleStep(10);
   zen_henkan_muhenkan_ = new QCheckBox(
       tr("Henkan turns the IME on and Muhenkan off (whatever the keymap)"));
   zen_cut_guide_ =
-      new QCheckBox(tr("Show the key that cancels the cut point"));
+      new QCheckBox(tr("Show the cut-point cancel key"));
 
   // A titled group of rows; a setting that depends on the one above it is
   // indented under it.
@@ -655,17 +655,17 @@ void ConfigDialog::SetUpZenTab() {
   conversion->addRow(under(zen_npu_speculate_));
   conversion->addRow(under(zen_completion_));
   zen_completion_threshold_label_ =
-      under_label(tr("Confidence from which completions are offered:"));
+      under_label(tr("Completion confidence threshold:"));
   // (completion_threshold: offered when the probability is at least it)
   const QString threshold_note =
-      tr("A completion is offered when its probability is at least this "
-         "value: a higher value offers fewer, surer completions.");
+      tr("Only completions at or above this probability are shown. Higher "
+         "values show fewer, more reliable completions.");
   zen_completion_threshold_label_->setToolTip(threshold_note);
   zen_completion_threshold_->setToolTip(threshold_note);
   conversion->addRow(zen_completion_threshold_label_,
                      under(zen_completion_threshold_));
   zen_completion_key_label_ =
-      under_label(tr("Key that accepts a completion (held):"));
+      under_label(tr("Accept-completion key (hold):"));
   conversion->addRow(zen_completion_key_label_, under(zen_completion_key_));
   QFormLayout* editing = group(form, tr("Committing and editing"));
   editing->addRow(zen_auto_commit_);
@@ -678,7 +678,7 @@ void ConfigDialog::SetUpZenTab() {
   // time of the keys held (completion, voice).
   QFormLayout* keys = group(form, tr("Keys"));
   keys->addRow(zen_henkan_muhenkan_);
-  keys->addRow(tr("Key that shows the reading while pressed:"),
+  keys->addRow(tr("Show-reading key (while pressed):"),
                zen_peek_key_);
   keys->addRow(tr("Hold time (completion, voice input):"), zen_hold_ms_);
   QFormLayout* voice = group(form, tr("Voice input"));
@@ -686,10 +686,10 @@ void ConfigDialog::SetUpZenTab() {
   voice->addRow(zen_voice_);
   zen_voice_key_label_ = under_label(tr("Hold to talk:"));
   voice->addRow(zen_voice_key_label_, under(zen_voice_key_));
-  zen_voice_min_level_label_ = under_label(tr("Volume counted as silence:"));
+  zen_voice_min_level_label_ = under_label(tr("Silence level:"));
   const QString silence_note =
-      tr("A recording whose loudest moment is quieter than this is dropped "
-         "as silence.");
+      tr("Recordings whose peak stays below this level are discarded as "
+         "silence.");
   zen_voice_min_level_label_->setToolTip(silence_note);
   zen_voice_min_level_->setToolTip(silence_note);
   voice->addRow(zen_voice_min_level_label_, under(zen_voice_min_level_));
@@ -701,11 +701,10 @@ void ConfigDialog::SetUpZenTab() {
   {
     auto* note = new QLabel(
 #ifdef _WIN32
-        tr("The settings on this tab apply after signing out and in again "
-           "(or restarting the computer).")
+        tr("Changes on this tab take effect after signing out and back in.")
 #else   // _WIN32
-        tr("The settings on this tab apply when the input method restarts "
-           "(restarting fcitx5, or logging in again).")
+        tr("Changes on this tab take effect after restarting fcitx5 or "
+           "logging in again.")
 #endif  // _WIN32
     );
     note->setWordWrap(true);

@@ -742,44 +742,44 @@
         <translation>NPU アクセラレーション（実験的）</translation>
     </message>
     <message>
-        <source>(NPU) Compute the conversion of Space ahead</source>
+        <source>Precompute the Space conversion (NPU)</source>
         <translation>(NPU) Space の変換を先回りして計算する</translation>
     </message>
     <message>
-        <source>Commit the finished sentences of long input automatically</source>
+        <source>Auto-commit finished sentences of long input</source>
         <translation>長い入力の書き終えた文を自動で確定</translation>
     </message>
     <message>
-        <source>Show the key that cancels the cut point</source>
+        <source>Show the cut-point cancel key</source>
         <translation>区切り取り消しのキーを案内</translation>
     </message>
     <message>
-        <source>Confidence from which completions are offered:</source>
+        <source>Completion confidence threshold:</source>
         <translation>補完を出し始める確信度:</translation>
     </message>
     <message>
-        <source>A completion is offered when its probability is at least this value: a higher value offers fewer, surer completions.</source>
-        <translation>補完の確からしさがこの値以上のときに、補完を出します。値を高くすると、より確かな補完だけが少なく出ます。</translation>
+        <source>Only completions at or above this probability are shown. Higher values show fewer, more reliable completions.</source>
+        <translation>確率がこの値以上の補完だけを表示します。高くすると、表示は減り、精度は上がります。</translation>
     </message>
     <message>
-        <source>Key that accepts a completion (held):</source>
+        <source>Accept-completion key (hold):</source>
         <translation>補完を受け入れるキー(長押し):</translation>
     </message>
     <message>
-        <source>Key that shows the reading while pressed:</source>
-        <translation>押している間、読みを表示するキー:</translation>
+        <source>Show-reading key (while pressed):</source>
+        <translation>読みを表示するキー（押している間）:</translation>
     </message>
     <message>
         <source>Hold time (completion, voice input):</source>
         <translation>長押しの時間（補完、音声入力）:</translation>
     </message>
     <message>
-        <source>Volume counted as silence:</source>
+        <source>Silence level:</source>
         <translation>無音とみなす音量:</translation>
     </message>
     <message>
-        <source>A recording whose loudest moment is quieter than this is dropped as silence.</source>
-        <translation>いちばん大きいところでもこの音量に届かない録音は、無音として捨てます。</translation>
+        <source>Recordings whose peak stays below this level are discarded as silence.</source>
+        <translation>最大音量がこの値に満たない録音は、無音として破棄します。</translation>
     </message>
     <message>
         <source>Start the neural conversion engine</source>
@@ -843,12 +843,12 @@
         <translation>確定し始める入力の長さ:</translation>
     </message>
     <message>
-        <source>The settings on this tab apply after signing out and in again (or restarting the computer).</source>
-        <translation>このタブの設定は、サインアウトしてサインインし直すと（またはパソコンを再起動すると）反映されます。</translation>
+        <source>Changes on this tab take effect after signing out and back in.</source>
+        <translation>このタブの設定は、サインアウトして再度サインインした後に反映されます。</translation>
     </message>
     <message>
-        <source>The settings on this tab apply when the input method restarts (restarting fcitx5, or logging in again).</source>
-        <translation>このタブの設定は、入力メソッドを再起動すると（fcitx5 の再起動、またはログインし直したとき）反映されます。</translation>
+        <source>Changes on this tab take effect after restarting fcitx5 or logging in again.</source>
+        <translation>このタブの設定は、fcitx5 の再起動または再ログイン後に反映されます。</translation>
     </message>
     <message>
         <source>Mozc Zen</source>

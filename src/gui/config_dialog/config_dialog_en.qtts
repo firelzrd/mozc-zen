@@ -719,44 +719,44 @@
         <translation>NPU acceleration (experimental)</translation>
     </message>
     <message>
-        <source>(NPU) Compute the conversion of Space ahead</source>
-        <translation>(NPU) Compute the conversion of Space ahead</translation>
+        <source>Precompute the Space conversion (NPU)</source>
+        <translation>Precompute the Space conversion (NPU)</translation>
     </message>
     <message>
-        <source>Commit the finished sentences of long input automatically</source>
-        <translation>Commit the finished sentences of long input automatically</translation>
+        <source>Auto-commit finished sentences of long input</source>
+        <translation>Auto-commit finished sentences of long input</translation>
     </message>
     <message>
-        <source>Show the key that cancels the cut point</source>
-        <translation>Show the key that cancels the cut point</translation>
+        <source>Show the cut-point cancel key</source>
+        <translation>Show the cut-point cancel key</translation>
     </message>
     <message>
-        <source>Confidence from which completions are offered:</source>
-        <translation>Confidence from which completions are offered:</translation>
+        <source>Completion confidence threshold:</source>
+        <translation>Completion confidence threshold:</translation>
     </message>
     <message>
-        <source>A completion is offered when its probability is at least this value: a higher value offers fewer, surer completions.</source>
-        <translation>A completion is offered when its probability is at least this value: a higher value offers fewer, surer completions.</translation>
+        <source>Only completions at or above this probability are shown. Higher values show fewer, more reliable completions.</source>
+        <translation>Only completions at or above this probability are shown. Higher values show fewer, more reliable completions.</translation>
     </message>
     <message>
-        <source>Key that accepts a completion (held):</source>
-        <translation>Key that accepts a completion (held):</translation>
+        <source>Accept-completion key (hold):</source>
+        <translation>Accept-completion key (hold):</translation>
     </message>
     <message>
-        <source>Key that shows the reading while pressed:</source>
-        <translation>Key that shows the reading while pressed:</translation>
+        <source>Show-reading key (while pressed):</source>
+        <translation>Show-reading key (while pressed):</translation>
     </message>
     <message>
         <source>Hold time (completion, voice input):</source>
         <translation>Hold time (completion, voice input):</translation>
     </message>
     <message>
-        <source>Volume counted as silence:</source>
-        <translation>Volume counted as silence:</translation>
+        <source>Silence level:</source>
+        <translation>Silence level:</translation>
     </message>
     <message>
-        <source>A recording whose loudest moment is quieter than this is dropped as silence.</source>
-        <translation>A recording whose loudest moment is quieter than this is dropped as silence.</translation>
+        <source>Recordings whose peak stays below this level are discarded as silence.</source>
+        <translation>Recordings whose peak stays below this level are discarded as silence.</translation>
     </message>
     <message>
         <source>Start the neural conversion engine</source>
@@ -820,12 +820,12 @@
         <translation>When the input is longer than:</translation>
     </message>
     <message>
-        <source>The settings on this tab apply after signing out and in again (or restarting the computer).</source>
-        <translation>The settings on this tab apply after signing out and in again (or restarting the computer).</translation>
+        <source>Changes on this tab take effect after signing out and back in.</source>
+        <translation>Changes on this tab take effect after signing out and back in.</translation>
     </message>
     <message>
-        <source>The settings on this tab apply when the input method restarts (restarting fcitx5, or logging in again).</source>
-        <translation>The settings on this tab apply when the input method restarts (restarting fcitx5, or logging in again).</translation>
+        <source>Changes on this tab take effect after restarting fcitx5 or logging in again.</source>
+        <translation>Changes on this tab take effect after restarting fcitx5 or logging in again.</translation>
     </message>
     <message>
         <source>Mozc Zen</source>
