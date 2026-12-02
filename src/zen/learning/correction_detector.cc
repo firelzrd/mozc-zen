@@ -63,12 +63,13 @@ struct Piece {
 };
 
 // Whether the characters [begin, begin + length) of the surface of `shown`
-// (of `surface_chars` characters) are all the model's.
+// (of `surface_chars` characters) are all the model's (not speech
+// recognition's, not a user dictionary word's, ...).
 bool ByModel(const CommitRecord::Shown& shown, size_t surface_chars,
              size_t begin, size_t length) {
-  if (shown.by_model.size() != surface_chars) return false;
+  if (shown.writer.size() != surface_chars) return false;
   for (size_t i = begin; i < begin + length; ++i) {
-    if (!shown.by_model[i]) return false;
+    if (shown.writer[i] != live::Writer::kModel) return false;
   }
   return true;
 }

@@ -44,6 +44,7 @@
 #include "engine/commit_record.h"
 #include "live/live_driver.h"
 #include "live/live_editor.h"
+#include "live/voice_segments.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "transliteration/transliteration.h"
@@ -115,6 +116,12 @@ class EngineConverterInterface {
 
   // Get reading text (e.g. from "猫" to "ねこ").
   virtual bool GetReadingText(absl::string_view str, std::string* reading) = 0;
+
+  // Mozc Zen: the blocks of a voice result `text` (its reading read back,
+  // the user dictionary's words put on it; docs/design_doc/
+  // voice_segments.md §5 ①-③).
+  virtual std::vector<live::VoiceSegment> GetVoiceSegments(
+      absl::string_view text) const = 0;
 
   // Send a transliteration request to the converter.
   virtual bool ConvertToTransliteration(

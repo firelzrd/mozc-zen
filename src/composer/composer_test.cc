@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -38,6 +39,7 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
 #include "absl/types/span.h"
@@ -45,6 +47,7 @@
 #include "base/util.h"
 #include "composer/key_parser.h"
 #include "composer/table.h"
+#include "live/voice_segments.h"
 #include "config/character_form_manager.h"
 #include "config/config_handler.h"
 #include "protocol/commands.pb.h"
@@ -2529,6 +2532,114 @@ TEST_F(ComposerTest, InsertSpokenText) {
   }
   composer_->Reset();
   EXPECT_TRUE(composer_->CreateComposerData().spoken_spans().empty());
+}
+
+namespace {
+
+using Kind = live::VoiceSegment::Kind;
+
+// The spoken spans in short: "start:value" with "|" between the blocks.
+std::string Spans(const Composer& composer) {
+  std::string out;
+  const ComposerData data = composer.CreateComposerData();
+  for (const SpokenSpan& span : data.spoken_spans()) {
+    if (!out.empty()) out += " ";
+    absl::StrAppend(&out, span.start, ":");
+    if (span.segments.empty()) {
+      absl::StrAppend(&out, span.value);
+      continue;
+    }
+    for (size_t i = 0; i < span.segments.size(); ++i) {
+      absl::StrAppend(&out, i == 0 ? "" : "|", span.segments[i].surface);
+    }
+  }
+  return out;
+}
+
+// きょうは / いい天気 / です (voice_segments.md: a voice result's blocks).
+std::vector<live::VoiceSegment> Blocks() {
+  return {{"きょうは", "今日は", "今日は"},
+          {"いいてんき", "良い天気", "いい天気", Kind::kWord},
+          {"です", "です", "です"}};
+}
+
+}  // namespace
+
+TEST_F(ComposerTest, InsertSpokenTextWithBlocks) {
+  composer_->InsertCharacterPreedit("あ");
+  composer_->InsertSpokenText("きょうはいいてんきです", "今日はいい天気です",
+                              Blocks());
+  EXPECT_EQ(Spans(*composer_), "1:今日は|良い天気|です");
+  const SpokenSpan span = composer_->CreateComposerData().spoken_spans()[0];
+  EXPECT_EQ(span.source, SpokenSpan::Source::kVoice);
+  EXPECT_EQ(span.reading, "きょうはいいてんきです");
+  EXPECT_EQ(span.value, "今日はいい天気です");
+  // Blocks that do not make up the text are not kept.
+  composer_->InsertSpokenText("あめ", "雨", Blocks());
+  EXPECT_EQ(Spans(*composer_), "1:今日は|良い天気|です 12:雨");
+  // A completion: one, as given.
+  composer_->InsertSpokenText("ね", "ね", {}, SpokenSpan::Source::kCompletion);
+  EXPECT_EQ(composer_->CreateComposerData().spoken_spans()[2].source,
+            SpokenSpan::Source::kCompletion);
+}
+
+TEST_F(ComposerTest, DeleteRangeKeepsTheOtherBlocks) {
+  composer_->InsertCharacterPreedit("あ");
+  composer_->InsertSpokenText("きょうはいいてんきです", "今日はいい天気です",
+                              Blocks());
+  composer_->InsertCharacterPreedit("ね");
+  // A commit of what is before the second block: the first is gone, the
+  // rest moves.
+  composer_->DeleteRange(0, 5);
+  EXPECT_EQ(composer_->GetStringForPreedit(), "いいてんきですね");
+  EXPECT_EQ(Spans(*composer_), "0:良い天気|です");
+  // Into the first block: it is gone, the next stays.
+  composer_->DeleteRange(0, 2);
+  EXPECT_EQ(Spans(*composer_), "3:です");
+  // The whole of it.
+  composer_->DeleteRange(0, 6);
+  EXPECT_EQ(Spans(*composer_), "");
+}
+
+TEST_F(ComposerTest, EditsInsideSpokenText) {
+  composer_->InsertSpokenText("きょうはいいてんきです", "今日はいい天気です",
+                              Blocks());
+  // A deletion inside a block: the block is gone; the span is cut there.
+  composer_->MoveCursorTo(6);  // きょうはいい|てんきです
+  composer_->Backspace();
+  EXPECT_EQ(Spans(*composer_), "0:今日は 8:です");
+  // Typing between two blocks: both stay, moved apart.
+  composer_->Reset();
+  composer_->InsertSpokenText("きょうはいいてんきです", "今日はいい天気です",
+                              Blocks());
+  composer_->MoveCursorTo(4);  // きょうは|いいてんきです
+  composer_->InsertCharacterPreedit("とても");
+  EXPECT_EQ(composer_->GetStringForPreedit(),
+            "きょうはとてもいいてんきです");
+  EXPECT_EQ(Spans(*composer_), "0:今日は 7:良い天気|です");
+  // Typing inside a block: it is gone.
+  composer_->MoveCursorTo(9);  // きょうはとてもいい|てんきです
+  composer_->InsertCharacterPreedit("お");
+  EXPECT_EQ(Spans(*composer_), "0:今日は 13:です");
+  // Delete before a block moves it.
+  composer_->MoveCursorTo(4);
+  composer_->Delete();
+  EXPECT_EQ(Spans(*composer_), "0:今日は 12:です");
+}
+
+TEST_F(ComposerTest, BackspaceFromTheEndIntoSpokenText) {
+  composer_->InsertSpokenText("きょうはいいてんきです", "今日はいい天気です",
+                              Blocks());
+  // Into the last block from the end: it stays, cut where it is shown.
+  composer_->Backspace();
+  EXPECT_EQ(composer_->GetStringForPreedit(), "きょうはいいてんきで");
+  EXPECT_EQ(Spans(*composer_), "0:今日は|良い天気|です");
+  // Past it: gone; into the one before, which stays.
+  composer_->Backspace();
+  EXPECT_EQ(Spans(*composer_), "0:今日は|良い天気");
+  composer_->Backspace();
+  EXPECT_EQ(composer_->GetStringForPreedit(), "きょうはいいてん");
+  EXPECT_EQ(Spans(*composer_), "0:今日は|良い天気");
 }
 
 TEST_F(ComposerTest, InsertCharacterPreedit) {

@@ -41,8 +41,10 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
+#include "composer/composer.h"
 #include "converter/inner_segment.h"
 #include "dictionary/dictionary_token.h"
+#include "live/voice_segments.h"
 #include "prediction/result.h"
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
@@ -308,6 +310,64 @@ TEST(ZenzSupplementalModelTest, DictionaryWordsAtTheBasesSegments) {
     ASSERT_TRUE(other.has_value());
     EXPECT_NE(other->value.rfind("歩ちゃん", 0), 0) << other->value;
   }
+}
+
+// With a real model: a voice result's blocks are shown as they are, each a
+// span of its own, not the model's (voice_segments.md V6), in the live
+// display (without waiting) and the conversion; the model converts what is
+// typed around them, and the learned bias does not touch them either.
+TEST(ZenzSupplementalModelTest, VoiceBlocksAsTheyAre) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  zenz->SetUpdateCallback([] {});
+  zenz->SetLearnedBias(WordBias("あゆみ", "歩"));
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  composer::ComposerData data = composer::Composer().CreateComposerData();
+  composer::SpokenSpan spoken{0, "あゆみちゃんが", "あゆみちゃんが"};
+  spoken.segments = {
+      {"あゆみ", "亜由美", "あゆみ", live::VoiceSegment::Kind::kWord},
+      {"ちゃんが", "ちゃんが", "ちゃんが"}};
+  data.set_spoken_spans({spoken});
+  const ConversionRequest conversion = ConversionRequestBuilder()
+                                           .SetComposerData(std::move(data))
+                                           .SetConfig(config::Config())
+                                           .SetRequest(request)
+                                           .Build();
+  auto spans = [](const prediction::Result& result) {
+    std::string out;
+    for (const auto& segment : result.inner_segments()) {
+      if (!out.empty()) out += "|";
+      out += std::string(segment.GetValue());
+    }
+    return out;
+  };
+  const std::optional<prediction::Result> converted =
+      zenz->LiveConvert(conversion, AyumiBase("あゆみ"));
+  ASSERT_TRUE(converted.has_value());
+  EXPECT_EQ(spans(*converted).rfind("亜由美|ちゃんが|", 0), 0)
+      << spans(*converted);
+  // Those 7 characters are not the model's.
+  ASSERT_GE(converted->model_unwritten.size(), 7);
+  for (size_t i = 0; i < 7; ++i) EXPECT_TRUE(converted->model_unwritten[i]);
+  std::optional<prediction::Result> shown;
+  for (int i = 0; i < 600 && !shown.has_value(); ++i) {
+    shown = zenz->LiveDisplay(conversion, AyumiBase("あゆみ"), /*start=*/true);
+    if (!shown.has_value()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+  ASSERT_TRUE(shown.has_value());
+  EXPECT_EQ(spans(*shown).rfind("亜由美|ちゃんが|", 0), 0) << spans(*shown);
 }
 
 // With a real model ($MOZC_ZENZ_TEST_MODEL, e.g. zenz-xsmall.gguf): first

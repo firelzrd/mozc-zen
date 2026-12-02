@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -34,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -749,8 +751,32 @@ bool Composer::ProcessCompositionInput(CompositionInput input) {
     return false;
   }
 
+  const size_t length = composition_.GetLength();
+  const size_t position = position_;
+  std::string before;
+  if (!spoken_spans_.empty()) before = GetStringForPreedit();
   position_ = composition_.InsertInput(position_, std::move(input));
   is_new_input_ = false;
+  if (!spoken_spans_.empty()) {
+    // The characters before and after the cursor that did not change (the
+    // romaji being typed may change the one before it).
+    const std::string after = GetStringForPreedit();
+    const std::vector<std::string> a = Util::SplitStringToUtf8Chars(before);
+    const std::vector<std::string> b = Util::SplitStringToUtf8Chars(after);
+    size_t prefix = 0;
+    while (prefix < position && prefix < a.size() && prefix < b.size() &&
+           a[prefix] == b[prefix]) {
+      ++prefix;
+    }
+    size_t suffix = 0;
+    while (suffix + position < length && suffix < a.size() - prefix &&
+           suffix < b.size() - prefix &&
+           a[a.size() - 1 - suffix] == b[b.size() - 1 - suffix]) {
+      ++suffix;
+    }
+    EditSpokenSpans(prefix, a.size() - suffix - prefix,
+                    b.size() - suffix - prefix, a.size());
+  }
   return true;
 }
 
@@ -791,13 +817,75 @@ void Composer::InsertCharacterPreedit(const absl::string_view input) {
 }
 
 void Composer::InsertSpokenText(const absl::string_view reading,
-                                const absl::string_view value) {
+                                const absl::string_view value,
+                                std::vector<live::VoiceSegment> segments,
+                                const SpokenSpan::Source source) {
   if (reading.empty()) return;
   MoveCursorToEnd();
   const size_t start = Util::CharsLen(GetQueryForPrediction());
   InsertCharacterPreedit(reading);
-  spoken_spans_.push_back(
-      {start, std::string(reading), std::string(value.empty() ? reading : value)});
+  SpokenSpan span{start, std::string(reading),
+                  std::string(value.empty() ? reading : value), source};
+  // The blocks only where they make up the text (V1, V2).
+  std::string readings, asr;
+  for (const live::VoiceSegment& segment : segments) {
+    readings += segment.reading;
+    asr += segment.asr;
+  }
+  if (readings == span.reading && asr == span.value) {
+    span.segments = std::move(segments);
+  }
+  spoken_spans_.push_back(std::move(span));
+}
+
+void Composer::EditSpokenSpans(const size_t pos, const size_t removed,
+                               const size_t inserted, const size_t length) {
+  if (spoken_spans_.empty() || (removed == 0 && inserted == 0)) return;
+  // A deletion from the end into spoken text: the block it reaches into is
+  // cut where it is shown (the supplemental model's TruncateToReading), the
+  // blocks past the end are gone.
+  const bool from_end = inserted == 0 && pos + removed >= length;
+  const size_t end = pos + removed;
+  // Each block of each span (the whole span if it has none) is kept, moved
+  // with the text after the edit, or gone where the edit touches it (also
+  // an insertion inside it, not at its edge). Kept blocks next to each
+  // other on the same side of the edit stay one span.
+  std::vector<SpokenSpan> edited;
+  for (const SpokenSpan& span : spoken_spans_) {
+    std::vector<live::VoiceSegment> units = span.segments;
+    if (units.empty()) units.push_back({span.reading, span.value, span.value});
+    std::optional<SpokenSpan> open;
+    int open_side = 0;  // -1: before the edit, +1: after it
+    auto close = [&] {
+      if (open.has_value()) edited.push_back(*std::move(open));
+      open.reset();
+    };
+    size_t at = span.start;
+    for (const live::VoiceSegment& unit : units) {
+      const size_t b = at;
+      const size_t e = at + Util::CharsLen(unit.reading);
+      at = e;
+      int side = 0;
+      size_t start = b;
+      if (e <= pos) {
+        side = -1;
+      } else if (b >= end && (removed > 0 || b >= pos)) {
+        side = +1;
+        start = b + inserted - removed;
+      } else if (from_end && b < pos) {
+        side = -1;  // cut where it is shown
+      }
+      if (side == 0 || side != open_side) close();
+      open_side = side;
+      if (side == 0) continue;
+      if (!open.has_value()) open = SpokenSpan{start, "", "", span.source};
+      open->reading += unit.reading;
+      open->value += unit.asr;
+      if (!span.segments.empty()) open->segments.push_back(unit);
+    }
+    close();
+  }
+  spoken_spans_ = std::move(edited);
 }
 
 // Note: This method is only for test.
@@ -936,31 +1024,35 @@ bool Composer::InsertCharacterKeyEvent(const commands::KeyEvent& key) {
 }
 
 void Composer::DeleteAt(size_t pos) {
+  const size_t length = composition_.GetLength();
   composition_.DeleteAt(pos);
   // Adjust cursor position for composition mode.
   if (position_ > pos) {
     position_--;
   }
+  EditSpokenSpans(pos, length - composition_.GetLength(), 0, length);
 }
 
 void Composer::Delete() {
+  const size_t length = composition_.GetLength();
+  const size_t pos = position_;
   position_ = composition_.DeleteAt(position_);
   UpdateInputMode();
+  EditSpokenSpans(pos, length - composition_.GetLength(), 0, length);
 }
 
 void Composer::DeleteRange(size_t pos, size_t length) {
+  // Spoken text after the range moves with the text; of a voice result,
+  // the blocks the range touches are gone and the others stay
+  // (voice_segments.md §5 ⑥).
+  const size_t old_length = composition_.GetLength();
   for (int i = 0; i < length && pos < composition_.GetLength(); ++i) {
-    DeleteAt(pos);
+    composition_.DeleteAt(pos);
+    if (position_ > pos) --position_;
   }
-  // Spoken text after the range moves with the text; inside it is gone.
-  std::erase_if(spoken_spans_, [&](SpokenSpan& span) {
-    const size_t end = span.start + Util::CharsLen(span.reading);
-    if (span.start >= pos + length) {
-      span.start -= length;
-      return false;
-    }
-    return end > pos;
-  });
+  // As a whole, not as a deletion from the end.
+  EditSpokenSpans(pos, old_length - composition_.GetLength(), 0,
+                  old_length + 1);
 }
 
 void Composer::EditErase() {
@@ -989,7 +1081,10 @@ void Composer::Backspace() {
   UpdateInputMode();
 
   // Delete 'character to be deleted'
+  const size_t length = composition_.GetLength();
+  const size_t pos = position_;
   position_ = composition_.DeleteAt(position_);
+  EditSpokenSpans(pos, length - composition_.GetLength(), 0, length);
 }
 
 void Composer::MoveCursorLeft() {

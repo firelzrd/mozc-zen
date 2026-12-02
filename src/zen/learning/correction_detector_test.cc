@@ -73,7 +73,9 @@ const FakeUserDictionary& Dictionary() {
 CommitRecord::Shown Shown(const char* reading, const char* surface,
                           bool model = true) {
   return {reading, surface,
-          std::vector<bool>(Util::CharsLen(surface), model)};
+          std::vector<live::Writer>(
+              Util::CharsLen(surface),
+              model ? live::Writer::kModel : live::Writer::kOther)};
 }
 
 CommitRecord::Committed Committed(const char* reading, const char* surface,
@@ -180,7 +182,7 @@ TEST(CorrectionDetectorTest, NothingWhereACharacterIsNotTheModels) {
 
   // Only the last character not the model's: the span touches it.
   record.shown = {Shown("きかいを", "機会を")};
-  record.shown[0].by_model.back() = false;
+  record.shown[0].writer.back() = live::Writer::kOther;
   EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 
   // Not the model's next to it: only the span that touches it is left out.
@@ -191,7 +193,7 @@ TEST(CorrectionDetectorTest, NothingWhereACharacterIsNotTheModels) {
 
   // Provenance of another length: none of it.
   record.shown = {Shown("きかいを", "機会を")};
-  record.shown[0].by_model.pop_back();
+  record.shown[0].writer.pop_back();
   record.committed = {Committed("きかいを", "機械を")};
   EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 }

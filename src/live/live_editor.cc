@@ -211,26 +211,105 @@ void LiveEditor::StartMoving(std::vector<Span> shown, std::string left,
   focus_ = direction < 0 ? blocks_.size() - 1 : 0;
 }
 
+bool LiveEditor::RestReplaceable() const {
+  for (size_t i = focus_ + 1; i < blocks_.size(); ++i) {
+    if (blocks_[i].origin != Origin::kMachine && !IsVoice(blocks_[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void LiveEditor::ConvertRest() {
   const size_t rest = focus_ + 1;
-  if (rest >= blocks_.size()) return;
-  for (size_t i = rest; i < blocks_.size(); ++i) {
-    if (blocks_[i].origin != Origin::kMachine) return;
-  }
+  if (rest >= blocks_.size() || !RestReplaceable()) return;
   FillFromReference();
+  // The voice blocks are shown as they are: converted around (V6).
+  std::vector<FixedSpan> fixed;
+  bool machine = false;
+  size_t pos = 0;
+  for (size_t i = rest; i < blocks_.size(); ++i) {
+    if (IsVoice(blocks_[i])) {
+      fixed.push_back({pos, blocks_[i].reading, blocks_[i].display});
+    } else {
+      machine = true;
+    }
+    pos += Len(blocks_[i].reading);
+  }
+  if (!machine) return;  // nothing to convert
   display_reading_ = JoinReadings(blocks_, rest);
-  display_id_ = Ask(Request::kDisplay, LeftOf(rest), display_reading_);
+  display_id_ = Ask(Request::kDisplay, LeftOf(rest), display_reading_,
+                    std::move(fixed));
 }
 
 uint64_t LiveEditor::Ask(const Request::Kind kind, std::string left,
-                         std::string reading) {
+                         std::string reading, std::vector<FixedSpan> fixed,
+                         const bool words_first) {
   Request request;
   request.id = ++next_id_;
   request.kind = kind;
   request.left = std::move(left);
   request.reading = std::move(reading);
+  request.fixed = std::move(fixed);
+  request.words_first = words_first;
   requests_.push_back(std::move(request));
   return next_id_;
+}
+
+std::optional<std::vector<Span>> LiveEditor::KeepVoice(
+    const std::vector<Span>& spans) const {
+  // The voice blocks after the focus, where they are in the rest.
+  struct Voice {
+    size_t begin, end;
+    const Span* block;
+  };
+  std::vector<Voice> voice;
+  size_t pos = 0;
+  for (size_t i = focus_ + 1; i < blocks_.size(); ++i) {
+    const size_t length = Len(blocks_[i].reading);
+    if (IsVoice(blocks_[i])) voice.push_back({pos, pos + length, &blocks_[i]});
+    pos += length;
+  }
+  if (voice.empty()) return spans;
+  std::vector<Span> kept;
+  size_t v = 0;
+  size_t at = 0;
+  for (const Span& span : spans) {
+    const size_t begin = at;
+    const size_t end = at + Len(span.reading);
+    at = end;
+    while (v < voice.size() && voice[v].end <= begin) ++v;
+    if (v < voice.size() && begin < voice[v].end && end > voice[v].begin) {
+      // Over a voice block: the block, as it is.
+      if (begin < voice[v].begin || end > voice[v].end) return std::nullopt;
+      if (begin == voice[v].begin) kept.push_back(*voice[v].block);
+      continue;
+    }
+    kept.push_back(span);
+  }
+  return kept;
+}
+
+std::optional<std::string> LiveEditor::ShownBefore(const size_t index) const {
+  if (index >= blocks_.size() || JoinReadings(reference_) != Reading()) {
+    return std::nullopt;
+  }
+  size_t begin = 0;
+  for (size_t i = 0; i < index; ++i) begin += Len(blocks_[i].reading);
+  const size_t end = begin + Len(blocks_[index].reading);
+  std::string shown;
+  bool voice = false;
+  size_t pos = 0;
+  for (const Span& span : reference_) {
+    const size_t b = pos;
+    pos += Len(span.reading);
+    if (pos <= begin || b >= end) continue;
+    if (b < begin || pos > end) return std::nullopt;  // not exactly
+    shown += span.display;
+    voice = voice || IsVoice(span);
+  }
+  if (!voice || pos < end) return std::nullopt;
+  return shown;
 }
 
 std::vector<Request> LiveEditor::TakeRequests() {
@@ -240,9 +319,7 @@ std::vector<Request> LiveEditor::TakeRequests() {
 }
 
 bool LiveEditor::HasInterimRest() const {
-  for (size_t i = focus_ + 1; i < blocks_.size(); ++i) {
-    if (blocks_[i].origin != Origin::kMachine) return false;
-  }
+  if (!RestReplaceable()) return false;
   for (size_t i = focus_ + 1; i < blocks_.size(); ++i) {
     if (blocks_[i].interim) return true;
   }
@@ -264,12 +341,14 @@ bool LiveEditor::OnDisplay(const uint64_t id, std::vector<Span> spans) {
     ApproximateInterim(std::move(spans));
     return Shown() != before;
   }
+  // The voice blocks stay as they are, whatever the result has there (V6).
+  std::optional<std::vector<Span>> kept = KeepVoice(spans);
+  if (!kept.has_value()) return false;
+  spans = *std::move(kept);
   FillOriginal(spans);
   MergeKana(spans);
   if (phase_ == Phase::kCutting) {
-    for (size_t i = rest; i < blocks_.size(); ++i) {
-      if (blocks_[i].origin != Origin::kMachine) return false;
-    }
+    if (!RestReplaceable()) return false;
     UpdateReference(spans);
     blocks_.resize(rest);
     for (Span& span : spans) blocks_.push_back(std::move(span));
@@ -287,7 +366,16 @@ void LiveEditor::AskCandidates(const bool choose, const int direction) {
   pending.choose = choose;
   pending.direction = direction;
   pending.from_cutting = phase_ == Phase::kCutting;
-  pending.id = Ask(Request::kCandidates, LeftOf(focus_), pending.reading);
+  if (pending.from_cutting) {
+    // A block made over voice blocks: what they showed first (Space does
+    // not change it on its own, voice_segments.md §5 ⑥).
+    pending.shown = ShownBefore(focus_);
+  } else {
+    pending.asr = blocks_[focus_].asr;
+  }
+  pending.id =
+      Ask(Request::kCandidates, LeftOf(focus_), pending.reading, {},
+          /*words_first=*/blocks_[focus_].origin == Origin::kWord);
   pending_candidates_ = std::move(pending);
 }
 
@@ -304,6 +392,13 @@ void LiveEditor::OnCandidates(const uint64_t id,
   }
   Span& block = blocks_[pending.block];
   if (candidates.empty()) candidates.push_back(block.reading);
+  // `value` the `index`th candidate (moved there if listed).
+  auto put = [&candidates](const std::string& value, size_t index) {
+    std::erase(candidates, value);
+    candidates.insert(candidates.begin() + std::min(index, candidates.size()),
+                      value);
+  };
+  if (pending.shown.has_value()) put(*pending.shown, 0);
   if (!pending.choose) {
     // Fixing the block left as its reading: its best candidate.
     block.display = candidates.front();
@@ -311,19 +406,18 @@ void LiveEditor::OnCandidates(const uint64_t id,
     return;
   }
   if (phase_ != Phase::kChoosing || focus_ != pending.block) return;
-  candidates_ = std::move(candidates);
   if (!pending.from_cutting) {
     // What is shown is the first candidate, as with Space under live
     // conversion (EngineConverter::PredictForLiveConversion), even if the
-    // conversion did not find it; the cycle goes on from it.
-    const auto it =
-        std::find(candidates_.begin(), candidates_.end(), block.display);
-    if (it == candidates_.end()) {
-      candidates_.insert(candidates_.begin(), block.display);
-    } else {
-      std::rotate(candidates_.begin(), it, it + 1);
+    // conversion did not find it; the cycle goes on from it. A voice
+    // block's text as recognized is the second (one Space goes back to it,
+    // voice_segments.md §5 ⑤).
+    put(block.display, 0);
+    if (!pending.asr.empty() && pending.asr != block.display) {
+      put(pending.asr, 1);
     }
   }
+  candidates_ = std::move(candidates);
   const int size = static_cast<int>(candidates_.size());
   if (pending.from_cutting) {
     candidate_ = pending.direction > 0 ? 0 : size - 1;
@@ -338,7 +432,10 @@ void LiveEditor::OnCandidates(const uint64_t id,
 void LiveEditor::FillFromReference() {
   if (reference_.empty() || JoinReadings(reference_) != Reading()) return;
   std::vector<Span> spans = reference_;
-  for (Span& span : spans) span.interim = true;  // another context
+  for (Span& span : spans) {
+    // Another context; but a voice block is as it was.
+    if (!IsVoice(span)) span.interim = true;
+  }
   ReplaceInterimWith(SliceRest(spans, JoinReadings(blocks_, focus_ + 1)));
 }
 
@@ -371,6 +468,7 @@ namespace {
 void ShowAsReading(Span& block) {
   block.display = block.reading;
   block.origin = Origin::kMachine;
+  block.asr.clear();
 }
 
 }  // namespace
@@ -707,7 +805,12 @@ void LiveEditor::FillOriginal(const std::vector<Span>& spans) {
 
 void LiveEditor::ApproximateInterim(std::vector<Span> spans) {
   if (!HasInterimRest() || spans.empty()) return;
-  for (Span& span : spans) span.interim = true;  // another context
+  for (Span& span : spans) {
+    // Another context; nothing of it is a voice block.
+    span.interim = true;
+    span.origin = Origin::kMachine;
+    span.asr.clear();
+  }
   ReplaceInterimWith(SliceRest(spans, JoinReadings(blocks_, focus_ + 1)));
 }
 void LiveEditor::ReplaceInterimWith(const std::vector<Span>& spans) {

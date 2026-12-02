@@ -128,6 +128,28 @@ mozc_cc_binary(
 )
 
 mozc_cc_binary(
+    name = "voice_eval_main",
+    testonly = True,
+    srcs = ["voice_eval_main.cc"],
+    deps = [
+        "//base:system_util",
+        "//base:util",
+        "//base/file:temp_dir",
+        "//base/strings:japanese",
+        "//converter:converter_interface",
+        "//data_manager/oss:oss_data_manager",
+        "//engine",
+        "//engine:modules",
+        "//engine:voice_segmenter",
+        "//live:voice_segments",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_binary(
     name = "chunk_eval_main",
     testonly = True,
     srcs = ["chunk_eval_main.cc"],

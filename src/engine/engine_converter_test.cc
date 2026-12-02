@@ -1522,9 +1522,11 @@ std::string ShownText(const CommitRecord& record) {
   for (const CommitRecord::Shown& s : record.shown) {
     if (!out.empty()) out += "|";
     out += s.reading + ":" + s.surface;
-    if (!s.by_model.empty()) {
+    if (!s.writer.empty()) {
       out += "/";
-      for (const bool b : s.by_model) out += b ? "1" : "0";
+      for (const live::Writer w : s.writer) {
+        out += w == live::Writer::kModel ? "1" : "0";
+      }
     }
   }
   return out;
@@ -1630,6 +1632,39 @@ TEST_F(EngineConverterTest, NothingHandedWithoutAConversion) {
   converter.CommitPreedit(*composer_, Context::default_instance());
 }
 
+// Mozc Zen (voice_segments.md §5 ④): without a supplemental model, the
+// live editor's display converts around what is shown as it is (a voice
+// block), each piece with what comes before it as the context.
+TEST_F(EngineConverterTest, LiveDisplayAroundFixedParts) {
+  auto mock_converter = std::make_shared<MockConverter>();
+  EngineConverter converter(mock_converter, request_, config_);
+  std::vector<std::pair<std::string, std::string>> asked;  // left, key
+  EXPECT_CALL(*mock_converter, StartConversion(_, _))
+      .WillRepeatedly([&](const ConversionRequest& request,
+                          Segments* segments) {
+        asked.emplace_back(request.context().preceding_text(), request.key());
+        segments->Clear();
+        Segment* segment = segments->add_segment();
+        segment->set_key(request.key());
+        converter::Candidate* candidate = segment->add_candidate();
+        candidate->key = request.key();
+        candidate->value = request.key() == "わたしの" ? "私の" : "中野です";
+        return true;
+      });
+  live::ConversionProvider* provider = converter.GetLiveProvider();
+  const std::optional<std::vector<live::Span>> spans = provider->Display(
+      "前", "わたしのなまえはなかのです", {{4, "なまえは", "ナマエは"}});
+  ASSERT_TRUE(spans.has_value());
+  std::string shown;
+  for (const live::Span& span : *spans) {
+    if (!shown.empty()) shown += "|";
+    shown += span.reading + ":" + span.display;
+  }
+  EXPECT_EQ(shown, "わたしの:私の|なまえは:ナマエは|なかのです:中野です");
+  EXPECT_EQ(asked, (std::vector<std::pair<std::string, std::string>>{
+                       {"前", "わたしの"}, {"前私のナマエは", "なかのです"}}));
+}
+
 // The live editor's blocks are committed as a conversion: Mozc learns them
 // (FinishConversion) after zenz's learning takes the record, and they are
 // the history of what follows.
@@ -1641,7 +1676,8 @@ TEST_F(EngineConverterTest, CommitLiveBlocks) {
   EngineConverter converter(mock_converter, request_, config_);
   CommitRecord record;
   record.source = CommitRecord::Source::kLiveEditor;
-  record.shown = {{"きかいを", "機会を", {true, true, true}}};
+  record.shown = {{"きかいを", "機会を",
+                   std::vector<live::Writer>(3, live::Writer::kModel)}};
   record.committed = {{"きかい", "機械", true}};
   record.following = "を";
   CommitRecord learned;

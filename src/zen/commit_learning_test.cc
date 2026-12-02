@@ -44,6 +44,7 @@
 
 #include "absl/strings/string_view.h"
 #include "composer/key_parser.h"
+#include "config/config_handler.h"
 #include "converter/attribute.h"
 #include "converter/inner_segment.h"
 #include "data_manager/testing/mock_data_manager.h"
@@ -274,6 +275,10 @@ TEST_F(CommitLearningTest, EnterOnWhatWasShownTeachesNothing) {
 }
 
 TEST_F(CommitLearningTest, TheLiveEditorsBlock) {
+  // Enter commits up to the block (zen_config.enter_commits_to_block).
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.mutable_zen_config()->set_enter_commits_to_block(true);
+  SetConfig(config);
   ASSERT_EQ(Preedit(Type("kikaiwo")), "機会を");
   // The cut before を, and the block converted.
   ASSERT_EQ(Preedit(Key("Shift Left")), "きかいを");

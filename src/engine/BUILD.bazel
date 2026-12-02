@@ -106,6 +106,7 @@ mozc_cc_library(
     name = "commit_record",
     hdrs = ["commit_record.h"],
     visibility = ["//:__subpackages__"],
+    deps = ["//live:live_editor"],
 )
 
 mozc_cc_library(
@@ -410,6 +411,56 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_library(
+    name = "voice_segmenter",
+    srcs = ["voice_segmenter.cc"],
+    hdrs = ["voice_segmenter.h"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//base/strings:unicode",
+        "//converter:converter_interface",
+        "//converter:segments",
+        "//dictionary:dictionary_interface",
+        "//live:voice_segments",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "voice_segmenter_test",
+    srcs = ["voice_segmenter_test.cc"],
+    deps = [
+        ":engine",
+        ":modules",
+        ":voice_segmenter",
+        "//converter:converter_interface",
+        "//data_manager/testing:mock_data_manager",
+        "//live:voice_segments",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+    ],
+)
+
+mozc_cc_test(
+    name = "voice_dict_cases_test",
+    size = "large",
+    srcs = ["voice_dict_cases_test.cc"],
+    data = ["//data/test/voice_segments:voice_dict_cases.tsv"],
+    deps = [
+        ":engine",
+        ":modules",
+        ":voice_segmenter",
+        "//converter:converter_interface",
+        "//data_manager/oss:oss_data_manager",
+        "//live:voice_segments",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
 mozc_cc_test(
     name = "engine_benchmark_test",
     srcs = ["engine_benchmark_test.cc"],
@@ -440,6 +491,7 @@ mozc_cc_library(
         "//composer",
         "//live:live_driver",
         "//live:live_editor",
+        "//live:voice_segments",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
         "//transliteration",
@@ -458,6 +510,8 @@ mozc_cc_library(
         ":commit_record",
         ":engine_converter_interface",
         ":engine_output",
+        ":voice_segmenter",
+        "//converter:inner_segment",
         "//base:port",
         "//base:text_normalizer",
         "//base:util",

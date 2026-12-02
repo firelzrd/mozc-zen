@@ -54,6 +54,27 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "voice_segments",
+    srcs = ["voice_segments.cc"],
+    hdrs = ["voice_segments.h"],
+    deps = [
+        "//base:util",
+        "//base/strings:unicode",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "voice_segments_test",
+    srcs = ["voice_segments_test.cc"],
+    deps = [
+        ":voice_segments",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_library(
     name = "live_driver",
     srcs = ["live_driver.cc"],
     hdrs = ["live_driver.h"],

@@ -31,6 +31,7 @@
 #include "live/live_driver.h"
 #include "live/live_editor.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -38,6 +39,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "base/util.h"
 #include "testing/gunit.h"
 
@@ -46,28 +48,59 @@ namespace live {
 namespace {
 
 // Converts by a small table of words (longest first), other characters as
-// they are; "ready" decides whether Display has its result at once.
+// they are; "ready" decides whether Display has its result at once. The
+// fixed parts are kept as asked only with "keep_fixed" (the editor must keep
+// its voice blocks either way).
 class FakeProvider : public ConversionProvider {
  public:
-  std::optional<std::vector<Span>> Display(const std::string& left,
-                                           const std::string& reading) override {
+  std::optional<std::vector<Span>> Display(
+      const std::string& left, const std::string& reading,
+      const std::vector<FixedSpan>& fixed) override {
     ++display_calls;
+    last_fixed = fixed;
     if (!ready) return std::nullopt;
-    return Convert(reading);
+    return ConvertAround(reading, fixed);
   }
-  std::optional<std::vector<Span>> Peek(const std::string& left,
-                                        const std::string& reading) override {
+  std::optional<std::vector<Span>> Peek(
+      const std::string& left, const std::string& reading,
+      const std::vector<FixedSpan>& fixed) override {
     if (!ready && !peek_ready) return std::nullopt;
-    return Convert(reading);
+    return ConvertAround(reading, fixed);
   }
   std::vector<std::string> Candidates(const std::string& left,
-                                      const std::string& reading) override {
+                                      const std::string& reading,
+                                      const bool words_first) override {
     std::string top;
     for (const Span& span : Convert(reading)) top += span.display;
     std::vector<std::string> out = {top};
     if (top != reading) out.push_back(reading);
     out.push_back(reading + "*");
+    // The user dictionary's word of the reading, first when asked.
+    if (const auto it = user_words.find(reading); it != user_words.end()) {
+      out.insert(words_first ? out.begin() : out.end(), it->second);
+    }
     return out;
+  }
+
+  std::vector<Span> ConvertAround(const std::string& reading,
+                                  const std::vector<FixedSpan>& fixed) const {
+    if (!keep_fixed) return Convert(reading);
+    std::vector<Span> spans;
+    size_t pos = 0;
+    for (const FixedSpan& f : fixed) {
+      if (f.start > pos) {
+        for (Span& s : Convert(
+                 std::string(Util::Utf8SubString(reading, pos, f.start - pos)))) {
+          spans.push_back(std::move(s));
+        }
+      }
+      spans.push_back({f.reading, f.display, Origin::kMachine});
+      pos = f.start + Util::CharsLen(f.reading);
+    }
+    for (Span& s : Convert(std::string(Util::Utf8SubString(reading, pos)))) {
+      spans.push_back(std::move(s));
+    }
+    return spans;
   }
 
   std::vector<Span> Convert(const std::string& reading) const {
@@ -104,11 +137,23 @@ class FakeProvider : public ConversionProvider {
       {"は", "は"},     {"なかの", "中野"}, {"です", "です"},
       {"けん", "県"},   {"こう", "校"},     {"けんこう", "健康"},
       {"しの", "死の"}};
+  std::map<std::string, std::string> user_words;
   bool ready = true;
+  bool keep_fixed = true;
   // Displays asked for before are ready (Peek()), the latest not.
   bool peek_ready = false;
   int display_calls = 0;
+  std::vector<FixedSpan> last_fixed;
 };
+
+// A voice block (voice_segments.md): as recognized, or a user dictionary
+// word put on it.
+Span Voice(const std::string& reading, const std::string& display,
+           const std::string& asr = "") {
+  Span span{reading, display, asr.empty() ? Origin::kSpoken : Origin::kWord};
+  span.asr = asr.empty() ? display : asr;
+  return span;
+}
 
 std::string Joined(const LiveEditor& editor) {
   std::string out;
@@ -419,7 +464,7 @@ std::string SpansText(const std::vector<Span>& spans) {
 TEST_F(LiveEditorTest, TheOriginalIsWhatWasShownBeforeAnyChange) {
   std::vector<Span> shown = provider_.Convert("けんこうです");
   for (Span& span : shown) {
-    span.by_model.assign(Util::CharsLen(span.display), true);
+    span.writer.assign(Util::CharsLen(span.display), Writer::kModel);
   }
   editor_.Start(shown, "", 2);
   driver_.Run(false);
@@ -428,7 +473,8 @@ TEST_F(LiveEditorTest, TheOriginalIsWhatWasShownBeforeAnyChange) {
   ASSERT_TRUE(Convert(+1));
   EXPECT_EQ(Joined(editor_), "県|校|です");
   EXPECT_EQ(SpansText(editor_.Original()), "けんこう:健康|です:です");
-  EXPECT_EQ(editor_.Original()[0].by_model, std::vector<bool>(2, true));
+  EXPECT_EQ(editor_.Original()[0].writer,
+            std::vector<Writer>(2, Writer::kModel));
 
   const LiveEditor::Committed first = Commit();
   EXPECT_EQ(first.text, "県");
@@ -511,6 +557,97 @@ TEST_F(LiveEditorTest, EnterOnceCommitsAllThatIsShown) {
 
 // Random keys: after each, the rules hold, a non-editing operation changes
 // nothing but what a refresh may, and committing all gives what is shown.
+// What the composer had (typed なかのです after a voice result わたしの /
+// ナマエは, its second block a user dictionary word on 名前は).
+std::vector<Span> WithVoice(FakeProvider& provider) {
+  std::vector<Span> shown = {Voice("わたしの", "わたしの"),
+                             Voice("なまえは", "ナマエは", "名前は")};
+  for (Span& span : provider.Convert("なかのです")) {
+    shown.push_back(std::move(span));
+  }
+  return shown;
+}
+
+// Voice blocks are shown as recognized: the display of the rest converts
+// around them (Request.fixed), and what comes back for them is not used,
+// whatever the provider writes there (V6).
+TEST_F(LiveEditorTest, VoiceBlocksStayAsRecognized) {
+  for (const bool keep_fixed : {true, false}) {
+    SCOPED_TRACE(keep_fixed);
+    provider_.keep_fixed = keep_fixed;
+    editor_.Start(WithVoice(provider_), "", 2);
+    driver_.Run(false);
+    reading_ = "わたしのなまえはなかのです";
+    Check();
+    // The cut inside the first block: it is the user's now; the rest of it
+    // is converted, the second block is not.
+    EXPECT_EQ(Joined(editor_), "わた|死の|ナマエは|中野|です");
+    EXPECT_EQ(provider_.last_fixed,
+              std::vector<FixedSpan>({{2, "なまえは", "ナマエは"}}));
+    EXPECT_EQ(editor_.blocks()[2].origin, Origin::kWord);
+    // The cut at the end of the first: the second as it was.
+    ASSERT_TRUE(MoveCut(+1, false));
+    ASSERT_TRUE(MoveCut(+1, false));
+    Check();
+    EXPECT_EQ(Joined(editor_), "わたしの|ナマエは|中野|です");
+    ASSERT_TRUE(MoveCut(+1, false));
+    EXPECT_EQ(Joined(editor_), "わたしのな|まえは|中野|です");
+    EXPECT_TRUE(provider_.last_fixed.empty());
+    editor_.Cancel();
+  }
+}
+
+// One Space on a voice block gives the text as recognized (§5 ⑤); the
+// candidates: what is shown, the text as recognized, the user dictionary's
+// words of the reading (a word block), then the others.
+TEST_F(LiveEditorTest, OneSpaceGoesBackToWhatWasRecognized) {
+  provider_.user_words["なまえは"] = "なまえ派";
+  editor_.StartMoving(WithVoice(provider_), "", +1);
+  driver_.Run(false);
+  reading_ = "わたしのなまえはなかのです";
+  ASSERT_TRUE(MoveBlock(+1));
+  ASSERT_TRUE(Convert(+1));
+  Check();
+  EXPECT_EQ(Joined(editor_), "わたしの|名前は|中野|です");
+  EXPECT_EQ(editor_.GetView().candidates,
+            std::vector<std::string>(
+                {"ナマエは", "名前は", "なまえ派", "なまえは", "なまえは*"}));
+  // Another candidate; moving away and back, the text as recognized is
+  // still the second.
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(Joined(editor_), "わたしの|なまえ派|中野|です");
+  ASSERT_TRUE(MoveBlock(+1));
+  ASSERT_TRUE(MoveBlock(-1));
+  EXPECT_EQ(editor_.blocks()[1].origin, Origin::kUser);
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(Joined(editor_), "わたしの|名前は|中野|です");
+  // A block as recognized (no word): its words are not put first.
+  ASSERT_TRUE(MoveBlock(-1));
+  ASSERT_TRUE(Convert(+1));
+  EXPECT_EQ(editor_.GetView().candidates,
+            std::vector<std::string>({"わたしの", "私の", "わたしの*"}));
+}
+
+// A block made by the cut over a voice block and typed text: shown as it
+// was first when Space is pressed, or when the cut is left (§5 ⑥).
+TEST_F(LiveEditorTest, ABlockOverVoiceKeepsWhatWasShown) {
+  editor_.Start(WithVoice(provider_), "", 13);
+  driver_.Run(false);
+  reading_ = "わたしのなまえはなかのです";
+  ASSERT_TRUE(Convert(+1));
+  Check();
+  EXPECT_EQ(Joined(editor_), "わたしのナマエは中野です");
+  EXPECT_EQ(editor_.GetView().candidates.front(), "わたしのナマエは中野です");
+  // Leaving the cut over the two voice blocks.
+  editor_.Cancel();
+  editor_.Start(WithVoice(provider_), "", 8);
+  driver_.Run(false);
+  ASSERT_TRUE(MoveBlock(+1));
+  Check();
+  EXPECT_EQ(Joined(editor_), "わたしのナマエは|中野|です");
+  EXPECT_EQ(editor_.blocks()[0].origin, Origin::kUser);
+}
+
 TEST_F(LiveEditorTest, RandomOperationsKeepTheRules) {
   RunRandomOperations(/*to_block=*/true);
 }
@@ -525,12 +662,45 @@ void LiveEditorTest::RunRandomOperations(const bool to_block) {
   std::mt19937 random(20261129);
   const std::vector<std::string> readings = {
       "わたしのなまえはなかのです", "けんこう", "なまえ"};
-  for (int round = 0; round < 300; ++round) {
+  // Voice blocks (voice_segments.md §9 5): the ones there are, as they
+  // were (V5, V6); only the user's operations on them change them.
+  const std::vector<Span> voice = {WithVoice(provider_)[0],
+                                   WithVoice(provider_)[1]};
+  auto voice_kept = [&] {
+    for (const Span& block : editor_.blocks()) {
+      if (!IsVoice(block)) continue;
+      EXPECT_TRUE(std::any_of(voice.begin(), voice.end(), [&](const Span& v) {
+        return v.reading == block.reading && v.display == block.display &&
+               v.origin == block.origin && v.asr == block.asr;
+      })) << block.reading << " " << block.display;
+    }
+  };
+  auto voice_blocks = [&] {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    for (const Span& block : editor_.blocks()) {
+      if (IsVoice(block)) out.push_back(absl::StrCat(pos, block.display));
+      pos += Util::CharsLen(block.reading);
+    }
+    return out;
+  };
+  for (int round = 0; round < 600; ++round) {
     editor_.Cancel();
     const std::string reading = readings[round % readings.size()];
     const size_t length = Util::CharsLen(reading);
-    StartWith(reading, random() % (length + 1));
+    if (round % 2 == 1) {
+      // After a voice result.
+      provider_.keep_fixed = random() % 2 == 0;
+      editor_.Start(WithVoice(provider_), "",
+                    random() % (Util::CharsLen(readings[0]) + 1));
+      driver_.Run(false);
+      reading_ = readings[0];
+      Check();
+    } else {
+      StartWith(reading, random() % (length + 1));
+    }
     for (int step = 0; step < 40 && editor_.active(); ++step) {
+      voice_kept();
       provider_.ready = random() % 2 == 0;
       const std::string before = editor_.Shown();
       const Phase phase = editor_.phase();
@@ -546,9 +716,12 @@ void LiveEditorTest::RunRandomOperations(const bool to_block) {
           break;
         case 3: {
           // Refresh: only the machine's blocks after the focus may change;
-          // while choosing only interim ones, after Enter none.
+          // while choosing only interim ones, after Enter none. The voice
+          // blocks stay (V6).
           const std::vector<Span> blocks = editor_.blocks();
+          const std::vector<std::string> voice_before = voice_blocks();
           Refresh();
+          EXPECT_EQ(voice_blocks(), voice_before);
           if (phase == Phase::kReviewing) {
             EXPECT_EQ(editor_.Shown(), before);
           }

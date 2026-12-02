@@ -236,11 +236,16 @@ class EngineConverter : public EngineConverterInterface,
                         CommitRecord record) override;
   // live::ConversionProvider
   std::optional<std::vector<live::Span>> Display(
-      const std::string& left, const std::string& reading) override;
+      const std::string& left, const std::string& reading,
+      const std::vector<live::FixedSpan>& fixed) override;
   std::optional<std::vector<live::Span>> Peek(
-      const std::string& left, const std::string& reading) override;
+      const std::string& left, const std::string& reading,
+      const std::vector<live::FixedSpan>& fixed) override;
   std::vector<std::string> Candidates(const std::string& left,
-                                      const std::string& reading) override;
+                                      const std::string& reading,
+                                      bool words_first) override;
+  std::vector<live::VoiceSegment> GetVoiceSegments(
+      absl::string_view text) const override;
   bool GetLivePrefix(const composer::Composer& composer, size_t chars,
                      bool at_least, std::string* key,
                      std::string* value) const override;
@@ -404,10 +409,19 @@ class EngineConverter : public EngineConverterInterface,
                           int offset_length);
   // The live editor's display of `reading` after `left`: Mozc's conversion
   // (its segments are the spans), and the supplemental model's on them if
-  // there is one (nullopt while not decoded; `start` asks for it).
-  std::optional<std::vector<live::Span>> LiveSpans(const std::string& left,
-                                                   const std::string& reading,
-                                                   bool start) const;
+  // there is one (nullopt while not decoded; `start` asks for it); `fixed`
+  // as they are, converted around (voice_segments.md §5 ④).
+  std::optional<std::vector<live::Span>> LiveSpans(
+      const std::string& left, const std::string& reading, bool start,
+      const std::vector<live::FixedSpan>& fixed) const;
+  // Mozc's conversion of `reading` after `left`, piece by piece around
+  // `fixed` (which are shown as they are).
+  std::vector<live::Span> MozcAround(
+      const std::string& left, const std::string& reading,
+      const std::vector<live::FixedSpan>& fixed) const;
+  // Without a supplemental model: the live suggestion shows the spoken text
+  // as recognized (voice_segments.md §5 ④).
+  void KeepSpokenInSuggestion(const composer::Composer& composer);
 
   // Mozc Zen (zenz_learning.md §2): what the conversion shows first, as
   // what was shown before the user changed it (S0).

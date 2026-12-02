@@ -95,8 +95,9 @@ const char* KindName(mozc::zenz::LearnedKind kind) {
   return "homo";
 }
 
-std::vector<bool> AllByModel(const std::string& surface) {
-  return std::vector<bool>(mozc::Util::CharsLen(surface), true);
+std::vector<mozc::live::Writer> AllByModel(const std::string& surface) {
+  return std::vector<mozc::live::Writer>(mozc::Util::CharsLen(surface),
+                                         mozc::live::Writer::kModel);
 }
 
 // The commit of a row (see the top); nullopt where zenz's conversion does

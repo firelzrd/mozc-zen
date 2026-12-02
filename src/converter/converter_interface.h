@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -36,6 +37,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "converter/segments.h"
+#include "dictionary/dictionary_interface.h"
 #include "engine/supplemental_model_interface.h"
 #include "request/conversion_request.h"
 
@@ -165,6 +167,13 @@ class ConverterInterface {
 
   // The supplemental model (e.g. zenz) if one is loaded, else nullptr.
   virtual const engine::SupplementalModelInterface* GetLoadedSupplementalModel()
+      const {
+    return nullptr;
+  }
+
+  // Mozc Zen: the user dictionary, if there is one (voice_segments.md:
+  // the words put on voice results), else nullptr.
+  virtual const dictionary::UserDictionaryInterface* GetUserDictionary()
       const {
     return nullptr;
   }

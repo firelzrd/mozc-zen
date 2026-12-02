@@ -54,9 +54,12 @@
 #include "base/util.h"
 #include "base/vlog.h"
 #include "composer/composer.h"
+#include "engine/voice_segmenter.h"
+#include "live/voice_segments.h"
 #include "config/config_handler.h"
 #include "converter/attribute.h"
 #include "converter/candidate.h"
+#include "converter/inner_segment.h"
 #include "converter/converter_interface.h"
 #include "prediction/result.h"
 #include "engine/supplemental_model_interface.h"
@@ -108,41 +111,129 @@ int32_t CalculateCursorOffset(absl::string_view committed_text) {
   return Util::IsBracketPairText(committed_text) ? -1 : 0;
 }
 
-// Mozc Zen (zenz_learning.md §2): which characters of `value` the
-// supplemental model wrote, one per character (none: empty), for a
-// conversion with `attributes` and `unwritten` (Candidate::
-// model_unwritten).
-std::vector<bool> ByModel(absl::string_view value, uint32_t attributes,
-                          const std::vector<bool>& unwritten) {
+// Mozc Zen (zenz_learning.md §2): who wrote each character of `value`, the
+// supplemental model or not (none was: empty), for a conversion with
+// `attributes` and `unwritten` (Candidate::model_unwritten).
+std::vector<live::Writer> Writers(absl::string_view value, uint32_t attributes,
+                                  const std::vector<bool>& unwritten) {
   if (!(attributes & converter::Attribute::SUPPLEMENTAL_MODEL)) return {};
   const size_t length = Util::CharsLen(value);
   // Of another length: changed since (by a rewriter), not the model's.
   if (!unwritten.empty() && unwritten.size() != length) return {};
-  std::vector<bool> by_model(length, true);
+  std::vector<live::Writer> writer(length, live::Writer::kModel);
   for (size_t i = 0; i < unwritten.size(); ++i) {
-    if (unwritten[i]) by_model[i] = false;
+    if (unwritten[i]) writer[i] = live::Writer::kOther;
   }
-  return by_model;
+  return writer;
 }
 
-std::vector<bool> ByModel(const converter::Candidate& candidate) {
-  return ByModel(candidate.value, candidate.attributes,
+std::vector<live::Writer> Writers(const converter::Candidate& candidate) {
+  return Writers(candidate.value, candidate.attributes,
                  candidate.model_unwritten);
 }
 
-// The part of `by_model` for the characters [begin, begin + length).
-std::vector<bool> ByModelSlice(const std::vector<bool>& by_model,
-                               size_t begin, size_t length) {
-  if (begin + length > by_model.size()) return {};
-  return std::vector<bool>(by_model.begin() + begin,
-                           by_model.begin() + begin + length);
+// The part of `writer` for the characters [begin, begin + length).
+std::vector<live::Writer> WriterSlice(const std::vector<live::Writer>& writer,
+                                      size_t begin, size_t length) {
+  if (begin + length > writer.size()) return {};
+  return std::vector<live::Writer>(writer.begin() + begin,
+                                   writer.begin() + begin + length);
+}
+
+// Mozc Zen (voice_segments.md): a part of the composition kept as
+// recognized, where the query still has its reading: a block of a voice
+// result, or a completion.
+struct SpokenUnit {
+  size_t start = 0;  // in characters of the query
+  std::string reading;
+  std::string surface;
+  std::string asr;
+  live::Origin origin = live::Origin::kSpoken;  // kMachine: a completion
+};
+
+std::vector<SpokenUnit> SpokenUnits(const composer::Composer& composer) {
+  std::vector<SpokenUnit> units;
+  const composer::ComposerData data = composer.CreateComposerData();
+  if (data.spoken_spans().empty()) return units;
+  const std::vector<std::string> query =
+      Util::SplitStringToUtf8Chars(composer.GetQueryForPrediction());
+  for (const composer::SpokenSpan& span : data.spoken_spans()) {
+    std::vector<live::VoiceSegment> segments = span.segments;
+    if (segments.empty()) {
+      segments.push_back({span.reading, span.value, span.value});
+    }
+    size_t at = span.start;
+    for (const live::VoiceSegment& segment : segments) {
+      const size_t length = Util::CharsLen(segment.reading);
+      std::string here;
+      for (size_t i = at; i < at + length && i < query.size(); ++i) {
+        here += query[i];
+      }
+      if (here != segment.reading) break;  // edited since
+      live::Origin origin = live::Origin::kMachine;
+      if (span.source == composer::SpokenSpan::Source::kVoice) {
+        origin = segment.kind == live::VoiceSegment::Kind::kWord
+                     ? live::Origin::kWord
+                     : live::Origin::kSpoken;
+      }
+      units.push_back(
+          {at, segment.reading, segment.surface, segment.asr, origin});
+      at += length;
+    }
+  }
+  return units;
+}
+
+// The spans of a voice result's blocks as such: origin, the text as
+// recognized and who wrote them (voice_segments.md §5 ④). `spans` are over
+// the query's characters from its start.
+void MarkSpoken(const std::vector<SpokenUnit>& units,
+                std::vector<live::Span>& spans) {
+  size_t pos = 0;
+  for (live::Span& span : spans) {
+    const size_t start = pos;
+    pos += Util::CharsLen(span.reading);
+    for (const SpokenUnit& unit : units) {
+      if (unit.start != start || unit.reading != span.reading ||
+          unit.surface != span.display ||
+          unit.origin == live::Origin::kMachine) {
+        continue;
+      }
+      span.origin = unit.origin;
+      span.asr = unit.asr;
+      span.writer.assign(Util::CharsLen(span.display),
+                         unit.origin == live::Origin::kWord
+                             ? live::Writer::kWord
+                             : live::Writer::kAsr);
+    }
+  }
+}
+
+// Whether `spans` show each of `fixed` as it is.
+bool ShowsFixed(const std::vector<live::Span>& spans,
+                const std::vector<live::FixedSpan>& fixed) {
+  for (const live::FixedSpan& f : fixed) {
+    const size_t end = f.start + Util::CharsLen(f.reading);
+    std::string display;
+    size_t pos = 0;
+    bool begins = false, ends = false;
+    for (const live::Span& span : spans) {
+      const size_t b = pos;
+      pos += Util::CharsLen(span.reading);
+      begins = begins || b == f.start;
+      ends = ends || pos == end;
+      if (b >= f.start && pos <= end) display += span.display;
+    }
+    if (!begins || !ends || display != f.display) return false;
+  }
+  return true;
 }
 
 // `candidate` as the spans of `key`, its reading: its inner segments where
 // they make it up, else one.
 std::vector<CommitRecord::Shown> CandidateSpans(
     const converter::Candidate& candidate, absl::string_view key) {
-  std::vector<bool> by_model = ByModel(candidate);
+  std::vector<live::Writer> writer = Writers(candidate);
   std::vector<CommitRecord::Shown> spans;
   if (candidate.inner_segment_boundary.size() > 1) {
     std::string keys;
@@ -155,13 +246,13 @@ std::vector<CommitRecord::Shown> CandidateSpans(
         const size_t length = Util::CharsLen(segment.GetValue());
         spans.push_back({std::string(segment.GetKey()),
                          std::string(segment.GetValue()),
-                         ByModelSlice(by_model, pos, length)});
+                         WriterSlice(writer, pos, length)});
         pos += length;
       }
       return spans;
     }
   }
-  spans.push_back({std::string(key), candidate.value, std::move(by_model)});
+  spans.push_back({std::string(key), candidate.value, std::move(writer)});
   return spans;
 }
 
@@ -307,6 +398,11 @@ void EngineConverter::Learn(const ConversionRequest& request,
   }
   record.preceding_text = request.context().preceding_text();
   model->Learn(request, record);
+}
+
+std::vector<live::VoiceSegment> EngineConverter::GetVoiceSegments(
+    const absl::string_view text) const {
+  return SegmentVoiceResult(*converter_, text);
 }
 
 bool EngineConverter::GetReadingText(absl::string_view source_text,
@@ -716,6 +812,8 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   }
   DCHECK_EQ(segments_.conversion_segments_size(), 1);
 
+  KeepSpokenInSuggestion(composer);
+
   // Copy current suggestions so that we can merge
   // prediction/suggestions later
   previous_suggestions_ = segments_.conversion_segment(0);
@@ -731,6 +829,79 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   candidate_list_visible_ = true;
   InitializeSelectedCandidateIndices();
   return true;
+}
+
+void EngineConverter::KeepSpokenInSuggestion(
+    const composer::Composer& composer) {
+  // With a supplemental model, it shows the spoken text as recognized
+  // (ZenzSupplementalModel's SplitBySpoken).
+  if (!request_->enable_live_conversion() ||
+      converter_->GetLoadedSupplementalModel() != nullptr ||
+      segments_.conversion_segments_size() != 1 ||
+      segments_.conversion_segment(0).candidates_size() == 0) {
+    return;
+  }
+  const std::vector<SpokenUnit> units = SpokenUnits(composer);
+  if (units.empty()) return;
+  converter::Candidate* candidate =
+      segments_.mutable_conversion_segment(0)->mutable_candidate(0);
+  const std::vector<std::string> key =
+      Util::SplitStringToUtf8Chars(candidate->key);
+  if (candidate->key != composer.GetQueryForPrediction()) return;
+  // Mozc's segments (start, end, value) in characters of the key.
+  struct Part {
+    size_t begin, end;
+    std::string value;
+  };
+  std::vector<Part> mozc;
+  size_t pos = 0;
+  for (const auto& segment : candidate->inner_segments()) {
+    const size_t length = Util::CharsLen(segment.GetKey());
+    mozc.push_back({pos, pos + length, std::string(segment.GetValue())});
+    pos += length;
+  }
+  // The spoken parts as recognized, Mozc's segments that lie between them,
+  // the rest in kana.
+  std::vector<Part> parts;
+  auto typed = [&](size_t begin, const size_t end) {
+    for (const Part& part : mozc) {
+      if (part.begin < begin || part.end > end) continue;
+      if (part.begin > begin) {
+        std::string kana;
+        for (size_t i = begin; i < part.begin; ++i) kana += key[i];
+        parts.push_back({begin, part.begin, kana});
+      }
+      parts.push_back(part);
+      begin = part.end;
+    }
+    if (begin < end) {
+      std::string kana;
+      for (size_t i = begin; i < end; ++i) kana += key[i];
+      parts.push_back({begin, end, kana});
+    }
+  };
+  pos = 0;
+  for (const SpokenUnit& unit : units) {
+    const size_t end = unit.start + Util::CharsLen(unit.reading);
+    if (unit.start < pos || end > key.size()) continue;
+    typed(pos, unit.start);
+    parts.push_back({unit.start, end, unit.surface});
+    pos = end;
+  }
+  typed(pos, key.size());
+  converter::InnerSegmentBoundaryBuilder builder;
+  std::string value;
+  for (const Part& part : parts) {
+    std::string part_key;
+    for (size_t i = part.begin; i < part.end; ++i) part_key += key[i];
+    builder.Add(part_key.size(), part.value.size(), part_key.size(),
+                part.value.size());
+    value += part.value;
+  }
+  candidate->value = value;
+  candidate->content_value = value;
+  candidate->content_key = candidate->key;
+  candidate->inner_segment_boundary = builder.Build(candidate->key, value);
 }
 
 bool EngineConverter::IsEmptySegment(const Segment& segment) const {
@@ -1406,16 +1577,24 @@ namespace {
 // A conversion request for `key` after `left` (the client's following text
 // as the right context), Mozc's conversion alone (the live editor asks the
 // supplemental model itself).
-ConversionRequest LiveConversionRequest(const commands::Request& request,
-                                        const config::Config& config,
-                                        commands::Context context,
-                                        const std::string& left,
-                                        const std::string& key) {
+ConversionRequest LiveConversionRequest(
+    const commands::Request& request, const config::Config& config,
+    commands::Context context, const std::string& left,
+    const std::string& key, const std::vector<live::FixedSpan>& fixed = {}) {
   context.set_preceding_text(left);
   ConversionRequest::Options options;
   options.request_type = ConversionRequest::CONVERSION;
   options.skip_supplemental_model = true;
+  // The parts shown as they are, as spoken text (the supplemental model
+  // converts around it, voice_segments.md §5 ④).
+  composer::ComposerData data = composer::Composer().CreateComposerData();
+  std::vector<composer::SpokenSpan> spoken;
+  for (const live::FixedSpan& f : fixed) {
+    spoken.push_back({f.start, f.reading, f.display});
+  }
+  data.set_spoken_spans(std::move(spoken));
   return ConversionRequestBuilder()
+      .SetComposerData(std::move(data))
       .SetRequest(request)
       .SetContext(context)
       .SetConfig(config)
@@ -1426,30 +1605,80 @@ ConversionRequest LiveConversionRequest(const commands::Request& request,
 
 }  // namespace
 
-std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
+std::vector<live::Span> EngineConverter::MozcAround(
     const std::string& left, const std::string& reading,
-    const bool start) const {
+    const std::vector<live::FixedSpan>& fixed) const {
+  std::vector<live::Span> spans;
+  std::string context = left;
+  auto convert = [&](const std::string& piece) {
+    if (piece.empty()) return;
+    Segments mozc;
+    if (!converter_->StartConversion(
+            LiveConversionRequest(*request_, *config_, live_context_, context,
+                                  piece),
+            &mozc) ||
+        mozc.conversion_segments_size() == 0) {
+      spans.push_back({piece, piece, live::Origin::kMachine});
+      context += piece;
+      return;
+    }
+    size_t pos = 0;
+    for (const Segment& segment : mozc.conversion_segments()) {
+      const size_t length = segment.key_len();
+      const std::string key(Util::Utf8SubString(piece, pos, length));
+      const std::string value =
+          segment.candidates_size() > 0 ? segment.candidate(0).value : key;
+      spans.push_back({key, value, live::Origin::kMachine});
+      context += value;
+      pos += length;
+    }
+    if (pos < Util::CharsLen(piece)) {
+      const std::string rest(Util::Utf8SubString(piece, pos));
+      spans.push_back({rest, rest, live::Origin::kMachine});
+    }
+  };
+  size_t pos = 0;
+  for (const live::FixedSpan& f : fixed) {
+    if (f.start < pos) continue;
+    convert(std::string(Util::Utf8SubString(reading, pos, f.start - pos)));
+    spans.push_back({f.reading, f.display, live::Origin::kMachine});
+    context += f.display;
+    pos = f.start + Util::CharsLen(f.reading);
+  }
+  convert(std::string(Util::Utf8SubString(reading, pos)));
+  return spans;
+}
+
+std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
+    const std::string& left, const std::string& reading, const bool start,
+    const std::vector<live::FixedSpan>& fixed) const {
   const ConversionRequest request = LiveConversionRequest(
-      *request_, *config_, live_context_, left, reading);
+      *request_, *config_, live_context_, left, reading, fixed);
+  const engine::SupplementalModelInterface* model =
+      converter_->GetLoadedSupplementalModel();
+  if (!fixed.empty() && model == nullptr) {
+    // Mozc's conversion around what is shown as it is.
+    return MozcAround(left, reading, fixed);
+  }
   Segments mozc;
   if (!converter_->StartConversion(request, &mozc) ||
       mozc.conversion_segments_size() == 0) {
+    if (!fixed.empty()) return MozcAround(left, reading, fixed);
     return std::vector<live::Span>{{reading, reading, live::Origin::kMachine}};
   }
   const std::optional<prediction::Result> base =
       ConversionSegmentsToResult(mozc.conversion_segments());
   if (!base.has_value()) return std::nullopt;
   prediction::Result result = *base;
-  if (const engine::SupplementalModelInterface* model =
-          converter_->GetLoadedSupplementalModel()) {
+  if (model != nullptr) {
     std::optional<prediction::Result> live =
         model->LiveDisplay(request, *base, start);
     if (!live.has_value()) return std::nullopt;  // not decoded yet
     result = *std::move(live);
   }
   // Over `reading`'s characters (the result's key may differ in width).
-  const std::vector<bool> by_model =
-      ByModel(result.value, result.attributes, result.model_unwritten);
+  const std::vector<live::Writer> writer =
+      Writers(result.value, result.attributes, result.model_unwritten);
   std::vector<live::Span> spans;
   size_t pos = 0;
   size_t value_pos = 0;
@@ -1459,7 +1688,7 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
     spans.push_back({std::string(Util::Utf8SubString(reading, pos, length)),
                      std::string(segment.GetValue()), live::Origin::kMachine,
                      /*interim=*/false,
-                     ByModelSlice(by_model, value_pos, value_length)});
+                     WriterSlice(writer, value_pos, value_length)});
     pos += length;
     value_pos += value_length;
   }
@@ -1467,6 +1696,9 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
     const std::string rest(Util::Utf8SubString(reading, pos));
     spans.push_back({rest, rest, live::Origin::kMachine});
   }
+  // What is to be shown as it is must be (else the model gave Mozc's
+  // conversion of all, e.g. for a reading too long for it).
+  if (!ShowsFixed(spans, fixed)) return MozcAround(left, reading, fixed);
   return spans;
 }
 
@@ -1491,12 +1723,12 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
       const converter::Candidate& candidate = GetSelectedCandidate(i);
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        candidate.value, live::Origin::kMachine,
-                       /*interim=*/false, ByModel(candidate)});
+                       /*interim=*/false, Writers(candidate)});
       pos += length;
     }
   } else if (const converter::Candidate* live =
                  GetLiveCandidate(composer, &pending)) {
-    const std::vector<bool> by_model = ByModel(*live);
+    const std::vector<live::Writer> writer = Writers(*live);
     size_t value_pos = 0;
     for (const auto& segment : live->inner_segments()) {
       const size_t length = Util::CharsLen(segment.GetKey());
@@ -1504,13 +1736,15 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        std::string(segment.GetValue()),
                        live::Origin::kMachine, /*interim=*/false,
-                       ByModelSlice(by_model, value_pos, value_length)});
+                       WriterSlice(writer, value_pos, value_length)});
       pos += length;
       value_pos += value_length;
     }
   }
   const std::string rest(Util::Utf8SubString(preedit, pos));
   if (!rest.empty()) spans.push_back({rest, rest, live::Origin::kMachine});
+  // The blocks of voice results (voice_segments.md §5 ④).
+  MarkSpoken(SpokenUnits(composer), spans);
   return spans;
 }
 
@@ -1536,7 +1770,7 @@ std::vector<live::Span> EngineConverter::GetLiveShownFirst(
     const std::string reading(Util::Utf8SubString(preedit, pos, part));
     if (part == length) {
       spans.push_back({reading, shown.surface, live::Origin::kMachine,
-                       /*interim=*/false, shown.by_model});
+                       /*interim=*/false, shown.writer});
     } else {
       spans.push_back({reading, reading, live::Origin::kMachine});
     }
@@ -1578,17 +1812,20 @@ void EngineConverter::CommitLiveBlocks(const composer::Composer& composer,
 }
 
 std::optional<std::vector<live::Span>> EngineConverter::Display(
-    const std::string& left, const std::string& reading) {
-  return LiveSpans(left, reading, /*start=*/true);
+    const std::string& left, const std::string& reading,
+    const std::vector<live::FixedSpan>& fixed) {
+  return LiveSpans(left, reading, /*start=*/true, fixed);
 }
 
 std::optional<std::vector<live::Span>> EngineConverter::Peek(
-    const std::string& left, const std::string& reading) {
-  return LiveSpans(left, reading, /*start=*/false);
+    const std::string& left, const std::string& reading,
+    const std::vector<live::FixedSpan>& fixed) {
+  return LiveSpans(left, reading, /*start=*/false, fixed);
 }
 
 std::vector<std::string> EngineConverter::Candidates(
-    const std::string& left, const std::string& reading) {
+    const std::string& left, const std::string& reading,
+    const bool words_first) {
   std::vector<std::string> values;
   auto add = [&](const std::string& value) {
     if (!value.empty() &&
@@ -1598,6 +1835,30 @@ std::vector<std::string> EngineConverter::Candidates(
   };
   const ConversionRequest request = LiveConversionRequest(
       *request_, *config_, live_context_, left, reading);
+  // A word block: the user dictionary's words of the reading first
+  // (voice_segments.md §5 ⑤), among Mozc's candidates for it as one
+  // segment.
+  Segments one;
+  const bool one_ok = converter_->StartConversion(request, &one) &&
+                      one.conversion_segments_size() > 0;
+  if (words_first && one_ok) {
+    Segments words = one;
+    const size_t length = Util::CharsLen(reading);
+    const size_t first = words.conversion_segment(0).key_len();
+    if (words.conversion_segments_size() == 1 ||
+        (first < length &&
+         converter_->ResizeSegment(&words, request, 0,
+                                   static_cast<int>(length - first)))) {
+      const Segment& segment = words.conversion_segment(0);
+      for (size_t i = 0; i < segment.candidates_size(); ++i) {
+        const converter::Candidate& c = segment.candidate(i);
+        if ((c.attributes & converter::Attribute::USER_DICTIONARY) &&
+            c.key == reading) {
+          add(c.value);
+        }
+      }
+    }
+  }
   // The supplemental model's full conversion first (waiting for it), on
   // Mozc's segments.
   if (const engine::SupplementalModelInterface* model =
@@ -1616,9 +1877,7 @@ std::vector<std::string> EngineConverter::Candidates(
     }
   }
   // Then Mozc's candidates for the reading as one segment.
-  Segments one;
-  if (converter_->StartConversion(request, &one) &&
-      one.conversion_segments_size() > 0) {
+  if (one_ok) {
     const size_t length = Util::CharsLen(reading);
     const size_t first = one.conversion_segment(0).key_len();
     if (one.conversion_segments_size() > 1 && first < length &&

@@ -41,6 +41,8 @@
 #include <string>
 #include <vector>
 
+#include "live/live_editor.h"
+
 namespace mozc::engine {
 
 struct CommitRecord {
@@ -48,14 +50,14 @@ struct CommitRecord {
     kSpace,       // a conversion (Space, also under live conversion)
     kLiveEditor,  // the live editor's blocks
   };
-  // A span of what was shown: its reading and surface, and which characters
-  // of the surface the model (zenz) wrote.
+  // A span of what was shown: its reading and surface, and who wrote each
+  // character of the surface.
   struct Shown {
     std::string reading;
     std::string surface;
-    // One per character of `surface`: written by the model. Of another
-    // length (e.g. empty): none was.
-    std::vector<bool> by_model;
+    // One per character of `surface`. Of another length (e.g. empty): none
+    // was the model's (live::Writer::kOther).
+    std::vector<live::Writer> writer;
   };
   // A span of what was committed: a segment or a block.
   struct Committed {

@@ -47,6 +47,9 @@ struct AlignedSpan {
   // last result, a user dictionary word put back, ...), one per character;
   // empty: none. AlignToSpans leaves it empty.
   std::vector<bool> unwritten;
+  // Spoken text (or a completion) shown as it is: nothing replaces it (no
+  // user word put back, no suppression word dropped; voice_segments.md V6).
+  bool fixed = false;
 };
 
 // Splits `value`, a conversion of `reading`, into pieces corresponding to
