@@ -32,26 +32,39 @@
 // own process (the Windows TIP lives inside the applications: one model
 // per application, and no microphone in sandboxed ones). It answers
 // VoiceRequests (protocol/voice.proto) over Mozc's IPC as "voice"; one
-// runs per user session.
+// runs per user session. It follows the settings as they are saved
+// (config1.db, looked at twice a second): a change of what the engine is
+// built with builds a new one in the background, used once it is loaded
+// and nothing is being recorded or recognized; the machine's switch turned
+// off ends the process (the server starts it again when it is turned on).
 //   mozc_voice [--fake_microphone=a.wav]  (16 kHz mono 16-bit, for tests)
 
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/flags/flag.h"
 #include "absl/log/log.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
+#include "base/file_util.h"
 #include "base/init_mozc.h"
+#include "base/system_util.h"
+#include "config/config_handler.h"
 #include "ipc/ipc.h"
 #include "protocol/voice.pb.h"
 #include "voice/voice_input.h"
+#include "zen/engine_reloader.h"
+#include "zen/engine_settings.h"
 #include "zen/zen_settings.h"
 
 ABSL_FLAG(std::string, fake_microphone, "",
@@ -75,11 +88,33 @@ std::vector<float> ReadWav(const std::string& path) {
   return samples;
 }
 
+// Threads: Process() runs on the IPC server's thread, Install() on the
+// reloader's and SwapWhenIdle() on the main thread, all under mutex_.
 class VoiceServer : public IPCServer {
  public:
-  explicit VoiceServer(std::unique_ptr<VoiceInput> voice)
-      : IPCServer("voice", /*num_connections=*/4, absl::Seconds(2)),
-        voice_(std::move(voice)) {}
+  using Reloader = zen::EngineReloader<zen::VoiceEngineSettings, VoiceInput>;
+
+  VoiceServer() : IPCServer("voice", /*num_connections=*/4, absl::Seconds(2)) {}
+
+  // A new engine (nullptr: none), put in use by SwapWhenIdle().
+  void Install(std::shared_ptr<VoiceInput> voice) {
+    absl::MutexLock lock(mutex_);
+    pending_ = std::move(voice);
+  }
+
+  // Puts the new engine in use unless the one in use is recording or
+  // recognizing; returns the old one, to be retired.
+  std::shared_ptr<VoiceInput> SwapWhenIdle() {
+    absl::MutexLock lock(mutex_);
+    if (!pending_.has_value() || (voice_ != nullptr && !voice_->idle())) {
+      return nullptr;
+    }
+    std::shared_ptr<VoiceInput> old = std::move(voice_);
+    voice_ = std::move(*pending_);
+    pending_.reset();
+    LOG(INFO) << "speech recognition: new engine in use";
+    return old;
+  }
 
   bool Process(absl::string_view request_data,
                std::string* response_data) override {
@@ -90,6 +125,12 @@ class VoiceServer : public IPCServer {
       return true;
     }
     absl::MutexLock lock(mutex_);
+    if (voice_ == nullptr) {
+      // Not loaded yet: no recording (the input method tries again later).
+      response.set_recording(0);
+      response.SerializeToString(response_data);
+      return true;
+    }
     switch (request.type()) {
       case VoiceRequest::START:
         if (request.min_level_permille() > 0) {
@@ -144,32 +185,43 @@ class VoiceServer : public IPCServer {
   }
 
  private:
-  std::unique_ptr<VoiceInput> voice_;
   absl::Mutex mutex_;
+  std::shared_ptr<VoiceInput> voice_ ABSL_GUARDED_BY(mutex_);
+  std::optional<std::shared_ptr<VoiceInput>> pending_ ABSL_GUARDED_BY(mutex_);
   uint64_t recording_ ABSL_GUARDED_BY(mutex_) = 0;
   std::string partial_ ABSL_GUARDED_BY(mutex_);
   std::optional<std::string> text_ ABSL_GUARDED_BY(mutex_);
 };
 
-// The voice settings of Mozc Zen (the settings tool's Mozc Zen tab) and
-// its model files.
-VoiceInput::Options ZenVoiceOptions() {
+// Speech recognition built for its settings with the model loaded (on the
+// reloader's thread).
+std::unique_ptr<VoiceInput> BuildVoice(const zen::VoiceEngineSettings& engine) {
   VoiceInput::Options options;
-  const zen::ZenSettings settings = zen::ReadZenSettings();
-  const std::string tokens = zen::FindZenDataFile("reazon-k2/tokens.txt");
-  if (!tokens.empty()) {
-    options.model_dir = tokens.substr(0, tokens.find_last_of("/\\"));
-  }
-  options.vad_model = zen::FindZenDataFile("silero_vad.onnx");
-  options.num_threads =
-      static_cast<int>(zen::ZenSettingNumber(settings, "voice_threads", 2));
+  options.model_dir = engine.model_dir;
+  options.vad_model = engine.vad_model;
+  options.num_threads = engine.threads;
+  // (the user's silence level also comes with each START)
   options.min_peak_rms = static_cast<float>(zen::ZenSettingNumber(
-      settings, "voice_min_level", options.min_peak_rms));
+      zen::ReadZenSettings(), "voice_min_level", options.min_peak_rms));
   if (const std::string wav = absl::GetFlag(FLAGS_fake_microphone);
       !wav.empty()) {
     options.fake_microphone = ReadWav(wav);
   }
-  return options;
+  std::unique_ptr<VoiceInput> voice = VoiceInput::Create(options);
+  if (voice == nullptr) {
+    LOG(ERROR) << "no voice input (no model or no sherpa-onnx)";
+    return nullptr;
+  }
+  voice->WaitUntilLoaded();
+  return voice;
+}
+
+// The config's last write time (0: none).
+FileTimeStamp ConfigTime() {
+  const absl::StatusOr<FileTimeStamp> time =
+      FileUtil::GetModificationTime(FileUtil::JoinPath(
+          SystemUtil::GetUserProfileDirectory(), "config1.db"));
+  return time.ok() ? *time : 0;
 }
 
 }  // namespace
@@ -178,22 +230,45 @@ VoiceInput::Options ZenVoiceOptions() {
 
 int main(int argc, char** argv) {
   mozc::InitMozc(argv[0], &argc, &argv);
+  using mozc::voice::VoiceServer;
   // No engine while the machine's switch is off (zen_settings.h).
-  if (!mozc::zen::VoiceEngineOn(mozc::zen::ReadZenSettings())) {
-    LOG(INFO) << "speech recognition is off on this machine";
+  std::optional<mozc::zen::VoiceEngineSettings> settings =
+      mozc::zen::VoiceEngineSettingsOf(mozc::zen::ReadZenSettings());
+  if (!settings.has_value()) {
+    LOG(INFO) << "speech recognition is off on this machine (or no model)";
     return 0;
   }
-  std::unique_ptr<mozc::voice::VoiceInput> voice =
-      mozc::voice::VoiceInput::Create(mozc::voice::ZenVoiceOptions());
-  if (voice == nullptr) {
-    LOG(ERROR) << "no voice input (no model or no sherpa-onnx)";
-    return 1;
-  }
-  mozc::voice::VoiceServer server(std::move(voice));
+  VoiceServer server;
   if (!server.Connected()) {
     LOG(ERROR) << "another voice process is running";
     return 1;
   }
-  server.Loop();
+  // The engine is built in the background (until it is loaded requests get
+  // no recording), and again when its settings change.
+  VoiceServer::Reloader reloader(
+      mozc::voice::BuildVoice,
+      [&server](std::shared_ptr<mozc::voice::VoiceInput> voice) {
+        server.Install(std::move(voice));
+      });
+  reloader.Want(settings);
+  server.LoopAndReturn();
+  mozc::FileTimeStamp config_time = mozc::voice::ConfigTime();
+  while (true) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    reloader.Retire(server.SwapWhenIdle());
+    if (const mozc::FileTimeStamp time = mozc::voice::ConfigTime();
+        time != config_time) {
+      config_time = time;
+      mozc::config::ConfigHandler::Reload();
+      settings =
+          mozc::zen::VoiceEngineSettingsOf(mozc::zen::ReadZenSettings());
+      if (!settings.has_value()) {
+        LOG(INFO) << "speech recognition turned off: exiting";
+        break;
+      }
+      reloader.Want(settings);
+    }
+  }
+  server.Terminate();
   return 0;
 }
