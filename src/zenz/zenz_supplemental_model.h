@@ -205,6 +205,13 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // What was decoded before is still remembered: ClearCache.
   void SetLearnedBias(std::shared_ptr<const LearnedBias> bias);
   std::shared_ptr<const LearnedBias> learned_bias() const;
+  // The segments of Mozc's conversion `base` (where it starts in characters
+  // of base.key, and its content key): where the learned bias's user
+  // dictionary words apply (MozcSegment). Every decode that has a base
+  // passes them (LiveDisplay, LiveConvert, PostCorrect, the keystroke
+  // decodes in the background and Space computed ahead); one without
+  // (completions) passes none, so dictionary words do not apply there.
+  static std::vector<MozcSegment> MozcSegments(const prediction::Result& base);
 
  private:
   struct Async;
@@ -219,15 +226,18 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   };
   // With `no_wait`, a reading without a ready result is decoded in the
   // background only, and the result is empty.
+  // `segments`: Mozc's conversion of `key` (MozcSegments), part of what a
+  // result is remembered for.
   ZenzModel::GreedyResult KeystrokeGreedy(
       absl::string_view left_context, absl::string_view right_context,
-      const std::string& key, const PieceOf* piece_of = nullptr,
-      bool no_wait = false, bool peek = false) const;
+      const std::string& key, const std::vector<MozcSegment>& segments,
+      const PieceOf* piece_of = nullptr, bool no_wait = false,
+      bool peek = false) const;
   // Synchronous decode, remembered for readings that come before a spoken
   // part.
-  ZenzModel::GreedyResult CachedGreedy(absl::string_view left_context,
-                                       absl::string_view right_context,
-                                       const std::string& key) const;
+  ZenzModel::GreedyResult CachedGreedy(
+      absl::string_view left_context, absl::string_view right_context,
+      const std::string& key, const std::vector<MozcSegment>& segments) const;
   // A conversion of the whole reading for the keystroke path, with spoken
   // parts kept as recognized; `top` is ungated, `gated` the live display.
   // User dictionary words that are the content of one of the segments of

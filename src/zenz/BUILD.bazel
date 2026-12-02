@@ -242,6 +242,8 @@ mozc_cc_test(
         ":learned_bias",
         ":zenz_model",
         ":zenz_supplemental_model",
+        "//converter:inner_segment",
+        "@com_google_absl//absl/strings",
         "//prediction:result",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
