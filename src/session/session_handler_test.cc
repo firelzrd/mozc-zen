@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -58,6 +59,7 @@
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "protocol/engine_builder.pb.h"
+#include "protocol/user_dictionary_storage.pb.h"
 #include "session/keymap.h"
 #include "session/session_handler_test_util.h"
 #include "testing/gmock.h"
@@ -1132,6 +1134,86 @@ TEST_F(SessionHandlerTest, OutputsOfKeysCarryThePeek) {
     ASSERT_TRUE(released.has_preedit());
     EXPECT_EQ(released.zen_peek().text(), "あい");
   }
+}
+
+// Mozc Zen (docs/design_doc/voice_segments.md §9 5): a voice result comes in
+// blocks, shown as recognized but where a user dictionary word is put on
+// it; moving to the word's block, one Space gives the text as recognized.
+// (No supplemental model here: Mozc's conversion keeps the spoken text too.)
+TEST_F(SessionHandlerTest, OneSpaceOnAVoiceWordGivesWhatWasRecognized) {
+  std::unique_ptr<Engine> engine = CreateMockDataEngine();
+  {
+    user_dictionary::UserDictionaryStorage storage;
+    auto* entry = storage.add_dictionaries()->add_entries();
+    entry->set_key("なまえ");
+    entry->set_value("ナマエ");
+    entry->set_pos(user_dictionary::UserDictionary::NOUN);
+    engine->GetModulesForTesting().GetUserDictionary().Load(storage);
+  }
+  SessionHandler handler(std::move(engine));
+  uint64_t id = 0;
+  ASSERT_TRUE(CreateSession(handler, &id));
+  {
+    commands::Command command;
+    command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+    config::Config config;
+    config::ConfigHandler::GetDefaultConfig(&config);
+    config.set_session_keymap(config::Config::MSIME);
+    *command.mutable_input()->mutable_config() = config;
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  }
+  {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SET_REQUEST);
+    command.mutable_input()->mutable_request()->set_enable_live_conversion(
+        true);
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  }
+  auto send_key = [&](const commands::KeyEvent& key) {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SEND_KEY);
+    *command.mutable_input()->mutable_key() = key;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    return command.output();
+  };
+  auto special = [&](commands::KeyEvent::SpecialKey key) {
+    commands::KeyEvent event;
+    event.set_special_key(key);
+    return send_key(event);
+  };
+  auto shown = [](const commands::Output& output) {
+    std::string out;
+    for (const auto& segment : output.preedit().segment()) {
+      if (!out.empty()) out += "|";
+      out += segment.value();
+    }
+    return out;
+  };
+  special(commands::KeyEvent::ON);
+  commands::Command spoken;
+  spoken.mutable_input()->set_id(id);
+  spoken.mutable_input()->set_type(commands::Input::SEND_COMMAND);
+  spoken.mutable_input()->mutable_command()->set_type(
+      commands::SessionCommand::INSERT_SPOKEN_TEXT);
+  spoken.mutable_input()->mutable_command()->set_text("私の名前は");
+  ASSERT_TRUE(handler.EvalCommand(&spoken));
+  // As recognized, but the word.
+  std::string all;
+  for (const auto& segment : spoken.output().preedit().segment()) {
+    all += segment.value();
+  }
+  EXPECT_EQ(all, "私のナマエは");
+  // Left: moving between the blocks, from the last.
+  EXPECT_EQ(shown(special(commands::KeyEvent::LEFT)), "私の|ナマエ|は");
+  special(commands::KeyEvent::LEFT);
+  // One Space: what was recognized.
+  EXPECT_EQ(shown(special(commands::KeyEvent::SPACE)), "私の|名前|は");
+  // Enter commits up to the block, as shown.
+  const commands::Output committed = special(commands::KeyEvent::ENTER);
+  EXPECT_EQ(committed.result().value(), "私の名前");
+  EXPECT_EQ(special(commands::KeyEvent::ENTER).result().value(), "は");
 }
 
 }  // namespace mozc

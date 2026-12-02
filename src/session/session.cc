@@ -1708,8 +1708,9 @@ void Session::MaybeAutoCommitLive(commands::Command* command) {
   // Within what zenz takes (session/live_commit.h): when the rest is still
   // past the trigger, commit leaving at most LiveCommitKeep(): after a
   // sentence end, else a comma, keeping the most; else at the first
-  // segment (bunsetsu) boundary that leaves at most that; else (a long
-  // spoken text, one segment) at the first leaving at most the trigger.
+  // segment (bunsetsu) boundary that leaves at most that (a voice result's
+  // blocks are segments too, voice_segments.md §5 ⑦); else (one block
+  // longer than that) at the first leaving at most the trigger.
   const size_t done = found ? Util::CharsLen(key) : 0;
   if (WeightAfter(query, done) > LiveCommitTrigger()) {
     found = CommitPointWithin(query, LiveCommitKeep(), &key, &value) ||
@@ -3310,12 +3311,22 @@ bool Session::InsertSpokenText(commands::Command* command) {
     context_->mutable_converter()->Cancel();
   }
   std::string reading = command->input().command().reading();
-  if (reading.empty() &&
-      (!context_->mutable_converter()->GetReadingText(text, &reading) ||
-       reading.empty())) {
-    reading = text;
+  if (!reading.empty()) {
+    // A completion (Tab): its reading is known, one block.
+    context_->mutable_composer()->InsertSpokenText(
+        reading, text, {}, composer::SpokenSpan::Source::kCompletion);
+  } else {
+    // A voice result: read back, the user dictionary's words put on it, in
+    // blocks (docs/design_doc/voice_segments.md); once, as it comes (V4).
+    std::vector<live::VoiceSegment> segments =
+        context_->converter().GetVoiceSegments(text);
+    for (const live::VoiceSegment& segment : segments) {
+      reading += segment.reading;
+    }
+    if (reading.empty()) reading = text;
+    context_->mutable_composer()->InsertSpokenText(reading, text,
+                                                   std::move(segments));
   }
-  context_->mutable_composer()->InsertSpokenText(reading, text);
   SetSessionState(ImeContext::COMPOSITION, context_.get());
   command->mutable_output()->set_consumed(true);
   if (Suggest(command->input())) {
