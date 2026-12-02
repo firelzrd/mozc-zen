@@ -256,10 +256,10 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
       for (const Match& m : out) known |= m.entry == s.entry && m.written == 0;
       if (known) continue;
       const LearnedEntry& e = bias_->entries_[s.entry];
-      // The trigger: a correction applies only where zenz would write what
-      // it corrected (its most probable token begins the original).
-      if (!e.original.empty() &&
-          (top.empty() ||
+      // The trigger: such a correction applies only where zenz would write
+      // what it corrected (its most probable token begins the original).
+      if (e.triggered &&
+          (top.empty() || e.original.empty() ||
            absl::string_view(e.original).substr(0, top.size()) != top)) {
         continue;
       }

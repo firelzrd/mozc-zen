@@ -49,6 +49,7 @@ LearnedEntry Entry(std::string reading, std::string surface, LearnedKind kind,
   LearnedEntry e;
   e.reading = std::move(reading);
   e.original = std::move(original);
+  e.triggered = !e.original.empty();
   e.surface = std::move(surface);
   e.kind = kind;
   e.contexts = std::move(contexts);
@@ -243,6 +244,21 @@ TEST(LearnedBiasTest, NotStartedWithoutTheTrigger) {
   LearnedBias::Tracker u(Bias({e}), "きかい");
   u.Append("機", "機");
   EXPECT_EQ(Targets(u, "械"), Strings{"会:300"});
+}
+
+TEST(LearnedBiasTest, TriggerOnlyWhereTheEntryIsTriggered) {
+  // A name whose original zenz does not write here applies all the same
+  // (正仁 corrected to 雅人, zenz writing まさひと).
+  LearnedEntry name = Entry("まさひと", "雅人", LearnedKind::kName, {}, "正仁");
+  name.triggered = false;
+  LearnedBias::Tracker t(Bias({name}), "まさひと");
+  EXPECT_EQ(Targets(t, "ま"), Strings{"雅人:300"});
+  // Triggered without an original: never.
+  LearnedEntry none = Entry("きかい", "機会", LearnedKind::kHomophone);
+  none.triggered = true;
+  none.contexts = {Context("いい")};
+  LearnedBias::Tracker v(Bias({none}), "きかい", "いい");
+  EXPECT_EQ(Targets(v, "機"), Strings{});
 }
 
 TEST(LearnedBiasTest, Contexts) {

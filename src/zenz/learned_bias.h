@@ -67,10 +67,15 @@ struct LearnedContext {
 struct LearnedEntry {
   std::string reading;  // hiragana (katakana is taken as hiragana)
   // What zenz wrote for the reading before the user corrected it to
-  // `surface` (the trigger, §6); empty for dictionary words.
+  // `surface`; empty for dictionary words.
   std::string original;
   std::string surface;
   LearnedKind kind = LearnedKind::kHomophone;
+  // Whether the entry applies only where zenz would write `original` (the
+  // trigger, §6): set by the classifier where the kind does not establish
+  // that the two are the same word (kHomophone, kOrthographic with an
+  // all-kana side). A triggered entry without an original never applies.
+  bool triggered = false;
   std::vector<LearnedContext> contexts;  // none for dictionary words
 };
 
@@ -111,8 +116,8 @@ class LearnedBias {
   // (the conversion's input). Its reading position is tracked; where an
   // entry's reading starts at a position the output can end at, the tokens
   // that write the entry's surface get its bonus (StrengthPolicy), until
-  // the output has written that surface once. An entry with an original
-  // starts only where zenz would write it (the trigger): where the model's
+  // the output has written that surface once. A triggered entry starts
+  // only where zenz would write its original (the trigger): where the model's
   // most probable next token, before any bonus, is a prefix of the
   // original's bytes; once started, it goes on over its surface. Once
   // the surface is written, the
