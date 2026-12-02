@@ -715,6 +715,23 @@ void ConfigDialog::SetUpZenTab() {
   zen_voice_min_level_->setToolTip(silence_note);
   voice->addRow(zen_voice_min_level_label_, under(zen_voice_min_level_));
 
+  // AI: every setting here applies when the engines start again (one note
+  // for the tab, as the restart means on each system: on Linux fcitx5's,
+  // which loads them in process; on Windows the server and the voice
+  // process, which run until the user signs out).
+  {
+    auto* note = new QLabel(
+#ifdef _WIN32
+        tr("The settings on this tab apply after signing out and in again "
+           "(or restarting the computer).")
+#else   // _WIN32
+        tr("The settings on this tab apply when the input method restarts "
+           "(restarting fcitx5, or logging in again).")
+#endif  // _WIN32
+    );
+    note->setWordWrap(true);
+    ai->addRow(note);
+  }
   // AI: the engines on this machine. Each group starts with its switch
   // (the machine's, depending on no user setting): while it is on the
   // engine is loaded, whatever the Mozc Zen tab says (which only says
@@ -722,7 +739,7 @@ void ConfigDialog::SetUpZenTab() {
   auto engine_group = [&](const QString& title, QCheckBox* available,
                           QWidget*& contents) {
     QFormLayout* rows = group(ai, title);
-    rows->addRow(restarts(available));
+    rows->addRow(available);
     contents = new QWidget;
     auto* contents_rows = new QFormLayout(contents);
     contents_rows->setContentsMargins(indent, 0, 0, 0);
@@ -734,10 +751,10 @@ void ConfigDialog::SetUpZenTab() {
   {
     QFormLayout* rows = engine_group(tr("Conversion (zenz)"),
                                      zen_zenz_available_, zen_ai_conversion_);
-    rows->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
-    rows->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
-    rows->addRow(restarts(zen_gpu_));
-    rows->addRow(restarts(zen_npu_));
+    rows->addRow(tr("Conversion model:"), zen_zenz_model_);
+    rows->addRow(tr("Conversion CPU threads:"), zen_zenz_threads_);
+    rows->addRow(zen_gpu_);
+    rows->addRow(zen_npu_);
   }
   zen_voice_available_ =
       new QCheckBox(tr("Use speech recognition on this computer"));
@@ -746,7 +763,7 @@ void ConfigDialog::SetUpZenTab() {
                                      zen_voice_available_, zen_ai_voice_);
     rows->addRow(tr("Speech recognition model:"), zen_voice_model_);
     rows->addRow(tr("Speech recognition CPU threads:"),
-                 restarts(zen_voice_threads_));
+                 zen_voice_threads_);
   }
 
   // What can be changed follows the boxes it depends on (across the tabs).

@@ -839,6 +839,14 @@
         <translation>確定し始める入力の長さ:</translation>
     </message>
     <message>
+        <source>The settings on this tab apply after signing out and in again (or restarting the computer).</source>
+        <translation>このタブの設定は、サインアウトしてサインインし直すと（またはパソコンを再起動すると）反映されます。</translation>
+    </message>
+    <message>
+        <source>The settings on this tab apply when the input method restarts (restarting fcitx5, or logging in again).</source>
+        <translation>このタブの設定は、入力メソッドを再起動すると（fcitx5 の再起動、またはログインし直したとき）反映されます。</translation>
+    </message>
+    <message>
         <source>Changes when the input method restarts (e.g. after logging in again).</source>
         <translation>入力メソッドの再起動後（ログインし直したときなど）に反映されます。</translation>
     </message>
