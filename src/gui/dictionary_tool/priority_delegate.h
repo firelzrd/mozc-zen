@@ -46,7 +46,8 @@ namespace mozc {
 namespace gui {
 
 // The priority column of the dictionary tool (Mozc Zen,
-// docs/design_doc/zenz_learning.md §7.5). An entry's priority is the
+// docs/design_doc/zenz_learning.md §7.5), shown first with no header
+// text. An entry's priority is the
 // EntryPriority in its cell's Qt::UserRole, and the cell has no text: it
 // shows an icon, drawn as vectors so that it stays sharp at any scale,
 // whose shape tells the priority without its colour: 高 a thick red

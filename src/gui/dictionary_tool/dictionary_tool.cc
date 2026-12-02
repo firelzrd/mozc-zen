@@ -452,7 +452,7 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   delegate->SetItemList(pos_list);
   dic_content_->setItemDelegateForColumn(2, delegate);
 
-  // The priority of the words (Mozc Zen): an icon per word, after the POS.
+  // The priority of the words (Mozc Zen): an icon per word.
   priority_delegate_ = new PriorityDelegate(
       2,
       QUtf8(dictionary::UserPos::GetStringPosType(
@@ -467,9 +467,14 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   // Set up the main table widget for dictionary contents.
   dic_content_->setColumnCount(5);
   QStringList header_labels;
-  header_labels << tr("Reading") << tr("Word") << tr("Category")
-                << tr("Priority") << tr("Comment");
+  // The priority (column 3, Mozc Zen) has no header text.
+  header_labels << tr("Reading") << tr("Word") << tr("Category") << QString()
+                << tr("Comment");
   dic_content_->setHorizontalHeaderLabels(header_labels);
+  // It is shown first, at the left as status icons are; the columns keep
+  // their indexes (the entries' fields, and the text files, are in the
+  // same order as before).
+  dic_content_->horizontalHeader()->moveSection(3, 0);
 
   if constexpr (port::IsAppleBase()) {
     // This is a workaround for MacOSX.
@@ -569,11 +574,15 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   dic_content_->setColumnWidth(0, static_cast<int>(width() * 0.18));
   dic_content_->setColumnWidth(1, static_cast<int>(width() * 0.18));
   dic_content_->setColumnWidth(2, static_cast<int>(width() * 0.18));
-  // The priority column: as narrow as its header.
-  dic_content_->setColumnWidth(
-      3, dic_content_->horizontalHeader()->fontMetrics().horizontalAdvance(
-             tr("Priority")) +
-             GetTableHeight(dic_content_));
+  // The priority column: as narrow as its icon with some room around it
+  // (PriorityDelegate draws it 60% of the row's height), fixed.
+  const int priority_width = GetTableHeight(dic_content_);
+  dic_content_->horizontalHeader()->setMinimumSectionSize(
+      std::min(priority_width,
+               dic_content_->horizontalHeader()->minimumSectionSize()));
+  dic_content_->horizontalHeader()->setSectionResizeMode(3,
+                                                          QHeaderView::Fixed);
+  dic_content_->setColumnWidth(3, priority_width);
 
   sort_state_.sorted = false;
 
