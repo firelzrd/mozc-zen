@@ -141,7 +141,8 @@ std::string Join(const std::vector<std::string>& chars) {
 // IsFunctionWordsOnly, the list of §5's right context) that `original`,
 // `chosen` and `reading` all end with, after which a word is left: the
 // rest of the reading with the rest of `original` or of `chosen` is in
-// `dictionary` (LookupLid); each side keeps a character. 0: none.
+// `dictionary` (LookupLid), and the whole is not (with either surface);
+// each side keeps a character. 0: none.
 size_t FunctionWordsTail(const std::vector<std::string>& original,
                          const std::vector<std::string>& chosen,
                          const std::vector<std::string>& reading,
@@ -161,12 +162,15 @@ size_t FunctionWordsTail(const std::vector<std::string>& original,
   auto head = [](const std::vector<std::string>& chars, size_t n) {
     return Join(std::vector<std::string>(chars.begin(), chars.end() - n));
   };
+  auto is_word = [&](size_t n) {
+    const std::string key = head(reading, n);
+    return LookupLid(dictionary, key, head(original, n)).has_value() ||
+           LookupLid(dictionary, key, head(chosen, n)).has_value();
+  };
+  // A word as a whole keeps them (全て).
+  if (runs.empty() || is_word(0)) return 0;
   for (auto it = runs.rbegin(); it != runs.rend(); ++it) {
-    const std::string key = head(reading, *it);
-    if (LookupLid(dictionary, key, head(original, *it)).has_value() ||
-        LookupLid(dictionary, key, head(chosen, *it)).has_value()) {
-      return *it;
-    }
+    if (is_word(*it)) return *it;
   }
   return 0;
 }

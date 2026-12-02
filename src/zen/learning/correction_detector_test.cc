@@ -58,6 +58,8 @@ const FakeUserDictionary& Dictionary() {
              {"せいかく", "性格"},
              {"ほしょう", "保障"},
              {"いただき", "頂き"},
+             {"すべ", "全"},
+             {"すべて", "全て"},
          }) {
       words.push_back(FakeUserDictionary::Word(key, value, 1));
     }
@@ -124,8 +126,9 @@ TEST(CorrectionDetectorTest, OnlyFunctionWordsAtTheEndAreLeftOut) {
             "きかい 機会>機械 ||でした");
   EXPECT_EQ(OneCorrection("いただきます", "いただきます", "頂きます"),
             "いただき いただき>頂き ||ます");
-  // Not a part of a word that looks like them.
+  // Not where the whole is a word (全て), even if its head is one too.
   EXPECT_EQ(OneCorrection("すべて", "すべて", "全て"), "すべて すべて>全て ||");
+  // Not a part of a word that looks like them.
   EXPECT_EQ(OneCorrection("かもしれない", "かもしれない", "かも知れない"),
             "かもしれない かもしれない>かも知れない ||");
   // Okurigana stay.

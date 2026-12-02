@@ -51,7 +51,8 @@ namespace mozc::zen {
 //    words (zenz::IsFunctionWordsOnly) both end with that the reading ends
 //    with too is dropped (機会を / 機械を: きかい, 機会 -> 機械) where a
 //    word is left (the rest of the reading with the rest of one of the
-//    surfaces is in `dictionary`, LookupLid: すべて keeps its て), each
+//    surfaces is in `dictionary`, LookupLid) and the whole is not (with
+//    either surface: 全て keeps its て), each
 //    side keeping a character; okurigana stay (聞く -> 聴く), and nothing
 //    is dropped at the start;
 //  - its context: left and left2 the surfaces committed before it (before
