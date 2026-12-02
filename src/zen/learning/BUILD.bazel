@@ -215,6 +215,27 @@ mozc_cc_test(
     ],
 )
 
+# Where Mozc's conversion uses a user word, for evaluation
+# (experiments/zenz/bench/learned_bias/dicteval.py).
+mozc_cc_binary(
+    name = "mozc_user_word_spans_main",
+    srcs = ["mozc_user_word_spans_main.cc"],
+    deps = [
+        "//base:system_util",
+        "//base:util",
+        "//base/file:temp_dir",
+        "//composer",
+        "//converter:segments",
+        "//data_manager/oss:oss_data_manager",
+        "//engine",
+        "//engine:modules",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "//request:conversion_request",
+        "@com_google_absl//absl/container:flat_hash_set",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
 # The entries built from a profile's user dictionary, for evaluation
 # (experiments/zenz/bench/learned_bias_eval.cc).
 mozc_cc_binary(
