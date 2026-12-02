@@ -31,6 +31,8 @@
 # parts that need Mozc's dictionaries and the engine's files, which zenz
 # itself (//zenz) does not depend on.
 
+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
 load("//:build_defs.bzl", "mozc_cc_library", "mozc_cc_test")
 
 package(default_visibility = ["//:__subpackages__"])
@@ -67,5 +69,60 @@ mozc_cc_test(
         "//testing:gunit_main",
         "//zenz:learned_bias",
         "@com_google_absl//absl/strings",
+    ],
+)
+
+proto_library(
+    name = "learned_store_proto",
+    srcs = ["learned_store.proto"],
+)
+
+cc_proto_library(
+    name = "learned_store_cc_proto",
+    deps = [":learned_store_proto"],
+)
+
+mozc_cc_library(
+    name = "learned_store",
+    srcs = ["learned_store.cc"],
+    hdrs = ["learned_store.h"],
+    deps = [
+        ":classifier",
+        ":learned_store_cc_proto",
+        "//base:clock",
+        "//base:file_util",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/time",
+    ],
+)
+
+mozc_cc_test(
+    name = "learned_store_test",
+    size = "small",
+    srcs = ["learned_store_test.cc"],
+    deps = [
+        ":classifier",
+        ":learned_store",
+        ":learned_store_cc_proto",
+        "//base:clock_mock",
+        "//base:file_util",
+        "//base:system_util",
+        "//composer",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "//zenz:learned_bias",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/time",
     ],
 )
