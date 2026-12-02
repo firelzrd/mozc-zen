@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -74,6 +75,48 @@ namespace converter {
 namespace {
 
 constexpr size_t kErrorIndex = static_cast<size_t>(-1);
+
+// Mozc Zen: the part of `unwritten` (Result::model_unwritten) for the
+// characters [begin, begin + length) of the value (empty: none of them).
+std::vector<bool> UnwrittenSlice(const std::vector<bool>& unwritten,
+                                 size_t begin, size_t length) {
+  std::vector<bool> slice;
+  bool any = false;
+  for (size_t i = begin; i < begin + length; ++i) {
+    const bool u = i < unwritten.size() && unwritten[i];
+    slice.push_back(u);
+    any = any || u;
+  }
+  if (!any) slice.clear();
+  return slice;
+}
+
+// Mozc Zen: the top candidates of the conversion segments are a
+// supplemental model's conversion `result` (one inner segment each): marked
+// as such, with the characters the model did not write
+// (docs/design_doc/zenz_learning.md §2: what was shown is what the model
+// wrote, also where it is Mozc's own conversion).
+void MarkModelConversion(const prediction::Result& result,
+                         Segments* segments) {
+  if (!(result.attributes & Attribute::SUPPLEMENTAL_MODEL) ||
+      result.inner_segments().size() != segments->conversion_segments_size()) {
+    return;
+  }
+  size_t seg_idx = 0;
+  size_t value_chars = 0;
+  for (const auto& inner_seg : result.inner_segments()) {
+    Segment* segment = segments->mutable_conversion_segment(seg_idx++);
+    const size_t length = Util::CharsLen(inner_seg.GetValue());
+    if (segment->candidates_size() > 0 &&
+        segment->candidate(0).value == inner_seg.GetValue()) {
+      Candidate* candidate = segment->mutable_candidate(0);
+      candidate->attributes |= Attribute::SUPPLEMENTAL_MODEL;
+      candidate->model_unwritten =
+          UnwrittenSlice(result.model_unwritten, value_chars, length);
+    }
+    value_chars += length;
+  }
+}
 
 size_t GetSegmentIndex(const Segments* segments, size_t segment_index) {
   const size_t history_segments_size = segments->history_segments_size();
@@ -596,10 +639,15 @@ void Converter::ApplyResultToSegments(const prediction::Result& result,
   }
 
   size_t seg_idx = 0;
+  size_t value_chars = 0;  // where the inner segment starts in the value
   for (const auto& inner_seg : result.inner_segments()) {
     if (seg_idx >= segments->conversion_segments_size()) break;
     const size_t current_seg_idx = seg_idx++;
     Segment* segment = segments->mutable_conversion_segment(current_seg_idx);
+    const size_t value_length = Util::CharsLen(inner_seg.GetValue());
+    const std::vector<bool> unwritten =
+        UnwrittenSlice(result.model_unwritten, value_chars, value_length);
+    value_chars += value_length;
 
     // Find existing candidate with matching value.
     int existing_index = -1;
@@ -618,6 +666,9 @@ void Converter::ApplyResultToSegments(const prediction::Result& result,
       cand->cost = std::min(cand->cost, result.cost);
       cand->wcost = std::min(cand->wcost, result.wcost);
       cand->attributes |= (result.attributes | additional_attributes);
+      if (result.attributes & Attribute::SUPPLEMENTAL_MODEL) {
+        cand->model_unwritten = unwritten;
+      }
       if (current_seg_idx < result.inner_segment_boundary.size()) {
         cand->inner_segment_boundary = {
             result.inner_segment_boundary[current_seg_idx]};
@@ -634,6 +685,7 @@ void Converter::ApplyResultToSegments(const prediction::Result& result,
       cand->wcost = result.wcost;
       cand->cost = result.cost;
       cand->attributes = (result.attributes | additional_attributes);
+      cand->model_unwritten = unwritten;
       cand->consumed_key_size = result.consumed_key_size;
       if (current_seg_idx < result.inner_segment_boundary.size()) {
         cand->inner_segment_boundary = {
@@ -734,6 +786,10 @@ void Converter::PopulatePredictionResultsToSegments(
       (top_result.value == default_result.value &&
        top_result.inner_segment_boundary ==
            default_result.inner_segment_boundary);
+  if (top_is_same_as_default) {
+    // Mozc Zen: nothing is applied for it, but it is the model's too.
+    MarkModelConversion(top_result, segments);
+  }
 
   if (!enable_multi_segment) {
     // If there is no change in the top candidate and the conversion has
