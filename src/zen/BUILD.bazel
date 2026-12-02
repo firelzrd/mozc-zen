@@ -77,6 +77,21 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "engine_reloader",
+    hdrs = ["engine_reloader.h"],
+)
+
+mozc_cc_test(
+    name = "engine_reloader_test",
+    size = "small",
+    srcs = ["engine_reloader_test.cc"],
+    deps = [
+        ":engine_reloader",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "zen_completions",
     srcs = ["zen_completions.cc"],
     hdrs = ["zen_completions.h"],
