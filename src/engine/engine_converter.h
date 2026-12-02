@@ -229,6 +229,11 @@ class EngineConverter : public EngineConverterInterface,
   }
   std::vector<live::Span> GetLiveSpans(
       const composer::Composer& composer) const override;
+  std::vector<live::Span> GetLiveShownFirst(
+      const composer::Composer& composer) const override;
+  void CommitLiveBlocks(const composer::Composer& composer,
+                        const commands::Context& context,
+                        CommitRecord record) override;
   // live::ConversionProvider
   std::optional<std::vector<live::Span>> Display(
       const std::string& left, const std::string& reading) override;

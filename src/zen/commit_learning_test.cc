@@ -28,7 +28,7 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // What a session's commits teach zenz (docs/design_doc/zenz_learning.md
-// §2), with a supplemental model
+// §2): through Space and through the live editor, with a supplemental model
 // that converts by a table in zenz's place and hands the commits to the
 // engine's learning.
 
@@ -269,6 +269,28 @@ TEST_F(CommitLearningTest, EnterOnWhatWasShownTeachesNothing) {
   EXPECT_TRUE(model_->Learned().empty());
 }
 
+TEST_F(CommitLearningTest, TheLiveEditorsBlock) {
+  ASSERT_EQ(Preedit(Type("kikaiwo")), "機会を");
+  // The cut before を, and the block converted.
+  ASSERT_EQ(Preedit(Key("Shift Left")), "きかいを");
+  ASSERT_EQ(Preedit(Key("Space")), "機械を");
+  Key("Enter");
+  EXPECT_EQ(committed_, "機械");
+  ASSERT_EQ(model_->records().size(), 1);
+  const CommitRecord first = model_->records()[0];
+  EXPECT_EQ(first.source, CommitRecord::Source::kLiveEditor);
+  EXPECT_EQ(first.following, "を");
+  EXPECT_EQ(model_->Learned(), Learned({{"きかい", "機会", "機械", "を"}}));
+
+  // The rest, as shown: nothing more to learn, and Mozc has learned the
+  // block (it is the history the next commit comes after).
+  Key("Enter");
+  EXPECT_EQ(committed_, "機械を");
+  ASSERT_EQ(model_->records().size(), 2);
+  EXPECT_EQ(model_->records()[1].history, std::vector<std::string>({"機械"}));
+  EXPECT_EQ(model_->Learned().size(), 1);
+}
+
 TEST_F(CommitLearningTest, NothingInIncognitoMode) {
   config::Config config;
   config.set_incognito_mode(true);
@@ -276,7 +298,12 @@ TEST_F(CommitLearningTest, NothingInIncognitoMode) {
   Type("kikaiwo");
   Key("Space");
   Key("Enter");
-  EXPECT_EQ(committed_, "機械を");
+  Type("kikaiwo");
+  Key("Shift Left");
+  Key("Space");
+  Key("Enter");
+  Key("Enter");
+  EXPECT_EQ(committed_, "機械を機械を");
   EXPECT_TRUE(model_->Learned().empty());
 }
 

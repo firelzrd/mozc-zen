@@ -436,6 +436,7 @@ mozc_cc_library(
     hdrs = ["engine_converter_interface.h"],
     visibility = ["//session:__pkg__"],
     deps = [
+        ":commit_record",
         "//composer",
         "//live:live_driver",
         "//live:live_editor",

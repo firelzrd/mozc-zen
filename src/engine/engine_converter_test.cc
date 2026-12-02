@@ -1630,6 +1630,45 @@ TEST_F(EngineConverterTest, NothingHandedWithoutAConversion) {
   converter.CommitPreedit(*composer_, Context::default_instance());
 }
 
+// The live editor's blocks are committed as a conversion: Mozc learns them
+// (FinishConversion) after zenz's learning takes the record, and they are
+// the history of what follows.
+TEST_F(EngineConverterTest, CommitLiveBlocks) {
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  CommitRecord record;
+  record.source = CommitRecord::Source::kLiveEditor;
+  record.shown = {{"きかいを", "機会を", {true, true, true}}};
+  record.committed = {{"きかい", "機械", true}};
+  record.following = "を";
+  CommitRecord learned;
+  Segments finished;
+  {
+    ::testing::InSequence sequence;
+    EXPECT_CALL(model, Learn(_, _)).WillOnce(SaveArg<1>(&learned));
+    EXPECT_CALL(*mock_converter, FinishConversion(_, _))
+        .WillOnce(SaveArgPointee<1>(&finished));
+  }
+  composer_->InsertCharacterPreedit("きかいを");
+  Context context;
+  context.set_preceding_text("工場の");
+  converter.CommitLiveBlocks(*composer_, context, record);
+  EXPECT_EQ(learned.source, CommitRecord::Source::kLiveEditor);
+  EXPECT_EQ(CommittedText(learned), "きかい:機械*");
+  EXPECT_EQ(learned.preceding_text, "工場の");
+  ASSERT_EQ(finished.conversion_segments_size(), 1);
+  const Segment& segment = finished.conversion_segment(0);
+  EXPECT_EQ(segment.key(), "きかい");
+  EXPECT_EQ(segment.segment_type(), Segment::FIXED_VALUE);
+  ASSERT_EQ(segment.candidates_size(), 1);
+  EXPECT_EQ(segment.candidate(0).value, "機械");
+  // Still composing.
+  EXPECT_EQ(GetState(converter), EngineConverterInterface::COMPOSITION);
+}
+
 TEST_F(EngineConverterTest, CommitHeadToFocusedSegments) {
   auto mock_converter = std::make_shared<MockConverter>();
   EngineConverter converter(mock_converter, request_, config_);

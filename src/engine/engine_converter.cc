@@ -1448,13 +1448,20 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
     result = *std::move(live);
   }
   // Over `reading`'s characters (the result's key may differ in width).
+  const std::vector<bool> by_model =
+      ByModel(result.value, result.attributes, result.model_unwritten);
   std::vector<live::Span> spans;
   size_t pos = 0;
+  size_t value_pos = 0;
   for (const auto& segment : result.inner_segments()) {
     const size_t length = Util::CharsLen(segment.GetKey());
+    const size_t value_length = Util::CharsLen(segment.GetValue());
     spans.push_back({std::string(Util::Utf8SubString(reading, pos, length)),
-                     std::string(segment.GetValue()), live::Origin::kMachine});
+                     std::string(segment.GetValue()), live::Origin::kMachine,
+                     /*interim=*/false,
+                     ByModelSlice(by_model, value_pos, value_length)});
     pos += length;
+    value_pos += value_length;
   }
   if (pos < Util::CharsLen(reading)) {
     const std::string rest(Util::Utf8SubString(reading, pos));
@@ -1481,23 +1488,93 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
     // The candidates chosen (e.g. a whole-sentence one, with Space).
     for (size_t i = 0; i < segments_.conversion_segments_size(); ++i) {
       const size_t length = segments_.conversion_segment(i).key_len();
+      const converter::Candidate& candidate = GetSelectedCandidate(i);
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
-                       GetSelectedCandidateValue(i), live::Origin::kMachine});
+                       candidate.value, live::Origin::kMachine,
+                       /*interim=*/false, ByModel(candidate)});
       pos += length;
     }
   } else if (const converter::Candidate* live =
                  GetLiveCandidate(composer, &pending)) {
+    const std::vector<bool> by_model = ByModel(*live);
+    size_t value_pos = 0;
     for (const auto& segment : live->inner_segments()) {
       const size_t length = Util::CharsLen(segment.GetKey());
+      const size_t value_length = Util::CharsLen(segment.GetValue());
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        std::string(segment.GetValue()),
-                       live::Origin::kMachine});
+                       live::Origin::kMachine, /*interim=*/false,
+                       ByModelSlice(by_model, value_pos, value_length)});
       pos += length;
+      value_pos += value_length;
     }
   }
   const std::string rest(Util::Utf8SubString(preedit, pos));
   if (!rest.empty()) spans.push_back({rest, rest, live::Origin::kMachine});
   return spans;
+}
+
+std::vector<live::Span> EngineConverter::GetLiveShownFirst(
+    const composer::Composer& composer) const {
+  if (shown_.empty() || !CheckState(PREDICTION | CONVERSION)) {
+    return GetLiveSpans(composer);
+  }
+  // What the conversion showed first, of the reading not committed yet,
+  // over the preedit's characters; a span the commit cut into, as its
+  // reading (not the model's).
+  const std::string preedit = composer.GetStringForPreedit();
+  std::vector<live::Span> spans;
+  size_t at = 0;   // in the reading shown
+  size_t pos = 0;  // in the preedit
+  for (const CommitRecord::Shown& shown : shown_) {
+    const size_t length = Util::CharsLen(shown.reading);
+    const size_t begin = at;
+    at += length;
+    if (at <= shown_committed_) continue;
+    const size_t part =
+        begin < shown_committed_ ? at - shown_committed_ : length;
+    const std::string reading(Util::Utf8SubString(preedit, pos, part));
+    if (part == length) {
+      spans.push_back({reading, shown.surface, live::Origin::kMachine,
+                       /*interim=*/false, shown.by_model});
+    } else {
+      spans.push_back({reading, reading, live::Origin::kMachine});
+    }
+    pos += part;
+  }
+  if (pos != Util::CharsLen(preedit)) return GetLiveSpans(composer);
+  return spans;
+}
+
+void EngineConverter::CommitLiveBlocks(const composer::Composer& composer,
+                                       const commands::Context& context,
+                                       CommitRecord record) {
+  // The blocks as the conversion segments after the history, committed.
+  segments_.clear_conversion_segments();
+  for (const CommitRecord::Committed& block : record.committed) {
+    if (block.reading.empty()) continue;
+    Segment* segment = segments_.add_segment();
+    segment->set_key(block.reading);
+    segment->set_segment_type(Segment::FIXED_VALUE);
+    converter::Candidate* candidate = segment->add_candidate();
+    candidate->key = block.reading;
+    candidate->content_key = block.reading;
+    candidate->value = block.surface;
+    candidate->content_value = block.surface;
+  }
+  if (segments_.conversion_segments_size() == 0) return;
+  ConversionRequest::Options options;
+  SetRequestType(ConversionRequest::CONVERSION, options);
+  const ConversionRequest conversion_request =
+      ConversionRequestBuilder()
+          .SetComposer(composer)
+          .SetRequestView(*request_)
+          .SetContextView(context)
+          .SetConfigView(*config_)
+          .SetOptions(std::move(options))
+          .Build();
+  Learn(conversion_request, std::move(record));
+  converter_->FinishConversion(conversion_request, &segments_);
 }
 
 std::optional<std::vector<live::Span>> EngineConverter::Display(

@@ -39,6 +39,9 @@ SWITCH_COMPOSITION_MODE	HIRAGANA
 SET_REQUEST	enable_live_conversion	true
 # The keys are the conversion keymap's (MS-IME here): Shift+Left / Right
 # resize, so they move the cut; Left / Right move between the blocks.
+# What the blocks commit is learned (as a conversion's commit): each case
+# below starts without the predictions learned before (they would take the
+# place of the live suggestion here, where no supplemental model leads).
 
 # Shift+Left from the end: the block before the cut as its reading, the rest as
 # it was shown.
@@ -63,6 +66,7 @@ EXPECT_PREEDIT
 
 # Shift+Right from the end starts before the first character; Delete and typing
 # edit there.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Shift Right
 EXPECT_PREEDIT_CURSOR_POS	0
@@ -77,6 +81,7 @@ SEND_KEY	ESC
 EXPECT_PREEDIT	
 
 # Backspace before the cut; typing at it, romaji pending in the block.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Shift Left
 SEND_KEY	Shift Left
@@ -94,6 +99,7 @@ EXPECT_PREEDIT	わ拓の名前
 SEND_KEY	ESC
 
 # Right fixes the block and moves on; the rest in phrases.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamaehanakanodesu
 SEND_KEY	Shift Right
 SEND_KEY	Shift Right
@@ -110,6 +116,7 @@ SEND_KEY	Enter
 EXPECT_RESULT	の名前は中ノです
 
 # Typing after Enter on a block: composing again with the rest.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Shift Left
 SEND_KEY	Shift Left
@@ -123,6 +130,7 @@ SEND_KEY	ESC
 
 # Left / Right right after typing: moving between the phrases shown;
 # Space converts the focused one.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamaehanakanodesu
 EXPECT_PREEDIT	私の名前は中ノです
 SEND_KEY	Left
@@ -135,6 +143,7 @@ SEND_KEY	Enter
 EXPECT_RESULT	中ノです
 
 # Left / Right move between the blocks, Shift+Left / Right the cut.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Left
 EXPECT_PREEDIT_IN_DETAIL	私の	名前
@@ -145,6 +154,7 @@ SEND_KEY	ESC
 
 # Backspace held from the cut: it stops at the start, nothing goes from
 # the other end.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Shift Left
 SEND_KEY	Shift Left
@@ -163,6 +173,7 @@ SEND_KEY	ESC
 SEND_KEY	ESC
 
 # Enter on the last block commits everything and leaves nothing behind.
+CLEAR_USER_PREDICTION
 SEND_KEYS	tenkaitibutoukai
 SEND_KEY	Shift Left
 SEND_KEY	Right
@@ -172,6 +183,7 @@ EXPECT_PREEDIT
 
 # Space goes on through all the candidates of the block, also past one in
 # hiragana.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Shift Left
 SEND_KEY	Shift Left
@@ -188,6 +200,7 @@ SEND_KEY	ESC
 
 # The cut stops at an end while the key auto-repeats and wraps around on a
 # fresh press.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Shift Left
 SEND_KEY	Shift Right
@@ -200,6 +213,7 @@ SEND_KEY	ESC
 SEND_KEY	ESC
 
 # Home: the cut before the first character, from composing.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Home
 EXPECT_PREEDIT_CURSOR_POS	0
@@ -214,6 +228,7 @@ SEND_KEY	ESC
 # Every keymap style by its own keys: ATOK binds the arrows to resizing
 # (the cut) and Shift+arrows to moving between the segments (the blocks).
 SET_CONFIG	session_keymap	ATOK
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamaehanakanodesu
 SEND_KEY	Left
 SEND_KEY	Left
@@ -225,6 +240,7 @@ SEND_KEY	ESC
 SET_CONFIG	session_keymap	MSIME
 
 # From the whole-sentence candidates (Space), Shift+Left starts the cut.
+CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Space
 SEND_KEY	Shift Left
