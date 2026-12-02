@@ -60,8 +60,7 @@ void ApplyZenRequest(const ZenSettings& settings, commands::Request& request);
 // The engine follows the settings: whenever the request filter runs (a new
 // config: on the server SET_CONFIG from the settings dialog, in fcitx5 the
 // config file read again), zenz is rebuilt in the background if what it is
-// built with changed (engine_settings.h), and on Windows the voice process
-// is started when the machine's switch is turned on.
+// built with changed (engine_settings.h).
 // `serve_completions`: for the server's clients, completions are added to
 // the outputs (zen_completions.h); a frontend running the engine itself asks
 // zenz on its own.

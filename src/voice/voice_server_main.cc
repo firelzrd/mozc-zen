@@ -36,7 +36,7 @@
 // (config1.db, looked at twice a second): a change of what the engine is
 // built with builds a new one in the background, used once it is loaded
 // and nothing is being recorded or recognized; the machine's switch turned
-// off ends the process (the server starts it again when it is turned on).
+// off ends the process (the TIP starts it again when it is turned on).
 //   mozc_voice [--fake_microphone=a.wav]  (16 kHz mono 16-bit, for tests)
 
 #include <chrono>

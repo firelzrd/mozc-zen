@@ -54,9 +54,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
-#include "base/const.h"
 #include "base/file_util.h"
-#include "base/process.h"
 #include "base/system_util.h"
 #include "data_manager/oss/oss_data_manager.h"
 #include "dictionary/dictionary_interface.h"
@@ -183,18 +181,9 @@ std::unique_ptr<zenz::ZenzSupplementalModel> BuildZenz(
 void UpdateEngines(const ZenSettings& settings) {
   // Rebuilt in the background only when what it is built with changed.
   if (g_zenz != nullptr) g_zenz->Want(ZenzEngineSettingsOf(settings));
-#ifdef _WIN32
-  // The voice process follows the settings itself (voice_server_main.cc);
-  // when the machine's switch is turned on, it is started here at once
-  // rather than at the TIP's next check (a second one would exit).
-  static std::optional<bool> voice_on;
-  const bool on = VoiceEngineOn(settings);
-  if (on && voice_on.has_value() && !*voice_on &&
-      !Process::SpawnMozcProcess(kMozcVoice, "")) {
-    LOG(ERROR) << "cannot start " << kMozcVoice;
-  }
-  voice_on = on;
-#endif  // _WIN32
+  // (Speech recognition: in fcitx5 the addon's, on Windows the voice
+  // process follows the settings itself and the TIP starts it; the server,
+  // in its sandbox, starts no process.)
 }
 
 }  // namespace
