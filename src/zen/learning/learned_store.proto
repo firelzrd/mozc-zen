@@ -1,0 +1,68 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+// The file of zenz's learning (user://zen_learning.db; learned_store.h,
+// docs/design_doc/zenz_learning.md §4).
+
+syntax = "proto2";
+
+package mozc.zen;
+
+message LearnedStoreData {
+  // LearnedStore::kVersion; a file of another version is not read.
+  optional uint32 version = 1;
+  // The least recently recorded first.
+  repeated LearnedRecord records = 2;
+}
+
+message LearnedRecord {
+  enum Kind {
+    NAME = 0;
+    DICTIONARY = 1;
+    ORTHOGRAPHIC = 2;
+    HOMOPHONE = 3;
+  }
+  message Context {
+    optional string left = 1;
+    optional string left2 = 2;
+    optional string right = 3;
+  }
+
+  // The key.
+  optional string reading = 1;
+  optional string original = 2;
+  optional string surface = 3;
+
+  optional Kind kind = 4;
+  optional bool triggered = 5;
+  // The oldest first.
+  repeated Context contexts = 6;
+  // When it was last recorded, in microseconds since the Unix epoch.
+  optional int64 last_used_us = 7;
+}

@@ -37,6 +37,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -3531,6 +3532,33 @@ TEST_F(ConverterTest, ApplyPredictionToConversionWeakHistoryDemotedTest) {
   EXPECT_EQ(seg.candidate(1).value, "本日");
   EXPECT_TRUE(seg.candidate(1).attributes &
               Attribute::WEAK_USER_HISTORY_PREDICTION);
+}
+
+// Mozc Zen: a candidate deleted from the history is deleted from the
+// supplemental model's learning too.
+TEST_F(ConverterTest, DeleteCandidateFromHistoryTellsTheSupplementalModel) {
+  auto supplemental_model =
+      std::make_unique<::testing::NiceMock<engine::MockSupplementalModel>>();
+  EXPECT_CALL(*supplemental_model, ClearHistoryEntry("きょう", "今日"));
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<engine::Modules> modules,
+      engine::ModulesPresetBuilder()
+          .PresetSupplementalModel(std::move(supplemental_model))
+          .Build(std::make_unique<testing::MockDataManager>()));
+  auto rewriter = std::make_unique<Rewriter>(*modules);
+  std::unique_ptr<Converter> converter = CreateConverter(
+      std::move(modules), std::move(rewriter), DEFAULT_PREDICTOR);
+
+  Segments segments;
+  Segment* segment = segments.add_segment();
+  segment->set_key("きょう");
+  Candidate* candidate = segment->add_candidate();
+  candidate->key = "きょう";
+  candidate->value = "今日";
+  candidate->content_key = "きょう";
+  candidate->content_value = "今日";
+  // (Nothing in Mozc's own history: whatever it returns.)
+  std::ignore = converter->DeleteCandidateFromHistory(segments, 0, 0);
 }
 
 TEST_F(ConverterTest,

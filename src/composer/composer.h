@@ -84,6 +84,12 @@ class ComposerData {
 
   transliteration::TransliterationType GetInputMode() const;
 
+  // Mozc Zen: the type of the input field (a password field: nothing is
+  // learned, zen/learning/learned_store.h).
+  commands::Context::InputFieldType GetInputFieldType() const {
+    return input_field_type_;
+  }
+
   // Returns a preedit string with user's preferences.
   std::string GetStringForPreedit() const;
 

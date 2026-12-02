@@ -46,10 +46,12 @@ using Strings = std::vector<std::string>;
 LearnedEntry Entry(std::string reading, std::string surface, LearnedKind kind,
                    std::vector<LearnedContext> contexts = {},
                    std::string original = "") {
+  // A correction: of `original`, triggered; without one, of something
+  // else, not triggered (user dictionary words: Word).
   LearnedEntry e;
   e.reading = std::move(reading);
-  e.original = std::move(original);
-  e.triggered = !e.original.empty();
+  e.triggered = !original.empty();
+  e.original = original.empty() ? "誤" : std::move(original);
   e.surface = std::move(surface);
   e.kind = kind;
   e.contexts = std::move(contexts);
@@ -61,9 +63,18 @@ LearnedContext Context(std::string left, std::string right = "",
   return {std::move(left), std::move(left2), std::move(right)};
 }
 
-// A name (a user dictionary word): the full bonus (3) in any context.
+// A learned name (a correction of what zenz wrote, not triggered): the full
+// bonus (3) in any context, wherever its reading is.
 LearnedEntry Name(std::string reading, std::string surface) {
   return Entry(std::move(reading), std::move(surface), LearnedKind::kName);
+}
+
+// A user dictionary word (no original): only at Mozc's segments.
+LearnedEntry Word(std::string reading, std::string surface) {
+  LearnedEntry e = Entry(std::move(reading), std::move(surface),
+                         LearnedKind::kDictionary);
+  e.original.clear();
+  return e;
 }
 
 std::shared_ptr<const LearnedBias> Bias(std::vector<LearnedEntry> entries) {
@@ -255,9 +266,10 @@ TEST(LearnedBiasTest, TriggerOnlyWhereTheEntryIsTriggered) {
   EXPECT_EQ(Targets(t, "ま"), Strings{"雅人:300"});
   // Triggered without an original: never.
   LearnedEntry none = Entry("きかい", "機会", LearnedKind::kHomophone);
+  none.original.clear();
   none.triggered = true;
   none.contexts = {Context("いい")};
-  LearnedBias::Tracker v(Bias({none}), "きかい", "いい");
+  LearnedBias::Tracker v(Bias({none}), "きかい", "いい", {{0, "きかい"}});
   EXPECT_EQ(Targets(v, "機"), Strings{});
 }
 
@@ -334,6 +346,81 @@ TEST(LearnedBiasTest, NoPinWhenTheSurfaceIsLeft) {
   t.Append("亜", "");
   EXPECT_FALSE(t.pinned());
   EXPECT_TRUE(t.Fits("み"));
+}
+
+TEST(LearnedBiasTest, ASurfaceTheBiasStartedIsForcedToItsEnd) {
+  // The model would have written ヒ: the bias started 光瑠, which is
+  // written to its end.
+  LearnedBias::Tracker t(Bias({Name("ひかる", "光瑠")}), "ひかるとみた");
+  EXPECT_EQ(t.Forced(), "");
+  t.Append("光", "ヒ");
+  EXPECT_EQ(t.Forced(), "瑠");
+  t.Append("瑠", "る");
+  EXPECT_EQ(t.Forced(), "");
+  // So is one where the model's own token is not a start of the surface.
+  LearnedBias::Tracker u(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  u.Append("光", "光る");
+  EXPECT_EQ(u.Forced(), "瑠");
+  // The model would have ended the output: the bias started it.
+  LearnedBias::Tracker v(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  v.Append("光", "");
+  EXPECT_EQ(v.Forced(), "瑠");
+}
+
+TEST(LearnedBiasTest, NothingForcedWhereTheModelStartedTheSurface) {
+  LearnedBias::Tracker t(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  t.Append("光", "光");
+  EXPECT_EQ(t.Forced(), "");
+  // Left again freely.
+  t.Append("る", "る");
+  EXPECT_EQ(Targets(t), Strings{});
+  // Written in one token: nothing left to force.
+  LearnedBias::Tracker u(Bias({Name("ひかる", "光瑠")}), "ひかる");
+  u.Append("光瑠", "ヒ");
+  EXPECT_EQ(u.Forced(), "");
+}
+
+TEST(LearnedBiasTest, DictionaryWordsOnlyAtMozcsSegments) {
+  const auto bias = Bias({Word("きたの", "北野")});
+  // Mozc: きたの|に|ひっこした: a segment of its own.
+  {
+    LearnedBias::Tracker t(bias, "きたのにひっこした", "",
+                           {{0, "きたの"}, {4, "ひっこし"}});
+    EXPECT_EQ(Targets(t), Strings{"北野:300"});
+  }
+  // Mozc: きたの|くに as 北の|国: the segment's content word is きた.
+  {
+    LearnedBias::Tracker t(bias, "きたのくに", "", {{0, "きた"}, {3, "くに"}});
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  // The right reading at another position: not there.
+  {
+    LearnedBias::Tracker t(bias, "ほらきたのに", "", {{0, "ほら"}, {2, "きたの"}});
+    EXPECT_EQ(Targets(t), Strings{});
+    t.Append("ほら", "");
+    EXPECT_EQ(Targets(t), Strings{"北野:300"});
+  }
+  {
+    LearnedBias::Tracker t(bias, "ほらきたのに", "", {{0, "ほら"}, {3, "きたの"}});
+    t.Append("ほら", "");
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  // No conversion of Mozc at hand: dictionary words do not apply.
+  {
+    LearnedBias::Tracker t(bias, "きたのに");
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  // A katakana content key is its hiragana.
+  {
+    LearnedBias::Tracker t(bias, "きたのに", "", {{0, "キタノ"}});
+    EXPECT_EQ(Targets(t), Strings{"北野:300"});
+  }
+}
+
+TEST(LearnedBiasTest, CorrectionsAreNotBoundToSegments) {
+  LearnedBias::Tracker t(Bias({Name("きたの", "北野")}), "きたのくに", "",
+                         {{0, "きた"}, {3, "くに"}});
+  EXPECT_EQ(Targets(t), Strings{"北野:300"});
 }
 
 TEST(LearnedBiasTest, EntriesThatDoNotOccurGiveNothing) {

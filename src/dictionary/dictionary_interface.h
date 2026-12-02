@@ -302,6 +302,13 @@ class UserDictionaryInterface : public DictionaryInterface {
   // Return true if the dictionary has at least one suppression entry.
   virtual bool HasSuppressedEntries() const = 0;
 
+  // Mozc Zen: every word as LookupExact gives them (suggestion-only words
+  // left out), for a reader that wants all of them (zen/learning builds
+  // zenz's learned bias from them). Suppression words are not words; a
+  // word they suppress is among these (IsSuppressedEntry tells). Default:
+  // none.
+  virtual std::vector<Token> GetWords() const { return {}; }
+
   // Reload dictionary data from local disk.
   virtual bool Reload() { return true; }
 };

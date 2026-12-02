@@ -32,7 +32,7 @@
 // decoding and a beam search and prints the outputs with their scores.
 //
 //   learned_bias_eval MODEL CASES ENTRIES [--bias=MODE] [--beam=5]
-//       [--threads=N] [--no-beam] [--keystrokes] [--gpu]
+//       [--threads=N] [--no-beam] [--keystrokes] [--gpu] [--segments=FILE]
 //
 // MODE: "entries" (default): each case with the entries that apply to it
 // (SetLearnedBias per case); "none": no bias set ever; "empty": an empty
@@ -53,6 +53,10 @@
 // Vulkan backend next to libllama, with build.sh's run-time loaded
 // backends; else the CPU). Outputs of the CPU and the GPU differ in
 // rounding: compare runs on the same backend.
+// --segments: Mozc's conversion of each case, where user dictionary words
+// (entries without an original) apply (zenz::MozcSegment; rows: id, start
+// in characters, content key); without it, or for a case it has no row
+// for, they do not apply (as without a conversion).
 // --keystrokes also types each reading a character at a time (as
 // zenz_model_bench) and prints the median greedy time per keystroke.
 //
@@ -151,6 +155,7 @@ int main(int argc, char** argv) {
   std::string mode = "entries";
   int beam = 5, threads = 8;
   bool do_beam = true, keystrokes = false, gpu = false;
+  std::string segments_path;
   for (int i = 4; i < argc; ++i) {
     const std::string a = argv[i];
     auto val = [&](const char* p) { return a.substr(std::string(p).size()); };
@@ -164,6 +169,8 @@ int main(int argc, char** argv) {
       do_beam = false;
     } else if (a == "--gpu") {
       gpu = true;
+    } else if (a.rfind("--segments=", 0) == 0) {
+      segments_path = val("--segments=");
     } else if (a == "--keystrokes") {
       keystrokes = true;
     } else {
@@ -196,6 +203,20 @@ int main(int argc, char** argv) {
       if (c.size() >= 3 && !c[2].empty()) cases.push_back({c[0], c[1], c[2]});
     }
   }
+
+#ifndef LEARNED_BIAS_EVAL_NONE_ONLY
+  std::map<std::string, std::vector<mozc::zenz::MozcSegment>> segments;
+  if (!segments_path.empty()) {
+    std::ifstream f(segments_path);
+    std::string line;
+    while (std::getline(f, line)) {
+      const std::vector<std::string> c = Split(line, '\t');
+      if (c.size() < 3) continue;
+      segments[c[0]].push_back(
+          {static_cast<size_t>(std::atoi(c[1].c_str())), c[2]});
+    }
+  }
+#endif  // LEARNED_BIAS_EVAL_NONE_ONLY
 
   mozc::zenz::ZenzModel::Options opt;
   opt.n_threads = threads;
@@ -247,7 +268,12 @@ int main(int argc, char** argv) {
                              .count());
       }
     }
+#ifndef LEARNED_BIAS_EVAL_NONE_ONLY
+    const std::vector<mozc::zenz::MozcSegment>& segs = segments[c.id];
+    const auto g = m.ConvertGreedy(c.left, "", c.reading, nullptr, segs);
+#else   // LEARNED_BIAS_EVAL_NONE_ONLY
     const auto g = m.ConvertGreedy(c.left, "", c.reading);
+#endif  // LEARNED_BIAS_EVAL_NONE_ONLY
     std::string probs;
     for (const double p : g.char_probs) {
       char buf[32];
@@ -257,7 +283,11 @@ int main(int argc, char** argv) {
     std::printf("%s\t%s\tg\t%s\t%s\n", c.id.c_str(), mode.c_str(),
                 g.value.c_str(), probs.c_str());
     if (do_beam) {
+#ifndef LEARNED_BIAS_EVAL_NONE_ONLY
+      const auto cands = m.Convert(c.left, "", c.reading, beam, segs);
+#else   // LEARNED_BIAS_EVAL_NONE_ONLY
       const auto cands = m.Convert(c.left, "", c.reading, beam);
+#endif  // LEARNED_BIAS_EVAL_NONE_ONLY
       for (size_t i = 0; i < cands.size(); ++i) {
         std::printf("%s\t%s\tb%zu\t%s\t%.17g\n", c.id.c_str(), mode.c_str(),
                     i, cands[i].value.c_str(), cands[i].log_prob);

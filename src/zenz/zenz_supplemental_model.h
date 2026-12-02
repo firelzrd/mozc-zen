@@ -46,6 +46,7 @@
 #include "engine/supplemental_model_interface.h"
 #include "prediction/result.h"
 #include "request/conversion_request.h"
+#include "zenz/learned_bias.h"
 #include "zenz/reading_alignment.h"
 #include "zenz/zenz_model.h"
 
@@ -199,6 +200,18 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // ZenzModel::SetLearnedBias). A decode under way when it is called is
   // decoded again.
   void ClearCache() override;
+  // The model decodes with `bias` (learned_bias.h; ZenzModel::
+  // SetLearnedBias) from now on, also once it is loaded (CreateLoading).
+  // What was decoded before is still remembered: ClearCache.
+  void SetLearnedBias(std::shared_ptr<const LearnedBias> bias);
+  std::shared_ptr<const LearnedBias> learned_bias() const;
+  // The segments of Mozc's conversion `base` (where it starts in characters
+  // of base.key, and its content key): where the learned bias's user
+  // dictionary words apply (MozcSegment). Every decode that has a base
+  // passes them (LiveDisplay, LiveConvert, PostCorrect, the keystroke
+  // decodes in the background and Space computed ahead); one without
+  // (completions) passes none, so dictionary words do not apply there.
+  static std::vector<MozcSegment> MozcSegments(const prediction::Result& base);
 
  private:
   struct Async;
@@ -213,15 +226,18 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   };
   // With `no_wait`, a reading without a ready result is decoded in the
   // background only, and the result is empty.
+  // `segments`: Mozc's conversion of `key` (MozcSegments), part of what a
+  // result is remembered for.
   ZenzModel::GreedyResult KeystrokeGreedy(
       absl::string_view left_context, absl::string_view right_context,
-      const std::string& key, const PieceOf* piece_of = nullptr,
-      bool no_wait = false, bool peek = false) const;
+      const std::string& key, const std::vector<MozcSegment>& segments,
+      const PieceOf* piece_of = nullptr, bool no_wait = false,
+      bool peek = false) const;
   // Synchronous decode, remembered for readings that come before a spoken
   // part.
-  ZenzModel::GreedyResult CachedGreedy(absl::string_view left_context,
-                                       absl::string_view right_context,
-                                       const std::string& key) const;
+  ZenzModel::GreedyResult CachedGreedy(
+      absl::string_view left_context, absl::string_view right_context,
+      const std::string& key, const std::vector<MozcSegment>& segments) const;
   // A conversion of the whole reading for the keystroke path, with spoken
   // parts kept as recognized; `top` is ungated, `gated` the live display.
   // User dictionary words that are the content of one of the segments of
@@ -315,6 +331,8 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   void SetModel(std::unique_ptr<ZenzModel> model);
   std::unique_ptr<ZenzModel> owned_model_;
   std::atomic<ZenzModel*> model_{nullptr};
+  // SetLearnedBias's, for a model still loading; guarded by async_->mutex.
+  std::shared_ptr<const LearnedBias> learned_bias_;
   std::thread loader_;
   Options options_;
   const std::unique_ptr<Async> async_;

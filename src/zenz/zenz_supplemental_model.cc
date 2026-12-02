@@ -179,6 +179,9 @@ ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
 struct ZenzSupplementalModel::Async {
   struct Job {
     std::string left, right, key;
+    // Mozc's conversion of the key: where the learned bias's dictionary
+    // words apply (a result is for these too).
+    std::vector<MozcSegment> segments;
     bool operator==(const Job&) const = default;
   };
 
@@ -341,7 +344,8 @@ void ZenzSupplementalModel::WorkerLoop() {
       // cancels); what it did is kept for Space, or for the next try.
       model()->SpeculateConvert(speculation->left, speculation->right,
                                speculation->key,
-                               options_.prediction_beam_width, &a.cancel);
+                               options_.prediction_beam_width, &a.cancel,
+                               speculation->segments);
       continue;
     }
     {
@@ -356,8 +360,8 @@ void ZenzSupplementalModel::WorkerLoop() {
       a.running_since = std::chrono::steady_clock::now();
       generation = a.generation;
     }
-    ZenzModel::GreedyResult result =
-        model()->ConvertGreedy(job.left, job.right, job.key, &a.cancel);
+    ZenzModel::GreedyResult result = model()->ConvertGreedy(
+        job.left, job.right, job.key, &a.cancel, job.segments);
     std::function<void()> callback;
     {
       absl::MutexLock lock(a.mutex);
@@ -438,6 +442,24 @@ void ZenzSupplementalModel::ClearCache() {
   a.speculation.reset();
 }
 
+void ZenzSupplementalModel::SetLearnedBias(
+    std::shared_ptr<const LearnedBias> bias) {
+  ZenzModel* loaded;
+  {
+    absl::MutexLock lock(async_->mutex);
+    learned_bias_ = bias;
+    loaded = model();
+  }
+  // (ZenzModel::SetLearnedBias may wait for a decode: not under the lock.)
+  if (loaded != nullptr) loaded->SetLearnedBias(std::move(bias));
+}
+
+std::shared_ptr<const LearnedBias> ZenzSupplementalModel::learned_bias()
+    const {
+  absl::MutexLock lock(async_->mutex);
+  return learned_bias_;
+}
+
 void ZenzSupplementalModel::CancelBackground() const {
   absl::MutexLock lock(async_->mutex);
   async_->pending.reset();
@@ -456,10 +478,11 @@ absl::string_view ZenzSupplementalModel::LeftContext(
 
 ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
     absl::string_view left_context, absl::string_view right_context,
-    const std::string& key, const PieceOf* piece_of, bool no_wait,
-    bool peek) const {
+    const std::string& key, const std::vector<MozcSegment>& segments,
+    const PieceOf* piece_of, bool no_wait, bool peek) const {
   Async& a = *async_;
-  Async::Job job{std::string(left_context), std::string(right_context), key};
+  Async::Job job{std::string(left_context), std::string(right_context), key,
+                 segments};
   int generation = 0;
   {
     absl::MutexLock lock(a.mutex);
@@ -548,8 +571,8 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
       a.cancel = true;
     }
   }
-  ZenzModel::GreedyResult result =
-      model()->ConvertGreedy(left_context, right_context, key);
+  ZenzModel::GreedyResult result = model()->ConvertGreedy(
+      left_context, right_context, key, nullptr, segments);
   absl::MutexLock lock(a.mutex);
   if (a.callback && generation == a.generation &&
       (!result.value.empty() || result.refused)) {
@@ -561,9 +584,10 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
 
 ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
     absl::string_view left_context, absl::string_view right_context,
-    const std::string& key) const {
+    const std::string& key, const std::vector<MozcSegment>& segments) const {
   Async& a = *async_;
-  Async::Job job{std::string(left_context), std::string(right_context), key};
+  Async::Job job{std::string(left_context), std::string(right_context), key,
+                 segments};
   int generation = 0;
   {
     absl::MutexLock lock(a.mutex);
@@ -587,8 +611,8 @@ ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
       }
     }
   }
-  ZenzModel::GreedyResult result =
-      model()->ConvertGreedy(left_context, right_context, key);
+  ZenzModel::GreedyResult result = model()->ConvertGreedy(
+      left_context, right_context, key, nullptr, segments);
   absl::MutexLock lock(a.mutex);
   if (generation == a.generation && (!result.value.empty() || result.refused)) {
     a.memo.emplace_back(std::move(job), result);
@@ -612,6 +636,10 @@ std::unique_ptr<ZenzSupplementalModel> ZenzSupplementalModel::CreateLoading(
     }
     absl::MutexLock lock(self->async_->mutex);
     if (self->async_->stop) return;  // being destroyed (the model with it)
+    // The learned bias set while it loaded (nothing decodes with it yet).
+    if (self->learned_bias_ != nullptr) {
+      (*model)->SetLearnedBias(self->learned_bias_);
+    }
     self->SetModel(*std::move(model));
     LOG(INFO) << "zenz: model loaded in the background in "
               << std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -848,7 +876,33 @@ std::vector<std::string> SpanKeysIn(const std::vector<std::string>& key_chars,
   return keys;
 }
 
+// The segments that start within [begin, end) (characters), from there.
+std::vector<MozcSegment> SegmentsIn(const std::vector<MozcSegment>& segments,
+                                    size_t begin, size_t end) {
+  std::vector<MozcSegment> in;
+  for (const MozcSegment& s : segments) {
+    if (s.start >= begin && s.start < end) {
+      in.push_back({s.start - begin, s.content_key});
+    }
+  }
+  return in;
+}
+
 }  // namespace
+
+std::vector<MozcSegment> ZenzSupplementalModel::MozcSegments(
+    const prediction::Result& base) {
+  std::vector<MozcSegment> segments;
+  size_t pos = 0;  // in characters of the key
+  for (const auto& seg : base.inner_segments()) {
+    const absl::string_view content_key = seg.GetContentKey();
+    if (!content_key.empty()) {
+      segments.push_back({pos, std::string(content_key)});
+    }
+    pos += Util::CharsLen(seg.GetKey());
+  }
+  return segments;
+}
 
 bool ZenzSupplementalModel::AppendTypedPiece(
     ZenzModel::GreedyResult g, const std::string& key,
@@ -1187,6 +1241,8 @@ bool ZenzSupplementalModel::ConvertKeystroke(
   async_->speculate = SpeculationRequested(request);
   const std::string& right = request.context().following_text();
   const std::vector<std::string> key_chars = SplitChars(key);
+  // Where the learned bias's dictionary words apply (`key` is base's).
+  const std::vector<MozcSegment> segments = MozcSegments(base);
   no_wait = no_wait && use_async;
   // Without waiting: one background decode of the whole reading (the pieces
   // before the last one would be decoded in the foreground).
@@ -1197,9 +1253,9 @@ bool ZenzSupplementalModel::ConvertKeystroke(
                                             request.composer().spoken_spans()));
   if (pieces.size() <= 1 && !HasSpoken(pieces)) {
     ZenzModel::GreedyResult g =
-        use_async ? KeystrokeGreedy(left_context, right, key, nullptr, no_wait,
-                                    peek)
-                  : CachedGreedy(left_context, right, key);
+        use_async ? KeystrokeGreedy(left_context, right, key, segments,
+                                    nullptr, no_wait, peek)
+                  : CachedGreedy(left_context, right, key, segments);
     if (g.refused && refused != nullptr) *refused = true;
     if (!AppendTypedPiece(std::move(g), key, span_keys, preedit, top, gated)) {
       return false;
@@ -1232,11 +1288,13 @@ bool ZenzSupplementalModel::ConvertKeystroke(
       continue;
     }
     const bool last = i + 1 == pieces.size();
+    const std::vector<MozcSegment> piece_segments =
+        SegmentsIn(segments, piece.begin, piece.end);
     ZenzModel::GreedyResult g =
         last && use_async
-            ? KeystrokeGreedy(left, right, piece_key,
+            ? KeystrokeGreedy(left, right, piece_key, piece_segments,
                               HasSpoken(pieces) ? nullptr : &piece_of)
-            : CachedGreedy(left, right, piece_key);
+            : CachedGreedy(left, right, piece_key, piece_segments);
     if (g.refused && refused != nullptr) *refused = true;
     const size_t top_size = top.value.size();
     if (!AppendTypedPiece(
@@ -1411,6 +1469,7 @@ void ZenzSupplementalModel::PostCorrect(
   Aligned prefix{.prob = 1.0};
   std::string beam_key = key;
   std::vector<std::string> beam_span_keys = span_keys;
+  std::vector<MozcSegment> beam_segments = MozcSegments(base_copy);
   if (pieces.size() > 1 && !pieces.back().spoken.has_value()) {
     Aligned top, gated;
     const size_t tail_begin = pieces.back().begin;
@@ -1428,6 +1487,8 @@ void ZenzSupplementalModel::PostCorrect(
         beam_key = JoinChars(key_chars, tail_begin, key_chars.size());
         beam_span_keys =
             SpanKeysIn(key_chars, span_keys, tail_begin, key_chars.size());
+        beam_segments =
+            SegmentsIn(beam_segments, tail_begin, key_chars.size());
       } else {
         prefix = Aligned{.prob = 1.0};  // pieces not aligned: the whole
       }
@@ -1439,7 +1500,8 @@ void ZenzSupplementalModel::PostCorrect(
   CancelBackground();  // the beam search needs the model now
   const std::vector<ZenzModel::Candidate> candidates = model()->Convert(
       beam_left, request.context().following_text(), beam_key,
-      is_conversion ? options_.beam_width : options_.prediction_beam_width);
+      is_conversion ? options_.beam_width : options_.prediction_beam_width,
+      beam_segments);
 
   std::vector<Aligned> beam;
   for (const ZenzModel::Candidate& c : candidates) {

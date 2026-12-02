@@ -201,7 +201,8 @@ struct LearnedBias::Tracker::Plan {
 
 LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
                               absl::string_view reading,
-                              absl::string_view left_context)
+                              absl::string_view left_context,
+                              absl::Span<const MozcSegment> segments)
     : bias_(std::move(bias)),
       aligned_(reading),
       text_(WithoutTags(left_context)) {
@@ -220,6 +221,16 @@ LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
       const std::vector<char32_t>& key = bias_->readings_[e];
       if (p + key.size() > r.size() ||
           !std::equal(key.begin(), key.end(), r.begin() + p)) {
+        continue;
+      }
+      // A user dictionary word: only where Mozc's conversion has a segment
+      // of its reading.
+      if (bias_->entries_[e].original.empty() &&
+          std::none_of(segments.begin(), segments.end(),
+                       [&](const MozcSegment& s) {
+                         return s.start == p &&
+                                HiraganaCodepoints(s.content_key) == key;
+                       })) {
         continue;
       }
       const size_t q = p + key.size();
@@ -314,6 +325,11 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
       if (!Written(m.entry)) written_.push_back(m.entry);
       continue;
     }
+    // Started here by the bias, not by the model: written to its end.
+    if (m.written == 0 &&
+        (top.empty() || rest.substr(0, top.size()) != top)) {
+      m.forced = true;
+    }
     m.written += piece.size();
     next.push_back(m);
   }
@@ -336,6 +352,16 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
       kana_bonus_ = pin_bonus;
     }
   }
+}
+
+absl::string_view LearnedBias::Tracker::Forced() const {
+  for (const Match& m : matches_) {
+    if (m.forced) {
+      return absl::string_view(bias_->entries_[m.entry].surface)
+          .substr(m.written);
+    }
+  }
+  return {};
 }
 
 bool LearnedBias::Tracker::Fits(absl::string_view piece) const {

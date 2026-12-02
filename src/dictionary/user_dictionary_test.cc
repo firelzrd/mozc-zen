@@ -604,6 +604,40 @@ TEST_F(UserDictionaryTest, TestLookupExactWithSuggestionOnlyWords) {
               ElementsAre(Entry{"key", "noun", kNounId, kNounId}));
 }
 
+TEST_F(UserDictionaryTest, GetWordsAsLookupExact) {
+  std::unique_ptr<UserDictionary> user_dic(CreateDictionary());
+  user_dic->WaitForReloader();
+  EXPECT_TRUE(user_dic->GetWords().empty());
+
+  user_dictionary::UserDictionaryStorage storage;
+  user_dictionary::UserDictionary* dic = storage.add_dictionaries();
+  auto add = [&](absl::string_view key, absl::string_view value,
+                 user_dictionary::UserDictionary::PosType pos) {
+    user_dictionary::UserDictionary::Entry* entry = dic->add_entries();
+    entry->set_key(key);
+    entry->set_value(value);
+    entry->set_pos(pos);
+  };
+  add("key", "noun", user_dictionary::UserDictionary::NOUN);
+  add("key", "suggest_only", user_dictionary::UserDictionary::SUGGESTION_ONLY);
+  add("name", "person", user_dictionary::UserDictionary::PERSONAL_NAME);
+  add("key", "suppressed", user_dictionary::UserDictionary::NOUN);
+  add("key", "suppressed", user_dictionary::UserDictionary::SUPPRESSION_WORD);
+  user_dic->Load(storage);
+
+  // Every word LookupExact gives, with its POS; not the suggestion-only
+  // word, nor the suppression word (the word it suppresses is a word).
+  std::vector<Entry> words;
+  for (const Token& token : user_dic->GetWords()) {
+    words.push_back({token.key, token.value, token.lid, token.rid});
+  }
+  std::vector<Entry> exact = LookupExact("key", *user_dic);
+  for (const Entry& e : LookupExact("name", *user_dic)) exact.push_back(e);
+  EXPECT_THAT(words, ::testing::UnorderedElementsAreArray(exact));
+  EXPECT_EQ(words.size(), 3);
+  EXPECT_TRUE(user_dic->IsSuppressedEntry("key", "suppressed"));
+}
+
 TEST_F(UserDictionaryTest, TestLookupWithNoPos) {
   std::unique_ptr<UserDictionary> user_dic(CreateDictionary());
   user_dic->WaitForReloader();

@@ -173,6 +173,9 @@ struct ZenzModel::Impl {
   size_t cached_prompt_len = 0;
   std::vector<llama_token> last_output;
   ZenzModel::GreedyResult last_result;
+  // The segments last_result was decoded with (the learned bias's user
+  // dictionary words apply there).
+  std::vector<MozcSegment> last_segments;
 
   // The learned bias (SetLearnedBias; null: none), and the tokens by their
   // bytes (built when a bias is first set), to find those that continue a
@@ -186,6 +189,17 @@ struct ZenzModel::Impl {
     const llama_token t = static_cast<llama_token>(
         std::max_element(logits, logits + n_vocab) - logits);
     return IsEnd(t) ? std::string() : Piece(t);
+  }
+  // The tokens that continue `rest` (the rest of a surface the bias
+  // started: LearnedBias::Tracker::Forced).
+  std::vector<llama_token> Continuing(absl::string_view rest) const {
+    std::vector<llama_token> out;
+    for (size_t n = 1; n <= std::min(rest.size(), max_piece); ++n) {
+      auto it = piece_tokens.find(std::string(rest.substr(0, n)));
+      if (it == piece_tokens.end()) continue;
+      out.insert(out.end(), it->second.begin(), it->second.end());
+    }
+    return out;
   }
   // `logits` with the bonus of the surfaces `tracker` may continue added
   // (a token gets the largest bonus of the surfaces it continues), where
@@ -324,9 +338,10 @@ struct ZenzModel::Impl {
       double rank = 0;
       std::optional<LearnedBias::Tracker> tracker;
     };
-    std::string key;  // the input and beam width
+    std::string key;  // the input, beam width and segments
     std::string left;  // the left context and the input, for the bias
     std::string reading;
+    std::vector<MozcSegment> segments;  // for the bias
     std::vector<llama_token> pt;
     int B = 0;
     int max_len = 0;
@@ -352,10 +367,10 @@ struct ZenzModel::Impl {
   int beam_starts = 0;
   // Null if the input is too long (or, on the engine, the search might
   // not fit in its context: npu_overflow).
-  std::unique_ptr<BeamSearch> NewBeamSearch(absl::string_view left_context,
-                                            absl::string_view right_context,
-                                            absl::string_view reading,
-                                            int beam_width);
+  std::unique_ptr<BeamSearch> NewBeamSearch(
+      absl::string_view left_context, absl::string_view right_context,
+      absl::string_view reading, int beam_width,
+      absl::Span<const MozcSegment> segments);
   bool BeamStart(BeamSearch& s);
   // One step: 1 if there is more, 0 when finished, -1 on failure.
   int BeamStep(BeamSearch& s);
@@ -988,13 +1003,14 @@ llama_pos ZenzModel::Impl::SeqPosMax(llama_seq_id seq) {
 
 std::vector<ZenzModel::Candidate> ZenzModel::Convert(
     absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, int beam_width) {
+    absl::string_view reading, int beam_width,
+    absl::Span<const MozcSegment> segments) {
   called_ = true;
   Waiting waiting(waiting_);
   absl::MutexLock lock(mutex_);
   return impl_->Fitting([&] {
     return ConvertLocked(left_context, right_context, reading, beam_width,
-                         [] { return false; });
+                         [] { return false; }, segments);
   });
 }
 
@@ -1022,7 +1038,7 @@ bool ZenzModel::Impl::BeamStart(BeamSearch& s) {
   }
   if (Decode(batch) != 0) return false;
   s.beams = {BeamSearch::Beam{{}, 0.0, 1}};
-  if (bias) s.beams[0].tracker.emplace(bias, s.reading, s.left);
+  if (bias) s.beams[0].tracker.emplace(bias, s.reading, s.left, s.segments);
   const float* l0 = Logits(-1);
   s.logits.assign(1, std::vector<float>(l0, l0 + n_vocab));
   s.started = true;
@@ -1072,10 +1088,22 @@ int ZenzModel::Impl::BeamStep(BeamSearch& s) {
     const float* bg = biased.data();
     const double blse = LogSumExp(bg, n_vocab);
     const bool pinned = tracker->pinned();
-    const int n_sorted = std::min(n_vocab, pinned ? 8 * B : B);
-    for (int i = 0; i < n_vocab; ++i) idx[i] = i;
-    std::partial_sort(idx.begin(), idx.begin() + n_sorted, idx.end(),
-                      [bg](int a, int b) { return bg[a] > bg[b]; });
+    // A surface the bias started goes on to its end: only the tokens that
+    // continue it.
+    const absl::string_view forced = tracker->Forced();
+    int n_sorted;
+    if (!forced.empty()) {
+      const std::vector<llama_token> continuing = Continuing(forced);
+      std::copy(continuing.begin(), continuing.end(), idx.begin());
+      n_sorted = static_cast<int>(continuing.size());
+      std::sort(idx.begin(), idx.begin() + n_sorted,
+                [bg](int a, int b) { return bg[a] > bg[b]; });
+    } else {
+      n_sorted = std::min(n_vocab, pinned ? 8 * B : B);
+      for (int i = 0; i < n_vocab; ++i) idx[i] = i;
+      std::partial_sort(idx.begin(), idx.begin() + n_sorted, idx.end(),
+                        [bg](int a, int b) { return bg[a] > bg[b]; });
+    }
     for (int k = 0, taken = 0; k < n_sorted && taken < B; ++k) {
       if (pinned && !IsEnd(idx[k]) && !tracker->Fits(Piece(idx[k]))) continue;
       ++taken;
@@ -1181,15 +1209,20 @@ std::vector<ZenzModel::Candidate> ZenzModel::Impl::BeamResults(
 
 std::unique_ptr<ZenzModel::Impl::BeamSearch> ZenzModel::Impl::NewBeamSearch(
     absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, int beam_width) {
+    absl::string_view reading, int beam_width,
+    absl::Span<const MozcSegment> segments) {
   auto s = std::make_unique<BeamSearch>();
   // beams in sequences 1 .. B (the greedy cache in 0, a scratch after)
   s->B = std::clamp(beam_width, 1, ScratchSeq() - 1);
   s->pt = Tokenize(BuildPrompt(left_context, right_context, reading));
   s->left = std::string(left_context);
   s->reading = std::string(reading);
+  s->segments.assign(segments.begin(), segments.end());
   s->key = absl::StrCat(left_context, "\x1f", right_context, "\x1f", reading,
                         "\x1f", s->B);
+  for (const MozcSegment& segment : segments) {
+    absl::StrAppend(&s->key, "\x1f", segment.start, ":", segment.content_key);
+  }
   // Outputs are rarely longer than the input in characters.
   s->max_len = MaxOutputTokens(Util::CharsLen(reading));
   // Every beam within the positions the cache is sized for (zenz_limits.h).
@@ -1208,11 +1241,12 @@ std::unique_ptr<ZenzModel::Impl::BeamSearch> ZenzModel::Impl::NewBeamSearch(
 
 std::vector<ZenzModel::Candidate> ZenzModel::ConvertLocked(
     absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, int beam_width, const Stop& stop) {
+    absl::string_view reading, int beam_width, const Stop& stop,
+    absl::Span<const MozcSegment> segments) {
   Impl& m = *impl_;
   std::unique_ptr<Impl::BeamSearch> s = std::move(m.spec);
-  std::unique_ptr<Impl::BeamSearch> fresh =
-      m.NewBeamSearch(left_context, right_context, reading, beam_width);
+  std::unique_ptr<Impl::BeamSearch> fresh = m.NewBeamSearch(
+      left_context, right_context, reading, beam_width, segments);
   if (!fresh) return {};
   // The search computed ahead (SpeculateConvert) for this input, finished
   // or under way, else a new one.
@@ -1239,7 +1273,8 @@ int ZenzModel::BeamSearchesForTest() {
 bool ZenzModel::SpeculateConvert(absl::string_view left_context,
                                  absl::string_view right_context,
                                  absl::string_view reading, int beam_width,
-                                 const std::atomic<bool>* cancel) {
+                                 const std::atomic<bool>* cancel,
+                                 absl::Span<const MozcSegment> segments) {
   absl::MutexLock lock(mutex_);
   Impl& m = *impl_;
   // Only on the NPU (otherwise it would take the CPU or GPU from the rest
@@ -1253,8 +1288,8 @@ bool ZenzModel::SpeculateConvert(absl::string_view left_context,
   auto yield = [&] {
     return waiting_.load() > 0 || (cancel != nullptr && cancel->load());
   };
-  std::unique_ptr<Impl::BeamSearch> fresh =
-      m.NewBeamSearch(left_context, right_context, reading, beam_width);
+  std::unique_ptr<Impl::BeamSearch> fresh = m.NewBeamSearch(
+      left_context, right_context, reading, beam_width, segments);
   if (!fresh) {
     m.npu_overflow = false;  // too long for the engine: Space runs on the CPU
     return false;
@@ -1298,20 +1333,22 @@ std::string ZenzModel::Impl::BuildPrompt(absl::string_view left_context,
 
 ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
     absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, const std::atomic<bool>* cancel) {
+    absl::string_view reading, const std::atomic<bool>* cancel,
+    absl::Span<const MozcSegment> segments) {
   called_ = true;
   Waiting waiting(waiting_);
   absl::MutexLock lock(mutex_);
   return impl_->Fitting([&] {
-    return ConvertGreedyLocked(left_context, right_context, reading, [cancel] {
-      return cancel != nullptr && cancel->load();
-    });
+    return ConvertGreedyLocked(
+        left_context, right_context, reading,
+        [cancel] { return cancel != nullptr && cancel->load(); }, segments);
   });
 }
 
 ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, const Stop& stop) {
+    absl::string_view reading, const Stop& stop,
+    absl::Span<const MozcSegment> segments) {
   if (stop()) return {};
 
   Impl& m = *impl_;
@@ -1329,7 +1366,9 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   // The same input again (one keystroke may ask more than once).
   if (m.cached_prompt_len == pt.size() &&
       std::equal(pt.begin(), pt.end(), m.cached.begin()) &&
-      !m.last_result.value.empty()) {
+      !m.last_result.value.empty() &&
+      std::equal(segments.begin(), segments.end(), m.last_segments.begin(),
+                 m.last_segments.end())) {
     return m.last_result;
   }
 
@@ -1398,7 +1437,7 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   // With a learned bias: its state, and the logits with its bonus, which
   // choose the token (its probability is the model's).
   std::optional<LearnedBias::Tracker> tracker;
-  if (m.bias) tracker.emplace(m.bias, reading, left_context);
+  if (m.bias) tracker.emplace(m.bias, reading, left_context, segments);
   std::vector<float> biased;
   std::string top;  // the model's most probable token at the last pick
   std::string partial;  // the bytes of a character not yet complete
@@ -1427,6 +1466,17 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     }
     llama_token t =
         static_cast<llama_token>(std::max_element(lg, lg + m.n_vocab) - lg);
+    // A surface the bias started goes on to its end: the most probable
+    // token that continues it.
+    if (tracker) {
+      if (const absl::string_view rest = tracker->Forced(); !rest.empty()) {
+        llama_token best = -1;
+        for (const llama_token c : m.Continuing(rest)) {
+          if (best < 0 || lg[c] > lg[best]) best = c;
+        }
+        if (best >= 0) t = best;
+      }
+    }
     if (!fits(t)) {
       std::vector<llama_token> rejected = {t};
       const bool symbol = is_symbol(t);
@@ -1542,6 +1592,7 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   // same for this input every time, as an input that is too long.
   if (result.value.empty()) result.refused = true;
   m.last_result = result;
+  m.last_segments.assign(segments.begin(), segments.end());
   return result;
 }
 
@@ -1877,14 +1928,16 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
 
 std::vector<ZenzModel::Candidate> ZenzModel::Convert(
     absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, int beam_width) {
+    absl::string_view reading, int beam_width,
+    absl::Span<const MozcSegment> segments) {
   return {};
 }
 
 bool ZenzModel::SpeculateConvert(absl::string_view left_context,
                                  absl::string_view right_context,
                                  absl::string_view reading, int beam_width,
-                                 const std::atomic<bool>* cancel) {
+                                 const std::atomic<bool>* cancel,
+                                 absl::Span<const MozcSegment> segments) {
   return false;
 }
 
@@ -1892,7 +1945,8 @@ int ZenzModel::BeamSearchesForTest() { return 0; }
 
 ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
     absl::string_view left_context, absl::string_view right_context,
-    absl::string_view reading, const std::atomic<bool>* cancel) {
+    absl::string_view reading, const std::atomic<bool>* cancel,
+    absl::Span<const MozcSegment> segments) {
   return {};
 }
 

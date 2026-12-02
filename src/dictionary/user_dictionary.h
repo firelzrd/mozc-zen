@@ -88,6 +88,8 @@ class UserDictionary : public UserDictionaryInterface {
 
   bool HasSuppressedEntries() const override;
 
+  std::vector<Token> GetWords() const override;
+
   // Loads dictionary from UserDictionaryStorage.
   // mainly for unit testing
   bool Load(const user_dictionary::UserDictionaryStorage& storage) override;

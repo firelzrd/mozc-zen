@@ -33,6 +33,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/string_view.h"
@@ -65,6 +66,32 @@ TEST_F(SingleKanjiDictionaryTest, GenerateDescription) {
   EXPECT_FALSE(dictionary.GenerateDescription("あ", &description));
   EXPECT_FALSE(dictionary.GenerateDescription("ABC", &description));
   EXPECT_FALSE(dictionary.GenerateDescription("", &description));
+}
+
+TEST_F(SingleKanjiDictionaryTest, ForEachVariant) {
+  auto dictionary = std::make_from_tuple<SingleKanjiDictionary>(
+      data_manager_->GetSingleKanjiRewriterData());
+
+  std::vector<std::pair<std::string, std::string>> rows;
+  dictionary.ForEachVariant(
+      [&](absl::string_view target, absl::string_view original) {
+        rows.emplace_back(target, original);
+      });
+  auto has = [&](absl::string_view target, absl::string_view original) {
+    return std::find(rows.begin(), rows.end(),
+                     std::make_pair(std::string(target),
+                                    std::string(original))) != rows.end();
+  };
+  EXPECT_TRUE(has("亞", "亜"));
+  // Both ways for some pairs (異体字 and 印刷標準字体).
+  EXPECT_TRUE(has("叱", "𠮟"));
+  EXPECT_TRUE(has("𠮟", "叱"));
+  // Every target is one GenerateDescription describes.
+  for (const auto& [target, original] : rows) {
+    std::string description;
+    EXPECT_TRUE(dictionary.GenerateDescription(target, &description))
+        << target;
+  }
 }
 
 TEST_F(SingleKanjiDictionaryTest, LookupNounPrefixEntries) {

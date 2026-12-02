@@ -79,6 +79,17 @@ struct LearnedEntry {
   std::vector<LearnedContext> contexts;  // none for dictionary words
 };
 
+// A segment of Mozc's conversion of the input: where it starts (in
+// characters of the input's reading) and its content key (the reading of
+// its content word). A user dictionary word (an entry without an original)
+// applies only where one of them has its reading (§6: where it is a word of
+// its own, not inside another).
+struct MozcSegment {
+  size_t start = 0;
+  std::string content_key;
+  bool operator==(const MozcSegment&) const = default;
+};
+
 // How one of an entry's contexts matches where the entry may start.
 struct ContextMatch {
   bool left = false;   // the text before ends with its `left`
@@ -116,7 +127,9 @@ class LearnedBias {
   // (the conversion's input). Its reading position is tracked; where an
   // entry's reading starts at a position the output can end at, the tokens
   // that write the entry's surface get its bonus (StrengthPolicy), until
-  // the output has written that surface once. A triggered entry starts
+  // the output has written that surface once; one the bias started (the
+  // model would have written something else) is written to its end
+  // (Forced). A triggered entry starts
   // only where zenz would write its original (the trigger): where the model's
   // most probable next token, before any bonus, is a prefix of the
   // original's bytes; once started, it goes on over its surface. Once
@@ -127,8 +140,11 @@ class LearnedBias {
   class Tracker {
    public:
     // `left_context`: the text before the conversion (for the contexts).
+    // `segments`: Mozc's conversion of `reading` (MozcSegment); none (no
+    // conversion at hand): the user dictionary's words do not apply.
     Tracker(std::shared_ptr<const LearnedBias> bias, absl::string_view reading,
-            absl::string_view left_context = "");
+            absl::string_view left_context = "",
+            absl::Span<const MozcSegment> segments = {});
     // What the next token may continue, with its bonus. `top`: the bytes of
     // the model's most probable next token, before any bonus (empty if it
     // is the end of the output), for the trigger.
@@ -141,6 +157,12 @@ class LearnedBias {
     // is allowed); else any.
     bool Fits(absl::string_view piece) const;
     bool pinned() const { return pinned_; }
+    // The rest of a surface the bias started: its first token was not the
+    // model's own choice (the model's most probable token, before any
+    // bonus, did not begin the surface). The output goes on only with
+    // tokens that continue it, to its end (§6: no half-written 光る for
+    // 光瑠). Empty: none, the tokens are free.
+    absl::string_view Forced() const;
 
    private:
     struct Match {
@@ -148,6 +170,7 @@ class LearnedBias {
       size_t written;  // bytes of the surface written
       double bonus;
       size_t end;  // the reading position where the entry's reading ends
+      bool forced = false;  // started by the bias (Forced)
     };
     // The matches under way and those that may start here, but for the
     // entries already written.

@@ -394,6 +394,9 @@ bool Converter::DeleteCandidateFromHistory(const Segments& segments,
   result |=
       rewriter_->ClearHistoryEntry(segments, segment_index, candidate_index);
   result |= predictor_->ClearHistoryEntry(candidate.key, candidate.value);
+  // Mozc Zen: zenz's learning too.
+  modules().GetSupplementalModel().ClearHistoryEntry(candidate.key,
+                                                     candidate.value);
 
   return result;
 }
@@ -955,6 +958,8 @@ void Converter::TrimCandidates(const ConversionRequest& request,
 
 bool Converter::Reload() {
   modules().GetUserDictionary().Reload();
+  // Mozc Zen: zenz's learning has the user dictionary's words.
+  modules().GetSupplementalModel().UserDictionaryReloading();
   return rewriter().Reload() && predictor().Reload();
 }
 

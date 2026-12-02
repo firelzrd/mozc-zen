@@ -139,6 +139,22 @@ std::vector<std::string> SingleKanjiDictionary::LookupKanjiEntries(
   return kanji_list;
 }
 
+namespace {
+
+// A row of |variant_token_array_| (see below).
+struct VariantToken {
+  uint32_t target_index = 0;
+  uint32_t original_index = 0;
+  uint32_t variant_type = 0;
+} ABSL_ATTRIBUTE_PACKED;
+
+static_assert(sizeof(VariantToken) == 12);
+ASSERT_ALIGNED(VariantToken, target_index);
+ASSERT_ALIGNED(VariantToken, original_index);
+ASSERT_ALIGNED(VariantToken, variant_type);
+
+}  // namespace
+
 // The underlying token array, |variant_token_array_|, has the following
 // format:
 //
@@ -164,23 +180,12 @@ bool SingleKanjiDictionary::GenerateDescription(absl::string_view kanji_surface,
                                                 std::string* desc) const {
   DCHECK(desc);
 
-  struct Token {
-    uint32_t target_index = 0;
-    uint32_t original_index = 0;
-    uint32_t variant_type = 0;
-  } ABSL_ATTRIBUTE_PACKED;
-
-  static_assert(sizeof(Token) == 12);
-  ASSERT_ALIGNED(Token, target_index);
-  ASSERT_ALIGNED(Token, original_index);
-  ASSERT_ALIGNED(Token, variant_type);
-
-  absl::Span<const Token> tokens =
-      MakeAlignedConstSpan<Token>(variant_token_array_);
+  absl::Span<const VariantToken> tokens =
+      MakeAlignedConstSpan<VariantToken>(variant_token_array_);
 
   const auto iter = std::lower_bound(
       tokens.begin(), tokens.end(), kanji_surface,
-      [&](const Token& token, absl::string_view target_key) {
+      [&](const VariantToken& token, absl::string_view target_key) {
         return variant_string_array_[token.target_index] < target_key;
       });
 
@@ -196,6 +201,17 @@ bool SingleKanjiDictionary::GenerateDescription(absl::string_view kanji_surface,
   // Format like "XXXのYYY"
   *desc = absl::StrCat(original, "の", variant_type_array_[type_id]);
   return true;
+}
+
+void SingleKanjiDictionary::ForEachVariant(
+    absl::FunctionRef<void(absl::string_view target,
+                           absl::string_view original)>
+        fn) const {
+  for (const VariantToken& token :
+       MakeAlignedConstSpan<VariantToken>(variant_token_array_)) {
+    fn(variant_string_array_[token.target_index],
+       variant_string_array_[token.original_index]);
+  }
 }
 
 }  // namespace dictionary

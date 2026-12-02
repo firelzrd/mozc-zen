@@ -1,0 +1,158 @@
+// Copyright 2026, Masahito Suzuki.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#ifndef MOZC_ZEN_LEARNING_LEARNED_STORE_H_
+#define MOZC_ZEN_LEARNING_LEARNED_STORE_H_
+
+// The corrections zenz has learned (docs/design_doc/zenz_learning.md §4),
+// kept in a file (user://zen_learning.db) that the engine's process alone
+// writes. User dictionary words are not kept here: they are taken from the
+// dictionary each time the table is built (§4, §7).
+//
+// Threads: every method may be called from any thread. The file is read
+// at the first call that needs it and written in the background (a
+// temporary file renamed over it), after each change; changes that come
+// while a write runs are written together next.
+
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <list>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/strings/string_view.h"
+#include "absl/time/time.h"
+#include "request/conversion_request.h"
+#include "zen/learning/classifier.h"
+#include "zenz/learned_bias.h"
+
+namespace mozc::zen {
+
+// Whether a commit made under `request` may be learned (§4: as Mozc's own
+// learning): not in incognito mode (ConversionRequest::incognito_mode: the
+// config's, the client's request's, or the commit's), with the history
+// learning level DEFAULT (READ_ONLY reads only), and not in a password
+// field. The one place this is decided: nothing is detected or recorded
+// otherwise.
+bool MayLearn(const ConversionRequest& request);
+
+// A correction (§2): what zenz wrote for a reading and what the user
+// committed instead, in its context.
+struct Correction {
+  std::string reading;   // hiragana
+  std::string original;  // what zenz wrote (S0's span)
+  std::string chosen;    // what was committed
+  zenz::LearnedContext context;
+  // The POS of (reading, chosen) in the dictionaries (LookupLid); nullopt:
+  // in none.
+  std::optional<uint16_t> lid;
+};
+
+class LearnedStore {
+ public:
+  static constexpr uint32_t kVersion = 1;
+  static constexpr size_t kMaxEntries = 10000;
+  static constexpr size_t kMaxContexts = 8;
+
+  // `path`: the file; empty: kept in memory only.
+  explicit LearnedStore(std::string path);
+  LearnedStore(const LearnedStore&) = delete;
+  LearnedStore& operator=(const LearnedStore&) = delete;
+  // Finishes writing the changes made.
+  ~LearnedStore();
+
+  // Records `correction`, learned as `classified` (Classifier::Classify),
+  // now (Clock): the entry (reading, original, chosen) takes the kind and
+  // the trigger of this record and the context (the oldest of more than
+  // kMaxContexts is dropped; one recorded before moves to the newest); the
+  // reverse entry (reading, chosen, original) is removed (the newest
+  // correction wins); past kMaxEntries, the least recently recorded entry
+  // is dropped.
+  void Record(const Correction& correction, const Classified& classified);
+  // Removes the entries of `reading` whose surface is `surface` (a
+  // candidate deleted from the history).
+  void DeleteSurface(absl::string_view reading, absl::string_view surface);
+  // Removes every entry (the file with them).
+  void Clear();
+
+  struct Snapshot {
+    uint64_t generation = 0;
+    std::vector<zenz::LearnedEntry> entries;  // least recently recorded first
+  };
+  // The entries now, with the generation they are of.
+  Snapshot GetSnapshot() const;
+  // Changes at each change of the entries (not when the file is read).
+  uint64_t generation() const { return generation_.load(); }
+
+  // Waits until the changes made so far are written; for tests.
+  void WaitForWrites() const;
+
+ private:
+  struct Stored {
+    zenz::LearnedEntry entry;
+    absl::Time last_used;
+  };
+  using Key = std::tuple<std::string, std::string, std::string>;
+  using List = std::list<Stored>;
+
+  static Key KeyOf(const zenz::LearnedEntry& entry) {
+    return {entry.reading, entry.original, entry.surface};
+  }
+  void LoadLocked() const;
+  void Erase(List::iterator it) const;
+  void Insert(Stored stored) const;
+  void ChangedLocked();
+  void WriterLoop();
+  std::string SerializeLocked() const;
+  void Write(const std::string& data, bool empty) const;
+
+  const std::string path_;
+  mutable std::mutex mutex_;
+  mutable std::condition_variable changed_;
+  // Guarded by mutex_; filled at the first use (LoadLocked).
+  mutable bool loaded_ = false;
+  mutable List entries_;  // the least recently recorded first
+  mutable absl::flat_hash_map<Key, List::iterator> index_;
+  bool dirty_ = false;    // changed since the last write began
+  bool writing_ = false;  // a write runs
+  bool stop_ = false;
+  std::atomic<uint64_t> generation_ = 0;
+  std::thread writer_;  // none without a file
+};
+
+}  // namespace mozc::zen
+
+#endif  // MOZC_ZEN_LEARNING_LEARNED_STORE_H_

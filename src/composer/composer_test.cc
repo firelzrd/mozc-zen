@@ -3073,6 +3073,10 @@ TEST_F(ComposerTest, CreateComposerData) {
             composer_->GetStringForTypeCorrection());
   EXPECT_EQ(data.GetLength(), composer_->GetLength());
   EXPECT_EQ(data.GetCursor(), composer_->GetCursor());
+  EXPECT_EQ(data.GetInputFieldType(), commands::Context::NORMAL);
+  composer_->SetInputFieldType(commands::Context::PASSWORD);
+  EXPECT_EQ(composer_->CreateComposerData().GetInputFieldType(),
+            commands::Context::PASSWORD);
   EXPECT_EQ(data.GetRawString(), composer_->GetRawString());
   EXPECT_EQ(data.GetRawSubString(0, 2), composer_->GetRawSubString(0, 2));
   EXPECT_EQ(data.GetRawSubString(1, 1), composer_->GetRawSubString(1, 1));

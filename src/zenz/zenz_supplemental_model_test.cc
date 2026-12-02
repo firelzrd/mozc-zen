@@ -32,18 +32,22 @@
 #include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
+#include "converter/inner_segment.h"
 #include "prediction/result.h"
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
 #include "testing/gunit.h"
+#include "zenz/learned_bias.h"
 
 namespace mozc::zenz {
 namespace {
@@ -138,6 +142,133 @@ TEST(ZenzSupplementalModelTest, DestroyedWhileLoading) {
   zenz->SetUpdateCallback([] {});
   zenz.reset();
   EXPECT_TRUE(loaded);
+}
+
+// A learned name (a correction, not triggered): wherever its reading is.
+std::shared_ptr<const LearnedBias> NameBias(std::string reading,
+                                            std::string surface) {
+  LearnedEntry e;
+  e.reading = std::move(reading);
+  e.original = "誤";
+  e.surface = std::move(surface);
+  e.kind = LearnedKind::kName;
+  return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
+}
+
+// A user dictionary word: only at Mozc's segments.
+std::shared_ptr<const LearnedBias> WordBias(std::string reading,
+                                            std::string surface) {
+  LearnedEntry e;
+  e.reading = std::move(reading);
+  e.surface = std::move(surface);
+  e.kind = LearnedKind::kDictionary;
+  return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
+}
+
+// Mozc's conversion of あゆみちゃんがわらう: あゆみちゃんが|笑う, with the
+// first segment's content word `content_key` (あゆみ, or all of
+// あゆみちゃん).
+prediction::Result AyumiBase(absl::string_view content_key) {
+  prediction::Result base;
+  base.key = "あゆみちゃんがわらう";
+  base.value = "あゆみちゃんが笑う";
+  base.inner_segment_boundary =
+      converter::InnerSegmentBoundaryBuilder()
+          .Add(std::string("あゆみちゃんが").size(),
+               std::string("あゆみちゃんが").size(), content_key.size(),
+               content_key.size())
+          .Add(std::string("わらう").size(), std::string("笑う").size(),
+               std::string("わらう").size(), std::string("笑う").size())
+          .Build(base.key, base.value);
+  return base;
+}
+
+TEST(ZenzSupplementalModelTest, MozcSegments) {
+  EXPECT_EQ(ZenzSupplementalModel::MozcSegments(AyumiBase("あゆみ")),
+            (std::vector<MozcSegment>{{0, "あゆみ"}, {7, "わらう"}}));
+  // No boundaries: one segment, the whole.
+  prediction::Result single;
+  single.key = "あゆみ";
+  single.value = "歩美";
+  EXPECT_EQ(ZenzSupplementalModel::MozcSegments(single),
+            (std::vector<MozcSegment>{{0, "あゆみ"}}));
+}
+
+TEST(ZenzSupplementalModelTest, KeepsTheLearnedBias) {
+  ZenzSupplementalModel zenz(nullptr, ZenzSupplementalModel::Options());
+  EXPECT_EQ(zenz.learned_bias(), nullptr);
+  const std::shared_ptr<const LearnedBias> bias = NameBias("あゆみ", "歩");
+  zenz.SetLearnedBias(bias);
+  EXPECT_EQ(zenz.learned_bias(), bias);
+  zenz.SetLearnedBias(nullptr);
+  EXPECT_EQ(zenz.learned_bias(), nullptr);
+}
+
+// With a real model: a learned bias set while the model loads is the one
+// it decodes with once loaded.
+TEST(ZenzSupplementalModelTest, TheLearnedBiasSetWhileLoading) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  absl::Notification release;
+  auto zenz = ZenzSupplementalModel::CreateLoading(
+      [&release, model_path = std::string(path)]() {
+        release.WaitForNotification();
+        ZenzModel::Options model_options;
+        model_options.n_threads = 2;
+        return ZenzModel::Create(model_path, model_options);
+      },
+      ZenzSupplementalModel::Options());
+  zenz->SetLearnedBias(NameBias("あゆみ", "歩"));
+  release.Notify();
+  for (int i = 0; i < 600 && !zenz->IsAvailable(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  ASSERT_TRUE(zenz->IsAvailable());
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const ConversionRequest conversion = RequestWith(config::Config(), request);
+  prediction::Result base;
+  base.key = "あゆみちゃんがわらう";
+  base.value = base.key;
+  const std::optional<prediction::Result> live =
+      zenz->LiveConvert(conversion, base);
+  ASSERT_TRUE(live.has_value());
+  EXPECT_EQ(live->value.rfind("歩ちゃん", 0), 0) << live->value;
+}
+
+// With a real model: a user dictionary word applies where Mozc's conversion
+// (the base) has a segment of its reading, and not where its segment is
+// another word; the results are not mixed up between the two.
+TEST(ZenzSupplementalModelTest, DictionaryWordsAtTheBasesSegments) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  zenz->SetLearnedBias(WordBias("あゆみ", "歩"));
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const ConversionRequest conversion = RequestWith(config::Config(), request);
+  for (int i = 0; i < 2; ++i) {
+    const std::optional<prediction::Result> word =
+        zenz->LiveConvert(conversion, AyumiBase("あゆみ"));
+    ASSERT_TRUE(word.has_value());
+    EXPECT_EQ(word->value.rfind("歩ちゃん", 0), 0) << word->value;
+    const std::optional<prediction::Result> other =
+        zenz->LiveConvert(conversion, AyumiBase("あゆみちゃん"));
+    ASSERT_TRUE(other.has_value());
+    EXPECT_NE(other->value.rfind("歩ちゃん", 0), 0) << other->value;
+  }
 }
 
 // With a real model ($MOZC_ZENZ_TEST_MODEL, e.g. zenz-xsmall.gguf): first

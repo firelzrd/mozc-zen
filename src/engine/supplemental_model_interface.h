@@ -65,6 +65,17 @@ class SupplementalModelInterface {
   // This method is thread-safe.
   virtual void ClearCache() {}
 
+  // Mozc Zen: what the model learned from the user (zenz_learning.md §4).
+  // The user's learning history is cleared (Engine::ClearUserHistory).
+  virtual void ClearUserHistory() {}
+  // A candidate is deleted from the history (Converter::
+  // DeleteCandidateFromHistory): its key and value.
+  virtual void ClearHistoryEntry(absl::string_view key,
+                                 absl::string_view value) {}
+  // The user dictionary was asked to reload (Converter::Reload; it
+  // reloads in the background if its files changed).
+  virtual void UserDictionaryReloading() {}
+
   // Returns true if supplemental model is available.
   // Useful to run intensive operations before using supplemental model.
   //
