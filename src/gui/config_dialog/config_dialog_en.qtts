@@ -715,8 +715,45 @@
         <translation>NPU acceleration (experimental)</translation>
     </message>
     <message>
-        <source>Compute the conversion of Space ahead</source>
-        <translation>Compute the conversion of Space ahead</translation>
+        <source>Conversion</source>
+        <comment>settings group</comment>
+        <translation>Conversion</translation>
+    </message>
+    <message>
+        <source>Committing and editing</source>
+        <translation>Committing and editing</translation>
+    </message>
+    <message>
+        <source>Keys</source>
+        <translation>Keys</translation>
+    </message>
+    <message>
+        <source>Conversion (zenz)</source>
+        <translation>Conversion (zenz)</translation>
+    </message>
+    <message>
+        <source>Speech recognition</source>
+        <translation>Speech recognition</translation>
+    </message>
+    <message>
+        <source>Speech recognition CPU threads:</source>
+        <translation>Speech recognition CPU threads:</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>Speech recognition model:</source>
+        <translation>Speech recognition model:</translation>
+    </message>
+    <message>
+        <source>Not installed</source>
+        <translation>Not installed</translation>
+    </message>
+    <message>
+        <source>Compute the conversion of Space ahead (on the NPU)</source>
+        <translation>Compute the conversion of Space ahead (on the NPU)</translation>
     </message>
     <message>
         <source>Offer completions from:</source>

@@ -48,6 +48,32 @@ struct ZenNpuBoxes {
 // Elsewhere both are disabled and unchecked, whatever is stored.
 ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate);
 
+// Which settings of the Mozc Zen and AI tabs can be changed, from the
+// boxes they depend on (a disabled one keeps showing its value): the
+// options of a feature only while it is on; what zenz does (completion,
+// Space computed ahead) and the AI tab's conversion group only while
+// neural conversion is on; Space computed ahead also only with the NPU;
+// the AI tab's speech recognition group only while voice input is on.
+struct ZenTabBoxes {
+  bool npu_supported = false;
+  bool zenz = false;
+  bool completion = false;
+  bool auto_commit = false;
+  bool voice = false;
+  bool npu = false;        // as stored
+  bool speculate = false;  // as stored
+};
+struct ZenTabState {
+  bool completion_enabled = false;
+  bool completion_options_enabled = false;
+  bool auto_commit_chars_enabled = false;
+  bool voice_options_enabled = false;
+  bool ai_conversion_enabled = false;
+  bool ai_voice_enabled = false;
+  ZenNpuBoxes npu;  // the NPU boxes (also off and disabled if unsupported)
+};
+ZenTabState ZenTabStateOf(const ZenTabBoxes& boxes);
+
 // What the settings get from the boxes: their values where the NPU is
 // supported (the second's kept while disabled); elsewhere the stored
 // values stay as they are.

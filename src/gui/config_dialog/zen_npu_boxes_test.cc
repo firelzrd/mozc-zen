@@ -93,5 +93,62 @@ TEST(ZenNpuBoxesTest, SupportedSavesWhatIsShown) {
   EXPECT_FALSE(zen.npu_speculate_space());
 }
 
+TEST(ZenTabStateTest, OptionsFollowTheirFeature) {
+  ZenTabBoxes b{.npu_supported = true, .zenz = true, .completion = true,
+                .auto_commit = true, .voice = true, .npu = true,
+                .speculate = true};
+  ZenTabState s = ZenTabStateOf(b);
+  EXPECT_TRUE(s.completion_enabled);
+  EXPECT_TRUE(s.completion_options_enabled);
+  EXPECT_TRUE(s.auto_commit_chars_enabled);
+  EXPECT_TRUE(s.voice_options_enabled);
+  EXPECT_TRUE(s.ai_conversion_enabled);
+  EXPECT_TRUE(s.ai_voice_enabled);
+  EXPECT_TRUE(s.npu.npu_enabled);
+  EXPECT_TRUE(s.npu.speculate_enabled);
+
+  b.completion = false;
+  b.auto_commit = false;
+  b.voice = false;
+  s = ZenTabStateOf(b);
+  EXPECT_TRUE(s.completion_enabled);
+  EXPECT_FALSE(s.completion_options_enabled);
+  EXPECT_FALSE(s.auto_commit_chars_enabled);
+  EXPECT_FALSE(s.voice_options_enabled);
+  EXPECT_FALSE(s.ai_voice_enabled);
+}
+
+TEST(ZenTabStateTest, WithoutZenzNothingOfZenz) {
+  const ZenTabState s = ZenTabStateOf(
+      {.npu_supported = true, .zenz = false, .completion = true, .npu = true,
+       .speculate = true});
+  EXPECT_FALSE(s.completion_enabled);
+  EXPECT_FALSE(s.completion_options_enabled);
+  EXPECT_FALSE(s.ai_conversion_enabled);
+  EXPECT_FALSE(s.npu.npu_enabled);
+  EXPECT_FALSE(s.npu.speculate_enabled);
+  // still showing the stored values
+  EXPECT_TRUE(s.npu.npu_checked);
+  EXPECT_TRUE(s.npu.speculate_checked);
+}
+
+TEST(ZenTabStateTest, SpeculationNeedsTheNpu) {
+  const ZenTabState s = ZenTabStateOf(
+      {.npu_supported = true, .zenz = true, .npu = false, .speculate = true});
+  EXPECT_TRUE(s.npu.npu_enabled);
+  EXPECT_FALSE(s.npu.speculate_enabled);
+  EXPECT_TRUE(s.npu.speculate_checked);
+}
+
+TEST(ZenTabStateTest, UnsupportedNpuStaysOffAndDisabled) {
+  const ZenTabState s = ZenTabStateOf(
+      {.npu_supported = false, .zenz = true, .npu = true, .speculate = true});
+  EXPECT_FALSE(s.npu.npu_checked);
+  EXPECT_FALSE(s.npu.npu_enabled);
+  EXPECT_FALSE(s.npu.speculate_checked);
+  EXPECT_FALSE(s.npu.speculate_enabled);
+  EXPECT_TRUE(s.ai_conversion_enabled);
+}
+
 }  // namespace
 }  // namespace mozc::gui

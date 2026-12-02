@@ -33,6 +33,7 @@
 
 #include <QCoreApplication>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
@@ -63,6 +64,7 @@
 #include "protocol/config.pb.h"
 #include "session/keymap.h"
 #include "zen/zen_history.h"
+#include "zen/zen_settings.h"
 
 #if defined(__ANDROID__) || defined(__wasm__)
 #error "This platform is not supported."
@@ -573,8 +575,14 @@ constexpr bool kNpuSupported = false;
 }  // namespace
 
 void ConfigDialog::SetUpZenTab() {
+  // Two tabs: "Mozc Zen", what the input method does for the user, and
+  // "AI", how and where the models run (later the system's settings, when
+  // inference is a system service: only where their values are loaded and
+  // saved would change).
   auto* tab = new QWidget;
   auto* form = new QFormLayout(tab);
+  auto* ai_tab = new QWidget;
+  auto* ai = new QFormLayout(ai_tab);
   zen_live_conversion_ =
       new QCheckBox(tr("Live conversion (show the conversion while typing)"));
   zen_zenz_ = new QCheckBox(tr("Neural conversion (zenz)"));
@@ -586,13 +594,7 @@ void ConfigDialog::SetUpZenTab() {
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));
   zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
   zen_npu_speculate_ =
-      new QCheckBox(tr("Compute the conversion of Space ahead"));
-  // It needs the NPU: disabled (showing its value) while that is off.
-  connect(zen_npu_, &QCheckBox::toggled, this, [this](bool on) {
-    zen_npu_speculate_->setEnabled(
-        ZenNpuBoxesShown(kNpuSupported, on, zen_npu_speculate_->isChecked())
-            .speculate_enabled);
-  });
+      new QCheckBox(tr("Compute the conversion of Space ahead (on the NPU)"));
   zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
@@ -603,6 +605,11 @@ void ConfigDialog::SetUpZenTab() {
   zen_hold_ms_ = ZenSpinBox(100, 2000, tr(" ms"));
   zen_hold_ms_->setSingleStep(50);
   zen_voice_threads_ = ZenSpinBox(1, 16, QString());
+  // The voice model, as installed (shown only).
+  zen_voice_model_ = new QLabel(
+      zen::FindZenDataFile("reazon-k2/tokens.txt").empty()
+          ? tr("Not installed")
+          : QStringLiteral("ReazonSpeech k2 v2"));
   zen_voice_min_level_ = ZenSpinBox(1, 500, QStringLiteral(" \u2030"));
   zen_peek_key_ = new QComboBox;
   FillZenKeys(zen_peek_key_);
@@ -636,45 +643,91 @@ void ConfigDialog::SetUpZenTab() {
     return row;
   };
 
-  // Conversion.
-  form->addRow(zen_live_conversion_);
-  form->addRow(zen_zenz_);
-  form->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
-  form->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
-  form->addRow(restarts(zen_gpu_));
-  form->addRow(restarts(zen_npu_));
-  {
+  // A titled group of rows; a setting that depends on the one above it is
+  // indented under it.
+  auto group = [](QFormLayout* tab_form, const QString& title) {
+    auto* box = new QGroupBox(title);
+    auto* rows = new QFormLayout(box);
+    tab_form->addRow(box);
+    return rows;
+  };
+  const int indent =
+      zen_zenz_->style()->pixelMetric(QStyle::PM_IndicatorWidth) +
+      zen_zenz_->style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing);
+  auto under = [indent](QWidget* widget) {
     auto* row = new QWidget;
     auto* box = new QHBoxLayout(row);
-    box->setContentsMargins(
-        zen_npu_->style()->pixelMetric(QStyle::PM_IndicatorWidth) +
-            zen_npu_->style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing),
-        0, 0, 0);
-    box->addWidget(restarts(zen_npu_speculate_));
-    form->addRow(row);
-  }
-  // Committing and editing.
-  form->addRow(zen_auto_commit_);
-  form->addRow(tr("When the input is longer than:"), zen_auto_commit_chars_);
-  form->addRow(zen_cut_guide_);
+    box->setContentsMargins(indent, 0, 0, 0);
+    box->addWidget(widget, 1);
+    return row;
+  };
+  auto under_label = [indent](const QString& text) {
+    auto* label = new QLabel(text);
+    label->setContentsMargins(indent, 0, 0, 0);
+    return label;
+  };
+
+  // Mozc Zen: what the input method does for the user.
+  QFormLayout* conversion = group(form, tr("Conversion", "settings group"));
+  conversion->addRow(zen_live_conversion_);
+  conversion->addRow(zen_zenz_);
+  // What zenz does: Space computed ahead (on the NPU, a choice of the
+  // user's), next-phrase completion.
+  conversion->addRow(under(restarts(zen_npu_speculate_)));
+  conversion->addRow(under(zen_completion_));
+  zen_completion_threshold_label_ = under_label(tr("Offer completions from:"));
+  conversion->addRow(zen_completion_threshold_label_,
+                     under(zen_completion_threshold_));
+  zen_completion_key_label_ = under_label(tr("Hold to accept a completion:"));
+  conversion->addRow(zen_completion_key_label_, under(zen_completion_key_));
+  QFormLayout* editing = group(form, tr("Committing and editing"));
+  editing->addRow(zen_auto_commit_);
+  zen_auto_commit_chars_label_ =
+      under_label(tr("When the input is longer than:"));
+  editing->addRow(zen_auto_commit_chars_label_, under(zen_auto_commit_chars_));
+  editing->addRow(zen_cut_guide_);
   // Keys: turning the IME on / off, and the keys held (the hold time is
   // theirs: the reading, completion, voice).
-  form->addRow(zen_henkan_muhenkan_);
-  form->addRow(tr("Hold time:"), zen_hold_ms_);
-  form->addRow(tr("Hold to show the reading:"), zen_peek_key_);
-  // Completion.
-  form->addRow(zen_completion_);
-  form->addRow(tr("Offer completions from:"), zen_completion_threshold_);
-  form->addRow(tr("Hold to accept a completion:"), zen_completion_key_);
-  // Voice input.
-  form->addRow(restarts(zen_voice_));
-  form->addRow(tr("Hold to talk:"), zen_voice_key_);
-  form->addRow(tr("Speech recognition threads:"),
-               restarts(zen_voice_threads_));
-  form->addRow(tr("Silence level (quieter recordings are dropped):"),
-               zen_voice_min_level_);
+  QFormLayout* keys = group(form, tr("Keys"));
+  keys->addRow(zen_henkan_muhenkan_);
+  keys->addRow(tr("Hold time:"), zen_hold_ms_);
+  keys->addRow(tr("Hold to show the reading:"), zen_peek_key_);
+  QFormLayout* voice = group(form, tr("Voice input"));
+  voice->addRow(restarts(zen_voice_));
+  zen_voice_key_label_ = under_label(tr("Hold to talk:"));
+  voice->addRow(zen_voice_key_label_, under(zen_voice_key_));
+  zen_voice_min_level_label_ =
+      under_label(tr("Silence level (quieter recordings are dropped):"));
+  voice->addRow(zen_voice_min_level_label_, under(zen_voice_min_level_));
+
+  // AI: how and where the models run.
+  zen_ai_conversion_ = new QGroupBox(tr("Conversion (zenz)"));
+  {
+    auto* rows = new QFormLayout(zen_ai_conversion_);
+    rows->addRow(tr("Conversion model:"), restarts(zen_zenz_model_));
+    rows->addRow(tr("Conversion CPU threads:"), restarts(zen_zenz_threads_));
+    rows->addRow(restarts(zen_gpu_));
+    rows->addRow(restarts(zen_npu_));
+  }
+  ai->addRow(zen_ai_conversion_);
+  zen_ai_voice_ = new QGroupBox(tr("Speech recognition"));
+  {
+    auto* rows = new QFormLayout(zen_ai_voice_);
+    rows->addRow(tr("Speech recognition model:"), zen_voice_model_);
+    rows->addRow(tr("Speech recognition CPU threads:"),
+                 restarts(zen_voice_threads_));
+  }
+  ai->addRow(zen_ai_voice_);
+
+  // What can be changed follows the boxes it depends on (across the tabs).
+  for (QCheckBox* box : {zen_zenz_, zen_completion_, zen_auto_commit_,
+                         zen_voice_, zen_npu_}) {
+    connect(box, &QCheckBox::toggled, this,
+            [this] { UpdateZenEnabled(); });
+  }
 
   configDialogTabWidget->insertTab(0, tab, tr("Mozc Zen"));
+  configDialogTabWidget->insertTab(1, ai_tab, tr("AI"));
   configDialogTabWidget->setCurrentIndex(0);
 }
 
@@ -685,14 +738,12 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
       zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
   zen_zenz_threads_->setValue(zen.zenz_threads());
   zen_gpu_->setChecked(zen.gpu());
-  // Where there is no NPU engine (not Linux), both are off and disabled,
-  // whatever is stored (kept as it is).
+  // Where there is no NPU engine (not Linux), both are off (and disabled:
+  // UpdateZenEnabled), whatever is stored (kept as it is).
   const ZenNpuBoxes npu =
       ZenNpuBoxesShown(kNpuSupported, zen.npu(), zen.npu_speculate_space());
   zen_npu_->setChecked(npu.npu_checked);
-  zen_npu_->setEnabled(npu.npu_enabled);
   zen_npu_speculate_->setChecked(npu.speculate_checked);
-  zen_npu_speculate_->setEnabled(npu.speculate_enabled);
   zen_completion_->setChecked(zen.completion());
   zen_completion_threshold_->setValue(zen.completion_threshold_percent());
   SelectZenKey(zen_completion_key_, zen.completion_key());
@@ -706,6 +757,38 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
   zen_cut_guide_->setChecked(zen.cut_guide());
   zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
+  UpdateZenEnabled();
+}
+
+void ConfigDialog::UpdateZenEnabled() {
+  const ZenTabState state = ZenTabStateOf({
+      .npu_supported = kNpuSupported,
+      .zenz = zen_zenz_->isChecked(),
+      .completion = zen_completion_->isChecked(),
+      .auto_commit = zen_auto_commit_->isChecked(),
+      .voice = zen_voice_->isChecked(),
+      .npu = zen_npu_->isChecked(),
+      .speculate = zen_npu_speculate_->isChecked(),
+  });
+  zen_completion_->setEnabled(state.completion_enabled);
+  for (QWidget* w : {static_cast<QWidget*>(zen_completion_threshold_),
+                     static_cast<QWidget*>(zen_completion_threshold_label_),
+                     static_cast<QWidget*>(zen_completion_key_),
+                     static_cast<QWidget*>(zen_completion_key_label_)}) {
+    w->setEnabled(state.completion_options_enabled);
+  }
+  zen_auto_commit_chars_->setEnabled(state.auto_commit_chars_enabled);
+  zen_auto_commit_chars_label_->setEnabled(state.auto_commit_chars_enabled);
+  for (QWidget* w : {static_cast<QWidget*>(zen_voice_key_),
+                     static_cast<QWidget*>(zen_voice_key_label_),
+                     static_cast<QWidget*>(zen_voice_min_level_),
+                     static_cast<QWidget*>(zen_voice_min_level_label_)}) {
+    w->setEnabled(state.voice_options_enabled);
+  }
+  zen_ai_conversion_->setEnabled(state.ai_conversion_enabled);
+  zen_ai_voice_->setEnabled(state.ai_voice_enabled);
+  zen_npu_->setEnabled(state.npu.npu_enabled);
+  zen_npu_speculate_->setEnabled(state.npu.speculate_enabled);
 }
 
 void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {

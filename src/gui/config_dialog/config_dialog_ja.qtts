@@ -738,8 +738,45 @@
         <translation>NPU アクセラレーション（実験的）</translation>
     </message>
     <message>
-        <source>Compute the conversion of Space ahead</source>
-        <translation>Space の変換を先回りして計算する</translation>
+        <source>Conversion</source>
+        <comment>settings group</comment>
+        <translation>変換</translation>
+    </message>
+    <message>
+        <source>Committing and editing</source>
+        <translation>確定と編集</translation>
+    </message>
+    <message>
+        <source>Keys</source>
+        <translation>キー</translation>
+    </message>
+    <message>
+        <source>Conversion (zenz)</source>
+        <translation>変換（zenz）</translation>
+    </message>
+    <message>
+        <source>Speech recognition</source>
+        <translation>音声認識</translation>
+    </message>
+    <message>
+        <source>Speech recognition CPU threads:</source>
+        <translation>音声認識 CPU スレッド数:</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>Speech recognition model:</source>
+        <translation>音声認識モデル:</translation>
+    </message>
+    <message>
+        <source>Not installed</source>
+        <translation>インストールされていません</translation>
+    </message>
+    <message>
+        <source>Compute the conversion of Space ahead (on the NPU)</source>
+        <translation>Space の変換を先回りして計算する（NPU を使用）</translation>
     </message>
     <message>
         <source>Offer completions from:</source>

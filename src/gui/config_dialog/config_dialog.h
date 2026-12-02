@@ -35,6 +35,8 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QGroupBox>
+#include <QLabel>
 #include <QObject>
 #include <QSpinBox>
 #include <QTimer>
@@ -86,6 +88,9 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   void SetUpZenTab();
   void ZenFromProto(const config::Config::ZenConfig& zen);
   void ZenToProto(config::Config::ZenConfig* zen) const;
+  // Enables the Mozc Zen and AI tabs' settings by what they depend on
+  // (zen_npu_boxes.h: ZenTabStateOf).
+  void UpdateZenEnabled();
   QCheckBox* zen_live_conversion_ = nullptr;
   QCheckBox* zen_zenz_ = nullptr;
   QComboBox* zen_zenz_model_ = nullptr;
@@ -100,6 +105,15 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QComboBox* zen_voice_key_ = nullptr;
   QSpinBox* zen_hold_ms_ = nullptr;
   QSpinBox* zen_voice_threads_ = nullptr;
+  QLabel* zen_voice_model_ = nullptr;
+  // Labels of rows that depend on another setting, and the AI tab's groups.
+  QLabel* zen_completion_threshold_label_ = nullptr;
+  QLabel* zen_completion_key_label_ = nullptr;
+  QLabel* zen_auto_commit_chars_label_ = nullptr;
+  QLabel* zen_voice_key_label_ = nullptr;
+  QLabel* zen_voice_min_level_label_ = nullptr;
+  QGroupBox* zen_ai_conversion_ = nullptr;
+  QGroupBox* zen_ai_voice_ = nullptr;
   QSpinBox* zen_voice_min_level_ = nullptr;
   QComboBox* zen_peek_key_ = nullptr;
   QCheckBox* zen_auto_commit_ = nullptr;

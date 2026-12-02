@@ -39,6 +39,20 @@ ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate) {
           .speculate_enabled = npu};
 }
 
+ZenTabState ZenTabStateOf(const ZenTabBoxes& b) {
+  ZenTabState s;
+  s.completion_enabled = b.zenz;
+  s.completion_options_enabled = b.zenz && b.completion;
+  s.auto_commit_chars_enabled = b.auto_commit;
+  s.voice_options_enabled = b.voice;
+  s.ai_conversion_enabled = b.zenz;
+  s.ai_voice_enabled = b.voice;
+  s.npu = ZenNpuBoxesShown(b.npu_supported, b.npu, b.speculate);
+  s.npu.npu_enabled = s.npu.npu_enabled && b.zenz;
+  s.npu.speculate_enabled = s.npu.speculate_enabled && b.zenz;
+  return s;
+}
+
 void ZenNpuBoxesToConfig(bool supported, bool npu_checked,
                          bool speculate_checked,
                          config::Config::ZenConfig* zen) {
