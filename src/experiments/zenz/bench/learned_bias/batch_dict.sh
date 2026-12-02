@@ -56,4 +56,7 @@ run() {
 run none d/dict_entries.tsv none
 run on d/dict_entries.tsv entries
 run swapped d/dict_entries_swapped.tsv entries
+run high d/dict_entries_high.tsv entries
 python3 "$HERE/dicteval.py" score d/dict_none.out d/dict_on.out d/dict_swapped.out
+echo "== all of high priority (zenz_learning.md §7.5)"
+python3 "$HERE/dicteval.py" score d/dict_none.out d/dict_high.out
