@@ -572,8 +572,7 @@ bool LiveEditor::SetReading(const std::string& reading) {
 }
 
 LiveEditor::Committed LiveEditor::Commit() {
-  Committed committed;
-  if (!active()) return committed;
+  if (!active()) return {};
   size_t end = focus_ + 1;  // blocks [0, end) are committed
   if (phase_ == Phase::kReviewing) {
     end = blocks_.size();
@@ -581,6 +580,16 @@ LiveEditor::Committed LiveEditor::Commit() {
     // The cut before a block: what is before it; at the very start, all.
     end = focus_ == 0 ? blocks_.size() : focus_;
   }
+  return CommitBlocks(end);
+}
+
+LiveEditor::Committed LiveEditor::CommitAll() {
+  if (!active()) return {};
+  return CommitBlocks(blocks_.size());
+}
+
+LiveEditor::Committed LiveEditor::CommitBlocks(const size_t end) {
+  Committed committed;
   for (size_t i = 0; i < end; ++i) {
     committed.text += blocks_[i].display;
     committed.reading_chars += Len(blocks_[i].reading);

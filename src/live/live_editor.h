@@ -182,6 +182,9 @@ class LiveEditor {
     size_t original_offset = 0;
   };
   Committed Commit();
+  // Commits all that is shown (Enter as a conventional input method's);
+  // the editor ends.
+  Committed CommitAll();
   // Ends the editor (back to composing).
   void Cancel();
 
@@ -211,6 +214,8 @@ class LiveEditor {
   };
 
   std::string LeftOf(size_t index) const;
+  // Commits blocks [0, end) (Commit(), CommitAll()).
+  Committed CommitBlocks(size_t end);
   // Asks for the display of the rest after the focus.
   void ConvertRest();
   // Leaving the block being cut: fixed, with its best candidate.
