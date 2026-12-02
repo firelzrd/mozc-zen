@@ -34,6 +34,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -134,6 +135,24 @@ TEST_F(ZenzSwitcherTest, NoHandOverWhenTheNextModelDoesNotUseTheNpu) {
   switcher.reset();
   EXPECT_EQ(events_.Get(),
             (std::vector<std::string>{"build 1", "build 2", "build 3"}));
+}
+
+TEST_F(ZenzSwitcherTest, ClosedReleasesTheNpuAndReopensWithANewModel) {
+  auto switcher = MakeSwitcher();
+  switcher->Want(Settings(1, /*npu=*/true, /*gpu=*/false));
+  WaitForInstalls(*switcher, 1);
+  // Switched off: no model, and the closed one lets go of the NPU then.
+  switcher->Want(std::nullopt);
+  WaitForInstalls(*switcher, 2);
+  EXPECT_FALSE(switcher->IsAvailable());
+  EXPECT_EQ(events_.Get(),
+            (std::vector<std::string>{"build 1", "release 1"}));
+  // On again: built anew (nothing in use to hand the NPU over).
+  switcher->Want(Settings(1, /*npu=*/true, /*gpu=*/false));
+  WaitForInstalls(*switcher, 3);
+  switcher.reset();
+  EXPECT_EQ(events_.Get(), (std::vector<std::string>{"build 1", "release 1",
+                                                     "build 1"}));
 }
 
 }  // namespace
