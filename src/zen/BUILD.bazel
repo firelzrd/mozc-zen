@@ -152,6 +152,22 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "file_change_check",
+    srcs = ["file_change_check.cc"],
+    hdrs = ["file_change_check.h"],
+)
+
+mozc_cc_test(
+    name = "file_change_check_test",
+    size = "small",
+    srcs = ["file_change_check_test.cc"],
+    deps = [
+        ":file_change_check",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "peek",
     srcs = ["peek.cc"],
     hdrs = ["peek.h"],
