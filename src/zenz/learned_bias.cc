@@ -184,6 +184,19 @@ LearnedBias::LearnedBias(std::vector<LearnedEntry> entries)
     if (readings_.back().empty() || entries_[e].surface.empty()) continue;
     by_first_[readings_.back()[0]].push_back(static_cast<int>(e));
   }
+  // Forced entries that share their reading would each be "always": none
+  // of them is forced, all are pushed (§7.5).
+  for (size_t e = 0; e < entries_.size(); ++e) {
+    if (!entries_[e].forced) continue;
+    bool shared = false;
+    for (size_t f = e + 1; f < entries_.size(); ++f) {
+      if (entries_[f].forced && readings_[f] == readings_[e]) {
+        entries_[f].forced = false;
+        shared = true;
+      }
+    }
+    if (shared) entries_[e].forced = false;
+  }
 }
 
 struct LearnedBias::Tracker::Plan {
@@ -247,22 +260,27 @@ LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
   plan_ = std::move(plan);
 }
 
-bool LearnedBias::Tracker::Written(int entry) const {
-  return std::find(written_.begin(), written_.end(), entry) != written_.end();
+bool LearnedBias::Tracker::Written(int entry, size_t start) const {
+  // A forced entry is written at each of its starts, any other once.
+  const bool forced = bias_->entries_[entry].forced;
+  for (const auto& [e, s] : written_) {
+    if (e == entry && (!forced || s == start)) return true;
+  }
+  return false;
 }
 
 std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
     absl::string_view top) const {
   std::vector<Match> out;
   for (const Match& m : matches_) {
-    if (!Written(m.entry)) out.push_back(m);
+    if (!Written(m.entry, m.start)) out.push_back(m);
   }
   if (!partial_.empty()) return out;  // only at character boundaries
   const absl::string_view text = text_;
   std::vector<ContextMatch> context;
   for (const size_t p : aligned_.Ends()) {
     for (const Plan::Start& s : plan_->starts[p]) {
-      if (Written(s.entry)) continue;
+      if (Written(s.entry, p)) continue;
       bool known = false;
       for (const Match& m : out) known |= m.entry == s.entry && m.written == 0;
       if (known) continue;
@@ -287,7 +305,8 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
       }
       const double bonus = StrengthPolicy(e, context);
       if (bonus <= 0.0) continue;
-      out.push_back({s.entry, 0, bonus, p + bias_->readings_[s.entry].size()});
+      out.push_back(
+          {s.entry, 0, bonus, p, p + bias_->readings_[s.entry].size()});
     }
   }
   return out;
@@ -322,7 +341,7 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
     if (piece.size() == rest.size()) {  // written to its end
       pins.push_back(m.end);
       pin_bonus = std::max(pin_bonus, m.bonus);
-      if (!Written(m.entry)) written_.push_back(m.entry);
+      if (!Written(m.entry, m.start)) written_.emplace_back(m.entry, m.start);
       continue;
     }
     // Started here by the bias, not by the model, or a forced entry:
@@ -374,7 +393,7 @@ absl::string_view LearnedBias::Tracker::Forced() const {
   if (ends.size() != 1) return {};
   for (const Plan::Start& s : plan_->starts[ends[0]]) {
     const LearnedEntry& e = bias_->entries_[s.entry];
-    if (e.forced && !Written(s.entry)) return e.surface;
+    if (e.forced && !Written(s.entry, ends[0])) return e.surface;
   }
   return {};
 }

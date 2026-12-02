@@ -440,8 +440,27 @@ TEST(LearnedBiasTest, AForcedWordIsForcedFromItsFirstToken) {
     t.Append("野", "野");
     EXPECT_EQ(t.Forced(), "");
     EXPECT_TRUE(t.pinned());
-    // Written once (as the bonus): not again.
+    // Written here: the kana after it are pushed (the pin), it is not.
     EXPECT_EQ(Targets(t), Strings{"に:300"});
+  }
+  // At each segment of its reading, not only once; a word of medium
+  // priority only once (§6).
+  {
+    LearnedBias::Tracker t(Bias({ForcedWord("ひかる", "光瑠")}),
+                           "ひかるとひかる", "", {{0, "ひかる"}, {4, "ひかる"}});
+    EXPECT_EQ(t.Forced(), "光瑠");
+    t.Append("光瑠", "光");
+    EXPECT_EQ(t.Forced(), "");
+    t.Append("と", "と");
+    EXPECT_EQ(t.Forced(), "光瑠");
+    t.Append("光", "ひ");
+    EXPECT_EQ(t.Forced(), "瑠");
+    LearnedBias::Tracker u(Bias({Word("ひかる", "光瑠")}), "ひかるとひかる", "",
+                           {{0, "ひかる"}, {4, "ひかる"}});
+    u.Append("光瑠", "光");
+    u.Append("と", "と");
+    EXPECT_EQ(u.Forced(), "");
+    EXPECT_EQ(Targets(u), Strings{});
   }
   // Inside another word of Mozc's conversion (北の|国): nothing.
   {
@@ -487,6 +506,22 @@ TEST(LearnedBiasTest, AForcedWordIsForcedFromItsFirstToken) {
     t.Append("北", "北");
     EXPECT_EQ(t.Forced(), "");
   }
+}
+
+TEST(LearnedBiasTest, ForcedWordsThatShareTheirReadingArePushed) {
+  // Two words of high priority for はし: neither is forced, both pushed.
+  const auto bias = Bias({ForcedWord("はし", "橋"), ForcedWord("はし", "箸"),
+                          ForcedWord("かわ", "川")});
+  EXPECT_FALSE(bias->entries()[0].forced);
+  EXPECT_FALSE(bias->entries()[1].forced);
+  EXPECT_TRUE(bias->entries()[2].forced);
+  LearnedBias::Tracker t(bias, "はし", "", {{0, "はし"}});
+  EXPECT_EQ(t.Forced(), "");
+  EXPECT_EQ(Targets(t), (Strings{"橋:300", "箸:300"}));
+  // One of high and one of medium priority: the one of high is forced.
+  LearnedBias::Tracker u(Bias({ForcedWord("はし", "橋"), Word("はし", "箸")}),
+                         "はし", "", {{0, "はし"}});
+  EXPECT_EQ(u.Forced(), "橋");
 }
 
 TEST(LearnedBiasTest, CorrectionsAreNotBoundToSegments) {
