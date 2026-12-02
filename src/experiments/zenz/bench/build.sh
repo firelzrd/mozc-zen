@@ -46,7 +46,7 @@ P=${1:?usage: build.sh LLAMA_PREFIX OUT [vulkan]}
 OUT=${2:?usage: build.sh LLAMA_PREFIX OUT [vulkan]}
 if [ -f "$P/lib/libllama.so" ]; then
   g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -DMOZC_LLAMA_BACKEND_DL -I"$HERE/shim" \
-    -I"$SRC" -I"$P/include" "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_variant.cc" "$SRC/zenz/zenz_limits.cc" \
+    -I"$SRC" -I"$P/include" "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_load.cc" "$SRC/zenz/cpu_variant.cc" "$SRC/zenz/zenz_limits.cc" \
     "$SRC/zenz/gpu_device.cc" "$SRC/zenz/reading_alignment.cc" \
     "$SRC/zenz/npu_pack.cc" "$SRC/zenz/npu_weights.cc" \
     "$HERE/zenz_model_bench.cc" -L"$P/lib" -lllama -lggml -lggml-base \
@@ -57,6 +57,7 @@ LIBS=(-lllama -lggml)
 [ "${3:-}" = vulkan ] && LIBS+=(-lggml-vulkan -lvulkan)
 LIBS+=(-lggml-cpu -lggml-base)
 g++ -O2 -std=c++20 -DMOZC_HAVE_LLAMA -I"$HERE/shim" -I"$SRC" -I"$P/include" \
-  "$SRC/zenz/zenz_model.cc" "$SRC/zenz/zenz_limits.cc" "$SRC/zenz/reading_alignment.cc" \
+  "$SRC/zenz/zenz_model.cc" "$SRC/zenz/cpu_load.cc" "$SRC/zenz/zenz_limits.cc" \
+  "$SRC/zenz/reading_alignment.cc" \
   "$SRC/zenz/npu_pack.cc" "$SRC/zenz/npu_weights.cc" "$HERE/zenz_model_bench.cc" \
   -L"$P/lib" "${LIBS[@]}" -lpthread -ldl -lm -o "$OUT"

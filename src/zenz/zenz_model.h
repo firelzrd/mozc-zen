@@ -55,6 +55,10 @@ class ZenzModel {
  public:
   struct Options {
     int n_threads = 4;  // CPU threads
+    // On the CPU, decode with fewer threads (at least 2) while other
+    // programs keep CPUs busy: n_threads scaled by the share of CPUs left
+    // free (zenz/cpu_load.h). Else always n_threads.
+    bool adapt_threads = true;
     // GPU acceleration (Vulkan): the whole model on the GPU, if there is one
     // and llama.cpp's Vulkan backend loads; else (logged) the CPU.
     bool gpu = false;
