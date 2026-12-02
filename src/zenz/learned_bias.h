@@ -77,6 +77,10 @@ struct LearnedEntry {
   // all-kana side). A triggered entry without an original never applies.
   bool triggered = false;
   std::vector<LearnedContext> contexts;  // none for dictionary words
+  // A user dictionary word of high priority (§7.5): where it may start, it
+  // is written rather than pushed, its surface forced from its first token
+  // (Tracker::Forced).
+  bool forced = false;
 };
 
 // A segment of Mozc's conversion of the input: where it starts (in
@@ -166,7 +170,9 @@ class LearnedBias {
     // model's own choice (the model's most probable token, before any
     // bonus, did not begin the surface). The output goes on only with
     // tokens that continue it, to its end (§6: no half-written 光る for
-    // 光瑠). Empty: none, the tokens are free.
+    // 光瑠). Else, where no surface is being written, the whole surface of
+    // a forced entry (LearnedEntry::forced) that starts here: it is
+    // written from its first token. Empty: none, the tokens are free.
     absl::string_view Forced() const;
 
    private:

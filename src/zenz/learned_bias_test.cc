@@ -77,6 +77,13 @@ LearnedEntry Word(std::string reading, std::string surface) {
   return e;
 }
 
+// A user dictionary word of high priority (§7.5): forced.
+LearnedEntry ForcedWord(std::string reading, std::string surface) {
+  LearnedEntry e = Word(std::move(reading), std::move(surface));
+  e.forced = true;
+  return e;
+}
+
 std::shared_ptr<const LearnedBias> Bias(std::vector<LearnedEntry> entries) {
   return std::make_shared<const LearnedBias>(std::move(entries));
 }
@@ -414,6 +421,71 @@ TEST(LearnedBiasTest, DictionaryWordsOnlyAtMozcsSegments) {
   {
     LearnedBias::Tracker t(bias, "きたのに", "", {{0, "キタノ"}});
     EXPECT_EQ(Targets(t), Strings{"北野:300"});
+  }
+}
+
+TEST(LearnedBiasTest, AForcedWordIsForcedFromItsFirstToken) {
+  const auto bias = Bias({ForcedWord("きたの", "北野")});
+  // Where Mozc's conversion has it as a segment: written from the start,
+  // whatever the model would write (the bonus as for any word).
+  {
+    LearnedBias::Tracker t(bias, "ほらきたのに", "",
+                           {{0, "ほら"}, {2, "きたの"}});
+    EXPECT_EQ(t.Forced(), "");
+    t.Append("ほら", "ほら");
+    EXPECT_EQ(t.Forced(), "北野");
+    EXPECT_EQ(Targets(t, "来"), Strings{"北野:300"});
+    t.Append("北", "北");  // even where the model chose it: to its end
+    EXPECT_EQ(t.Forced(), "野");
+    t.Append("野", "野");
+    EXPECT_EQ(t.Forced(), "");
+    EXPECT_TRUE(t.pinned());
+    // Written once (as the bonus): not again.
+    EXPECT_EQ(Targets(t), Strings{"に:300"});
+  }
+  // Inside another word of Mozc's conversion (北の|国): nothing.
+  {
+    LearnedBias::Tracker t(bias, "きたのくに", "", {{0, "きた"}, {3, "くに"}});
+    EXPECT_EQ(t.Forced(), "");
+    EXPECT_EQ(Targets(t), Strings{});
+  }
+  // No conversion of Mozc at hand: nothing.
+  {
+    LearnedBias::Tracker t(bias, "きたのに");
+    EXPECT_EQ(t.Forced(), "");
+  }
+  // Only where the output is surely at its start: after 太 or 太田, which
+  // may end at more than one position of おおたの, it is pushed; after の,
+  // forced.
+  {
+    LearnedBias::Tracker t(Bias({ForcedWord("ひかる", "光瑠")}),
+                           "おおたのひかる", "", {{0, "おおた"}, {4, "ひかる"}});
+    t.Append("太", "太");
+    EXPECT_GT(t.aligned().Ends().size(), 1);
+    EXPECT_EQ(t.Forced(), "");
+    t.Append("田", "田");
+    EXPECT_EQ(t.Forced(), "");
+    t.Append("の", "の");
+    EXPECT_EQ(t.aligned().Ends(), std::vector<size_t>{4});
+    EXPECT_EQ(t.Forced(), "光瑠");
+  }
+  // Not inside a surface being written.
+  {
+    LearnedBias::Tracker t(
+        Bias({ForcedWord("らき", "良樹"), Name("ほらき", "法螺木")}),
+        "ほらきた", "", {{0, "ほ"}, {1, "らき"}});
+    t.Append("法", "法");  // the model's own: not forced
+    // 良樹 may start after 法 (read ほ), but 法螺木 is being written.
+    EXPECT_EQ(Targets(t), (Strings{"螺木:300", "良樹:300"}));
+    EXPECT_EQ(t.Forced(), "");
+  }
+  // A word of medium priority is pushed, not forced.
+  {
+    LearnedBias::Tracker t(Bias({Word("きたの", "北野")}), "きたのに", "",
+                           {{0, "きたの"}});
+    EXPECT_EQ(t.Forced(), "");
+    t.Append("北", "北");
+    EXPECT_EQ(t.Forced(), "");
   }
 }
 

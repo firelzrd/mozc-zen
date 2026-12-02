@@ -325,9 +325,11 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
       if (!Written(m.entry)) written_.push_back(m.entry);
       continue;
     }
-    // Started here by the bias, not by the model: written to its end.
+    // Started here by the bias, not by the model, or a forced entry:
+    // written to its end.
     if (m.written == 0 &&
-        (top.empty() || rest.substr(0, top.size()) != top)) {
+        (bias_->entries_[m.entry].forced || top.empty() ||
+         rest.substr(0, top.size()) != top)) {
       m.forced = true;
     }
     m.written += piece.size();
@@ -360,6 +362,19 @@ absl::string_view LearnedBias::Tracker::Forced() const {
       return absl::string_view(bias_->entries_[m.entry].surface)
           .substr(m.written);
     }
+  }
+  // A forced entry starts only at a character boundary, not inside a
+  // surface being written.
+  if (!partial_.empty() || !matches_.empty()) return {};
+  // Only where the output is surely at the word's start: after a kanji
+  // that may read more or fewer characters (太 of 太田 for おおた), the
+  // word would be forced over what the output means to write (太光瑠 for
+  // おおたひかる); there it is only pushed.
+  const std::vector<size_t> ends = aligned_.Ends();
+  if (ends.size() != 1) return {};
+  for (const Plan::Start& s : plan_->starts[ends[0]]) {
+    const LearnedEntry& e = bias_->entries_[s.entry];
+    if (e.forced && !Written(s.entry)) return e.surface;
   }
   return {};
 }

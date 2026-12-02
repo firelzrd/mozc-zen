@@ -85,6 +85,36 @@ TEST(UserDictionaryEntriesTest, TheWordsByTheirPos) {
                                  {"はし", "端", LearnedKind::kName}}));
 }
 
+TEST(UserDictionaryEntriesTest, ThePriorityOfTheWords) {
+  const testing::MockDataManager data_manager;
+  const dictionary::PosMatcher pos_matcher(data_manager.GetPosMatcherData());
+  const uint16_t noun = pos_matcher.GetGeneralNounId();
+  auto word = [&](const char* key, const char* value,
+                  Token::AttributesBitfield priority) {
+    return Token(key, value, 0, noun, noun, Token::USER_DICTIONARY | priority);
+  };
+  FakeUserDictionary user_dictionary;
+  user_dictionary.SetWords({
+      word("はし", "橋", Token::NONE),                 // medium
+      word("かき", "牡蠣", Token::USER_PRIORITY_LOW),  // low: none
+      word("きたの", "北野", Token::USER_PRIORITY_HIGH),
+      // The same word of low and of high priority: forced.
+      word("まこと", "誠", Token::USER_PRIORITY_LOW),
+      word("まこと", "誠", Token::USER_PRIORITY_HIGH),
+  });
+
+  const std::vector<LearnedEntry> entries =
+      UserDictionaryEntries(user_dictionary, pos_matcher);
+  using E = std::tuple<std::string, std::string, bool>;
+  std::vector<E> got;
+  for (const LearnedEntry& e : entries) {
+    got.emplace_back(e.reading, e.surface, e.forced);
+  }
+  EXPECT_EQ(got, (std::vector<E>{{"はし", "橋", false},
+                                 {"きたの", "北野", true},
+                                 {"まこと", "誠", true}}));
+}
+
 TEST(UserDictionaryEntriesTest, NoWords) {
   const testing::MockDataManager data_manager;
   const dictionary::PosMatcher pos_matcher(data_manager.GetPosMatcherData());
