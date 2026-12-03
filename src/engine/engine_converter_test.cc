@@ -2242,6 +2242,35 @@ TEST_F(EngineConverterTest, PartialPrediction) {
   }
 }
 
+// The user history's candidates have their keys as the preedit is ("？"), the
+// prediction query has "?": a candidate with the key of the other width is the
+// one live conversion shows, not the reading.
+TEST_F(EngineConverterTest, LiveConversionShowsCandidateOfFullWidthKey) {
+  request_->set_enable_live_conversion(true);
+  auto mock_converter = std::make_shared<MockConverter>();
+  EngineConverter converter(mock_converter, request_, config_);
+  Segments segments;
+  Segment* segment = segments.add_segment();
+  segment->set_key("めにゅーから?");
+  converter::Candidate* candidate = segment->add_candidate();
+  candidate->key = "めにゅーから？";
+  candidate->content_key = candidate->key;
+  candidate->value = "メニューカラ？";
+  candidate = segment->add_candidate();
+  candidate->key = "めにゅーから?";
+  candidate->content_key = candidate->key;
+  candidate->value = "メニューから?";
+  composer_->InsertCharacterPreedit("めにゅーから？");
+  ASSERT_EQ(composer_->GetQueryForPrediction(), "めにゅーから?");
+  EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+      .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+  ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+  commands::Output output;
+  converter.FillOutput(*composer_, &output);
+  ASSERT_EQ(output.preedit().segment_size(), 1);
+  EXPECT_EQ(output.preedit().segment(0).value(), "メニューカラ？");
+}
+
 TEST_F(EngineConverterTest, SuggestAndPredict) {
   auto mock_converter = std::make_shared<MockConverter>();
   EngineConverter converter(mock_converter, request_, config_);

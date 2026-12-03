@@ -81,6 +81,17 @@ namespace {
 using ::mozc::commands::Request;
 using ::mozc::config::Config;
 
+// Whether a candidate's key is the prediction query. The query has the
+// symbols in half-width ("?"), but the user history's keys are as the preedit
+// had them ("？"): such a key is the query too, else live conversion would
+// show the reading instead of the first candidate (a learned word, then "？"
+// typed after it).
+bool IsQueryKey(absl::string_view key, absl::string_view query) {
+  return key == query ||
+         (!key.empty() && japanese::FullWidthAsciiToHalfWidthAscii(key) ==
+                              query);
+}
+
 absl::string_view GetCandidateShortcuts(
     config::Config::SelectionShortcut selection_shortcut) {
   // Keyboard shortcut for candidates.
@@ -847,7 +858,7 @@ void EngineConverter::KeepSpokenInSuggestion(
       segments_.mutable_conversion_segment(0)->mutable_candidate(0);
   const std::vector<std::string> key =
       Util::SplitStringToUtf8Chars(candidate->key);
-  if (candidate->key != composer.GetQueryForPrediction()) return;
+  if (!IsQueryKey(candidate->key, composer.GetQueryForPrediction())) return;
   // Mozc's segments (start, end, value) in characters of the key.
   struct Part {
     size_t begin, end;
@@ -996,12 +1007,14 @@ bool EngineConverter::PredictForLiveConversion(
     Segment* segment = segments_.mutable_conversion_segment(0);
     bool has_exact = false;
     for (size_t i = 0; i < segment->candidates_size(); ++i) {
-      has_exact |= segment->candidate(i).key == query;
+      has_exact |= IsQueryKey(segment->candidate(i).key, query);
     }
     if (has_exact) {
       for (int i = static_cast<int>(segment->candidates_size()) - 1; i >= 0;
            --i) {
-        if (segment->candidate(i).key != query) segment->erase_candidate(i);
+        if (!IsQueryKey(segment->candidate(i).key, query)) {
+          segment->erase_candidate(i);
+        }
       }
       UpdateCandidateList();
       InitializeSelectedCandidateIndices();
@@ -2093,7 +2106,7 @@ const converter::Candidate* EngineConverter::GetLiveCandidate(
   // query rather than the preedit: their character widths differ ("?" vs
   // "？"). Longer predictions and anything else show the kana as usual.
   const std::string query = composer.GetQueryForPrediction();
-  if (candidate.key.empty() || candidate.key != query) {
+  if (candidate.key.empty() || !IsQueryKey(candidate.key, query)) {
     return nullptr;
   }
   const std::string preedit = composer.GetStringForPreedit();
