@@ -438,6 +438,28 @@ TEST_F(LiveEditorTest, MovingBetweenThePhrasesShown) {
   EXPECT_EQ(Commit().text, "の名前");
 }
 
+TEST_F(LiveEditorTest, ChoosingByIndex) {
+  editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
+  driver_.Run(false);
+  reading_ = "わたしのなまえ";
+  ASSERT_TRUE(MoveBlock(-1));
+  ASSERT_TRUE(MoveBlock(-1));
+  // Not while moving (no list).
+  EXPECT_FALSE(editor_.Choose(0));
+  ASSERT_TRUE(Convert(+1));
+  const LiveEditor::View view = editor_.GetView();
+  ASSERT_GE(view.candidates.size(), 2);
+  EXPECT_TRUE(editor_.Choose(0));
+  driver_.Run(false);
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kChoosing);
+  EXPECT_EQ(editor_.GetView().candidate, 0);
+  EXPECT_EQ(editor_.blocks()[0].display, view.candidates[0]);
+  // None such: nothing changes.
+  EXPECT_FALSE(editor_.Choose(view.candidates.size()));
+  EXPECT_EQ(editor_.GetView().candidate, 0);
+}
+
 TEST_F(LiveEditorTest, ChoosingStartsFromWhatIsShownEvenIfNotFound) {
   editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
   driver_.Run(false);

@@ -194,6 +194,9 @@ class LiveEditor {
   bool MoveBlock(int direction, bool repeat);
   // Next / previous candidate of the focused block.
   bool Convert(int direction);
+  // Candidate `index` of the focused block while choosing (a shortcut of
+  // the candidate window); false if there is none such.
+  bool Choose(size_t index);
 
   // The reading after an edit at the cut, as the composer has it now: the
   // changed part is found by comparing with Reading() and goes to the block

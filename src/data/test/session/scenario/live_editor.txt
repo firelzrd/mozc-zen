@@ -328,3 +328,92 @@ EXPECT_PREEDIT_IN_DETAIL	の	名前
 SEND_KEY	Enter
 EXPECT_RESULT	の名前
 EXPECT_PREEDIT
+
+# Typing from nothing, for comparison: the pending romaji.
+CLEAR_USER_PREDICTION
+SEND_KEY	k
+EXPECT_PREEDIT	k
+SEND_KEY	ESC
+
+# Typing while choosing (Space on a block): all that is shown is committed
+# (as Enter's commit of all), the key starts the next text; punctuation too.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
+SEND_KEY	k
+EXPECT_RESULT	わたしの名前
+# The pending romaji as composing shows it (live, from nothing).
+EXPECT_PREEDIT	k
+SEND_KEY	a
+EXPECT_PREEDIT	か
+SEND_KEY	ESC
+SEND_KEY	ESC
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+SEND_KEY	,
+EXPECT_RESULT	私の名前
+EXPECT_PREEDIT	、
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# A digit chooses by the candidate window's shortcut (the list stays).
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
+SEND_KEY	2
+EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
+EXPECT_HAS_CANDIDATES
+SEND_KEY	1
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
+SEND_KEY	Enter
+EXPECT_RESULT	私の名前
+EXPECT_PREEDIT
+
+# Moving between the phrases (no list): typing edits at the cut (after the
+# block, which is cut).
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	私の	名前
+SEND_KEY	a
+EXPECT_PREEDIT_IN_DETAIL	私の	なまえあ
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# On (enter_commits_to_block) too: typing commits all that is shown (Enter
+# would commit up to the block).
+SET_CONFIG	zen_config	enter_commits_to_block	true
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
+SEND_KEY	k
+EXPECT_RESULT	わたしの名前
+# The pending romaji as composing shows it (live, from nothing).
+EXPECT_PREEDIT	k
+SEND_KEY	a
+EXPECT_PREEDIT	か
+SEND_KEY	ESC
+SEND_KEY	ESC
+SET_CONFIG	zen_config	enter_commits_to_block	false

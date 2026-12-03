@@ -83,6 +83,11 @@ class LiveConversion {
   // Commits all that is shown (`all`: LiveEditor::CommitAll) or up to the
   // focused block (LiveEditor::Commit).
   void Commit(commands::Command* command, bool all);
+  // A key typed while choosing: commits all that is shown (whatever the
+  // Enter setting), then the key starts the next text.
+  void CommitAndType(commands::Command* command);
+  // The candidate window's shortcut of `key` (1-9), or 0.
+  int Shortcut(const commands::KeyEvent& key) const;
   // The rules; when one is broken, the editor ends (composing again).
   bool Checked(commands::Command* command);
   // How to leave the cut, shown while it is placed.

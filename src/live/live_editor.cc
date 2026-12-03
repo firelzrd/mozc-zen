@@ -603,6 +603,18 @@ bool LiveEditor::Convert(const int direction) {
   if (HasInterimRest()) ConvertRest();
   return true;
 }
+
+bool LiveEditor::Choose(const size_t index) {
+  if (phase_ != Phase::kChoosing || index >= candidates_.size()) {
+    return false;
+  }
+  Span& block = blocks_[focus_];
+  candidate_ = static_cast<int>(index);
+  block.display = candidates_[candidate_];
+  block.origin = Origin::kUser;
+  if (HasInterimRest()) ConvertRest();
+  return true;
+}
 bool LiveEditor::SetReading(const std::string& reading) {
   if (!active()) return false;
   if (reading.empty()) {

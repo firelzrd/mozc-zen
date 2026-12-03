@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -44,6 +45,7 @@
 #include "absl/strings/string_view.h"
 #include "base/util.h"
 #include "composer/composer.h"
+#include "composer/key_event_util.h"
 #include "engine/commit_record.h"
 #include "engine/engine_converter_interface.h"
 #include "live/live_driver.h"
@@ -305,6 +307,50 @@ void LiveConversion::Commit(commands::Command* command, const bool all) {
   }
 }
 
+int LiveConversion::Shortcut(const commands::KeyEvent& key) const {
+  // As Session::MaybeSelectCandidate: not from a virtual keyboard, CapsLock
+  // aside.
+  if (context()->GetRequest().special_romanji_table() !=
+      commands::Request::DEFAULT_TABLE) {
+    return 0;
+  }
+  commands::KeyEvent normalized;
+  KeyEventUtil::NormalizeModifiers(key, &normalized);
+  if (normalized.modifier_keys_size() > 0 || normalized.has_special_key() ||
+      !normalized.has_key_code()) {
+    return 0;
+  }
+  const uint32_t code = normalized.key_code();
+  return code >= '1' && code <= '9' ? static_cast<int>(code - '0') : 0;
+}
+
+void LiveConversion::CommitAndType(commands::Command* command) {
+  // All that is shown, as Enter's commit of all whatever the user's Enter
+  // setting (learned once, here)...
+  Commit(command, /*all=*/true);
+  commands::Output* output = command->mutable_output();
+  commands::Result committed = std::move(*output->mutable_result());
+  command->clear_output();
+  // ... then the key as the first of the next text, as Mozc's conversion
+  // does (Session::InsertCharacter in the conversion state). The context
+  // kept is the one with the committed text.
+  const commands::KeyEvent& key = command->input().key();
+  if (key.input_style() == commands::KeyEvent::DIRECT_INPUT) {
+    context()->mutable_composer()->InsertCharacterKeyEvent(key);
+    session_->CommitCompositionDirectly(command);
+  } else {
+    session_->InsertCharacter(command);
+  }
+  output->set_consumed(true);
+  if (committed.value().empty()) return;
+  if (output->has_result()) {
+    // The key committed at once too: after the text.
+    committed.set_value(committed.value() + output->result().value());
+    committed.set_key(committed.key() + output->result().key());
+  }
+  *output->mutable_result() = std::move(committed);
+}
+
 bool LiveConversion::HandleKey(commands::Command* command) {
   if (context()->state() != ImeContext::COMPOSITION ||
       context()->composer().Empty()) {
@@ -326,6 +372,14 @@ bool LiveConversion::HandleKey(commands::Command* command) {
     Show(command);
     return true;
   };
+  // The candidate window's shortcuts (1-9 on the page shown) choose; one
+  // without a candidate is typed, as below.
+  if (phase == live::Phase::kChoosing) {
+    if (const int shortcut = Shortcut(key); shortcut > 0) {
+      const int page = editor_->GetView().candidate / 9 * 9;
+      if (editor_->Choose(page + shortcut - 1)) return done(true);
+    }
+  }
   const keymap::KeyMapManager& keymap = context()->GetKeyMapManager();
   // Deleting and typing edit the text (after Enter on a block, as
   // composing again).
@@ -362,6 +416,10 @@ bool LiveConversion::HandleKey(commands::Command* command) {
         End(command);
         command->clear_output();
         return false;  // composing handles it
+      }
+      if (phase == live::Phase::kChoosing) {
+        CommitAndType(command);
+        return true;
       }
       EditAtCut(command, [&](composer::Composer* c) {
         c->InsertCharacterKeyEvent(key);

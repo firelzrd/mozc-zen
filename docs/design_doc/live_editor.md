@@ -131,12 +131,15 @@ R1 と R6 は `CheckInvariants()` で確かめます。R2〜R5 は、無作為�
 | CutToStart / CutToEnd | SegmentFocusFirst / Last | 区切りをブロックの先頭・末尾へ |
 | MoveBlock(方向) | SegmentFocus*、MoveBlock* | 隣のブロックへ。区切っていたブロックは一番の候補で決まる（User） |
 | Convert(方向) | ConvertNext / Prev | 候補を開く、次／前の候補へ（User） |
+| Choose(番号) | 候補ウィンドウの数字（1〜9） | Choosing で、表示している頁のその候補へ（User）。その候補がなければ、次の文字と同じ |
 | SetReading(読み) | 入力中の文字・Backspace・Delete | 区切りの位置での編集（composer が編集した後の読みを渡す） |
 | Commit | Commit（設定がオン）、CommitSegment | focus のブロックまでを確定（Reviewing ではすべて） |
 | CommitAll | Commit（設定がオフ。初期設定） | 見えているものをすべて確定 |
 | Cancel | Cancel | 模型を終え、入力中に戻る |
 
 Enter（Commit コマンド）を Commit と CommitAll のどちらにするかは、つなぎ役が設定 `enter_commits_to_block` を押されるたびに読んで決めます。設定の変更はすぐに効き、模型は設定を知りません。
+
+Choosing で候補の選択に使わないキーの文字（かな・英数字・句読点・記号など、入力中の文字）を打つと、つなぎ役は CommitAll で見えているものをすべて確定し（Enter の設定によらず。学習も Enter と同じく一度だけ）、その文字を新しい入力の最初の文字として入力中の処理に渡します。Mozc の普通の変換で、文字を打つと変換を確定して次の入力が始まるのと同じです。応答には、確定した文字と新しい入力の両方が入ります。Cutting・Moving では、文字はこれまでどおり区切りの位置に入ります。
 
 段階の移り方は次のとおりです。
 
@@ -149,6 +152,7 @@ Enter（Commit コマンド）を Commit と CommitAll のどちらにするか�
 | Choosing | Convert | Choosing |
 | Choosing | MoveCut | Cutting |
 | Choosing | Backspace、Cancel | None（入力中に戻る） |
+| Choosing | 文字 | None（CommitAll の後、その文字から新しい入力） |
 | Moving | MoveCut | Cutting |
 | Cutting・Choosing・Moving | Commit | Reviewing（残りがなければ None） |
 | どれでも | CommitAll | None（すべて確定） |
