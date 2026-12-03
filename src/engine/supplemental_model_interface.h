@@ -109,6 +109,17 @@ class SupplementalModelInterface {
   virtual void PostCorrect(const ConversionRequest& request,
                            std::vector<prediction::Result>& results) const {}
 
+  // Mozc Zen: PostCorrect of a prediction's (suggestion's) `results`, given
+  // Mozc's conversion of the request's key (`conversion`, the converter's
+  // REALTIME_TOP result; null: none was made), which `results` may have lost
+  // to the filter (to a cheaper result of the same value).
+  virtual void PostCorrectPrediction(
+      const ConversionRequest& request,
+      std::vector<prediction::Result>& results,
+      const prediction::Result* conversion) const {
+    PostCorrect(request, results);
+  }
+
   // Mozc Zen, live conversion. The display of `base`'s key (its segments as
   // the spans) after the request's preceding text: the model's conversion
   // (its greedy decode), if decoded; else nullopt, and

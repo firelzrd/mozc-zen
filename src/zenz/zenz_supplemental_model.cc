@@ -1484,6 +1484,26 @@ void ZenzSupplementalModel::PostCorrectKeystroke(
   results = std::move(zenz_results);
 }
 
+const prediction::Result* ZenzSupplementalModel::SuggestionBase(
+    const std::vector<prediction::Result>& results,
+    const absl::string_view key,
+    const prediction::Result* conversion) const {
+  const prediction::Result* mozc = nullptr;
+  bool first = true;
+  for (const prediction::Result& r : results) {
+    if (r.key.empty() || r.key != key) continue;
+    if (first) {
+      first = false;
+      if (!UserWordSpans(r).empty()) return &r;
+    }
+    if (mozc == nullptr && (r.attributes & converter::Attribute::REALTIME_TOP)) {
+      mozc = &r;
+    }
+  }
+  if (conversion != nullptr && conversion->key == key) return conversion;
+  return mozc;
+}
+
 bool ZenzSupplementalModel::Requested(const ConversionRequest& request) {
   return RewriterInterface::DisableLegacyRewriter(
       request, RewriterInterface::kDisableCollocation);
@@ -1540,6 +1560,12 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
 void ZenzSupplementalModel::PostCorrect(
     const ConversionRequest& request,
     std::vector<prediction::Result>& results) const {
+  PostCorrectPrediction(request, results, /*conversion=*/nullptr);
+}
+
+void ZenzSupplementalModel::PostCorrectPrediction(
+    const ConversionRequest& request, std::vector<prediction::Result>& results,
+    const prediction::Result* conversion) const {
   if (!model() || results.empty() || !Requested(request)) return;
   const bool is_conversion =
       request.request_type() == ConversionRequest::CONVERSION;
@@ -1548,25 +1574,10 @@ void ZenzSupplementalModel::PostCorrect(
   }
 
   // The result for the whole reading: the top one for conversion; for
-  // suggestion one whose key is the query (others may be longer
-  // predictions), preferring a multi-segment (realtime conversion) result
-  // since its bunsetsu boundaries are the spans for live gating, unless
-  // Mozc's first one has user dictionary words (a registered word for the
-  // whole reading is a single-segment prediction).
+  // suggestion, see SuggestionBase (others may be longer predictions).
   const prediction::Result* base = &results.front();
   if (!is_conversion) {
-    base = nullptr;
-    for (const prediction::Result& r : results) {
-      if (r.key.empty() || r.key != request.key()) continue;
-      if (base == nullptr) {
-        base = &r;
-        if (!UserWordSpans(r).empty()) break;
-      }
-      if (r.inner_segment_boundary.size() > 1) {
-        base = &r;
-        break;
-      }
-    }
+    base = SuggestionBase(results, request.key(), conversion);
     if (base == nullptr) return;
   }
   const prediction::Result base_copy = *base;

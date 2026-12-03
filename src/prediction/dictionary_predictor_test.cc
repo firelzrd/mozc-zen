@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -1875,6 +1876,49 @@ TEST_F(DictionaryPredictorTest, DoNotApplyPostCorrection) {
   const ConversionRequest convreq =
       CreateConversionRequest(ConversionRequest::PREDICTION, "かんじ");
   predictor.Predict(convreq);
+}
+
+// Mozc Zen: the supplemental model is given Mozc's conversion of the key
+// (REALTIME_TOP) even when the filter leaves it out of the results for a
+// cheaper result of the same value; its segments are where the model's
+// conversion is cut into blocks (not a realtime result's characters).
+TEST_F(DictionaryPredictorTest, PostCorrectionGetsMozcsConversion) {
+  auto supplemental_model = std::make_unique<engine::MockSupplementalModel>();
+  engine::MockSupplementalModel* model = supplemental_model.get();
+  auto data_and_predictor =
+      std::make_unique<MockDataAndPredictor>(std::move(supplemental_model));
+  config_->set_use_typing_correction(false);
+  request_->set_mixed_conversion(false);
+
+  Result conversion = CreateResult5("くらう", "食らう", 100,
+                                    prediction::REALTIME, Token::NONE);
+  conversion.attributes |= Attribute::REALTIME_TOP;
+  conversion.cost = 100;
+  Result word =
+      CreateResult5("くらう", "食らう", 0, prediction::UNIGRAM, Token::NONE);
+  word.cost = 0;
+  Result realtime =
+      CreateResult5("くらう", "暗う", 200, prediction::REALTIME, Token::NONE);
+  realtime.cost = 200;
+  MockAggregator* aggregator = data_and_predictor->mutable_aggregator();
+  EXPECT_CALL(*aggregator, AggregateResultsForDesktop(_))
+      .WillOnce(Return(std::vector<Result>{word, conversion, realtime}));
+  const Result* given = nullptr;
+  std::vector<std::string> values;
+  EXPECT_CALL(*model, PostCorrectPrediction(_, _, _))
+      .WillOnce([&](const ConversionRequest&, std::vector<Result>& results,
+                    const Result* c) {
+        for (const Result& r : results) values.push_back(r.value);
+        ASSERT_NE(c, nullptr);
+        EXPECT_EQ(c->value, "食らう");
+        EXPECT_TRUE(c->attributes & Attribute::REALTIME_TOP);
+        given = c;
+      });
+  data_and_predictor->predictor().Predict(
+      CreateConversionRequest(ConversionRequest::SUGGESTION, "くらう"));
+  EXPECT_NE(given, nullptr);
+  // Left out of the results (the word has the same value).
+  EXPECT_EQ(std::count(values.begin(), values.end(), "食らう"), 1);
 }
 
 TEST_F(DictionaryPredictorTest, MaybeGetPreviousTopResultTest) {

@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -197,8 +198,11 @@ class DictionaryPredictor : public PredictorInterface {
   // Returns max size of realtime candidates.
   static size_t GetRealtimeCandidateMaxSize(const ConversionRequest& request);
 
+  // `conversion`: Mozc's conversion of the request's key, if made (for the
+  // supplemental model, even if the filter left it out of `results`).
   void MaybeApplyPostCorrection(const ConversionRequest& request,
-                                std::vector<Result>& results) const;
+                                std::vector<Result>& results,
+                                const Result* conversion = nullptr) const;
 
   void MaybeRescoreResults(const ConversionRequest& request,
                            absl::Span<Result> results) const;

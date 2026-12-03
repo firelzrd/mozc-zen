@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -612,6 +613,20 @@ std::vector<Result> DictionaryPredictor::RerankAndFilterResults(
   const bool cursor_at_tail =
       request.composer().GetCursor() == request.composer().GetLength();
 
+  // Mozc Zen: Mozc's conversion of the key (REALTIME_TOP), for the post
+  // correction even if the filter below leaves it out (a cheaper result of
+  // the same value, e.g. a dictionary word): its segments are where the
+  // supplemental model's conversion is cut into blocks.
+  std::optional<Result> conversion;
+  for (const Result& result : results) {
+    if (!result.removed && result.cost < Result::kInvalidCost &&
+        (result.attributes & Attribute::REALTIME_TOP) &&
+        result.key == request.key()) {
+      conversion = result;
+      break;
+    }
+  }
+
   // Instead of sorting all the results, we construct a heap.
   // This is done in linear time and
   // we can pop as many results as we need efficiently.
@@ -674,7 +689,8 @@ std::vector<Result> DictionaryPredictor::RerankAndFilterResults(
     final_results.emplace_back(std::move(result));
   }
 
-  MaybeApplyPostCorrection(request, final_results);
+  MaybeApplyPostCorrection(request, final_results,
+                           conversion.has_value() ? &*conversion : nullptr);
 
   if (IsDebug(request)) {
     for (auto& result : final_results) {
@@ -688,7 +704,8 @@ std::vector<Result> DictionaryPredictor::RerankAndFilterResults(
 }
 
 void DictionaryPredictor::MaybeApplyPostCorrection(
-    const ConversionRequest& request, std::vector<Result>& results) const {
+    const ConversionRequest& request, std::vector<Result>& results,
+    const Result* conversion) const {
   // b/363902660:
   // Stop applying post correction when handwriting mode.
   if (request_util::IsHandwriting(request)) {
@@ -696,7 +713,8 @@ void DictionaryPredictor::MaybeApplyPostCorrection(
   }
 
   // Apply PostCorrection.
-  modules_.GetSupplementalModel().PostCorrect(request, results);
+  modules_.GetSupplementalModel().PostCorrectPrediction(request, results,
+                                                        conversion);
 }
 
 int DictionaryPredictor::CalculateSingleKanjiCostOffset(

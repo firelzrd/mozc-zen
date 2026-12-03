@@ -112,6 +112,10 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   bool IsAvailable() const override;
   void PostCorrect(const ConversionRequest& request,
                    std::vector<prediction::Result>& results) const override;
+  void PostCorrectPrediction(
+      const ConversionRequest& request,
+      std::vector<prediction::Result>& results,
+      const prediction::Result* conversion) const override;
   std::optional<prediction::Result> LiveDisplay(
       const ConversionRequest& request, const prediction::Result& base,
       bool start) const override;

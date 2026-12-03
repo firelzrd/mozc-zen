@@ -199,6 +199,10 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
 
   void PostCorrect(const ConversionRequest& request,
                    std::vector<prediction::Result>& results) const override;
+  void PostCorrectPrediction(
+      const ConversionRequest& request,
+      std::vector<prediction::Result>& results,
+      const prediction::Result* conversion) const override;
   std::optional<prediction::Result> LiveDisplay(
       const ConversionRequest& request, const prediction::Result& base,
       bool start) const override;
@@ -229,6 +233,20 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // puts them back); not those of low priority (zenz_learning.md §7.5).
   std::vector<composer::SpokenSpan> UserWordSpans(
       const prediction::Result& base) const;
+  // The result for the whole reading `key` of a prediction (suggestion)
+  // whose segments are the spans the model's conversion is aligned to (its
+  // blocks in the live display), chosen by what it is: Mozc's first result
+  // for the key if it has user dictionary words (a registered word for the
+  // whole reading is a single-segment prediction); else Mozc's conversion of
+  // the key (the converter's segments, as Mozc alone shows them and as the
+  // live editor's LiveSpans has them): `conversion`, else the REALTIME_TOP
+  // one of `results`. Never a result only for having several segments: the
+  // realtime decoder's others may cut an unknown word into characters
+  // (ニューラルネット|わ|ー|く), and the blocks would be those. Null: none
+  // (no conversion of the key was made: nothing is post-corrected).
+  const prediction::Result* SuggestionBase(
+      const std::vector<prediction::Result>& results, absl::string_view key,
+      const prediction::Result* conversion = nullptr) const;
 
  private:
   struct Async;

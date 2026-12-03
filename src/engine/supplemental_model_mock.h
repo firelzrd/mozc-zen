@@ -65,6 +65,11 @@ class MockSupplementalModel : public SupplementalModelInterface {
               (const ConversionRequest& request,
                std::vector<prediction::Result>& results),
               (const, override));
+  MOCK_METHOD(void, PostCorrectPrediction,
+              (const ConversionRequest& request,
+               std::vector<prediction::Result>& results,
+               const prediction::Result* conversion),
+              (const, override));
   MOCK_METHOD(void, RescoreResults,
               (const ConversionRequest& request,
                absl::Span<prediction::Result> results),

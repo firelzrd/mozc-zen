@@ -164,6 +164,14 @@ void ZenzSwitcher::PostCorrect(const ConversionRequest& request,
   }
 }
 
+void ZenzSwitcher::PostCorrectPrediction(
+    const ConversionRequest& request, std::vector<prediction::Result>& results,
+    const prediction::Result* conversion) const {
+  if (const std::shared_ptr<Model> model = Current()) {
+    model->PostCorrectPrediction(request, results, conversion);
+  }
+}
+
 std::optional<prediction::Result> ZenzSwitcher::LiveDisplay(
     const ConversionRequest& request, const prediction::Result& base,
     bool start) const {

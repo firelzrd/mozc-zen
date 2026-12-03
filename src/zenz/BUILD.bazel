@@ -290,6 +290,7 @@ mozc_cc_test(
         ":zenz_model",
         ":zenz_supplemental_model",
         "//composer",
+        "//converter:attribute",
         "//converter:inner_segment",
         "//dictionary:dictionary_token",
         "//live:voice_segments",

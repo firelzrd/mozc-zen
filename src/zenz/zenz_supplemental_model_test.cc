@@ -30,11 +30,13 @@
 #include "zenz/zenz_supplemental_model.h"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -42,10 +44,12 @@
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
 #include "composer/composer.h"
+#include "converter/attribute.h"
 #include "converter/inner_segment.h"
 #include "dictionary/dictionary_token.h"
 #include "live/voice_segments.h"
 #include "prediction/result.h"
+#include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
@@ -233,6 +237,132 @@ TEST(ZenzSupplementalModelTest, UserWordSpansLeaveOutLowPriority) {
   // The same word of low and of medium priority: kept.
   user_dictionary.SetWords({word(Token::USER_PRIORITY_LOW), word(Token::NONE)});
   EXPECT_EQ(zenz.UserWordSpans(base).size(), 1);
+}
+
+// A result of `key` with the segments `pieces` (key/value pairs).
+prediction::Result Segmented(
+    const std::vector<std::pair<std::string, std::string>>& pieces,
+    uint32_t attributes = 0) {
+  prediction::Result r;
+  converter::InnerSegmentBoundaryBuilder builder;
+  for (const auto& [key, value] : pieces) {
+    r.key += key;
+    r.value += value;
+    builder.Add(key.size(), value.size(), key.size(), value.size());
+  }
+  r.inner_segment_boundary = builder.Build(r.key, r.value);
+  r.attributes |= attributes;
+  return r;
+}
+
+// What Mozc suggests for にゅーらるねっとわーく: its conversion of the
+// reading (REALTIME_TOP) as one word, and a realtime result that cuts the
+// unknown tail into characters.
+std::vector<prediction::Result> NeuralNetworkResults() {
+  return {
+      Segmented({{"にゅーらるねっと", "ニューラルネット"},
+                 {"わ", "わ"},
+                 {"ー", "ー"},
+                 {"く", "句"}}),
+      Segmented({{"にゅーらるねっとわーく", "ニューラルネットワーク"}},
+                converter::Attribute::REALTIME_TOP),
+      Segmented({{"にゅーらるねっとわーくの", "ニューラルネットワークの"}}),
+  };
+}
+
+// The spans of a suggestion (the blocks of the live display) are Mozc's
+// conversion of the reading, not a realtime result cut into characters.
+TEST(ZenzSupplementalModelTest, SuggestionBaseIsMozcsConversion) {
+  ZenzSupplementalModel zenz(nullptr, ZenzSupplementalModel::Options());
+  const std::vector<prediction::Result> results = NeuralNetworkResults();
+  EXPECT_EQ(zenz.SuggestionBase(results, "にゅーらるねっとわーく"),
+            &results[1]);
+  // Left out of the results by the filter (a cheaper result of the same
+  // value): Mozc's conversion as the predictor passes it.
+  std::vector<prediction::Result> filtered = results;
+  const prediction::Result conversion = filtered[1];
+  filtered.erase(filtered.begin() + 1);
+  EXPECT_EQ(zenz.SuggestionBase(filtered, "にゅーらるねっとわーく", &conversion),
+            &conversion);
+  // Never a result for having several segments: without Mozc's conversion,
+  // none (nothing is post-corrected).
+  EXPECT_EQ(zenz.SuggestionBase(filtered, "にゅーらるねっとわーく"), nullptr);
+  // Mozc's conversion of another key is not this key's.
+  EXPECT_EQ(zenz.SuggestionBase(filtered, "にゅーらる", &conversion), nullptr);
+  // None for the reading.
+  EXPECT_EQ(zenz.SuggestionBase(results, "にゅーらる"), nullptr);
+}
+
+// A registered word for the whole reading (Mozc's first one) is the base,
+// even before Mozc's conversion.
+TEST(ZenzSupplementalModelTest, SuggestionBaseKeepsUserWords) {
+  using dictionary::Token;
+  ZenzSupplementalModel zenz(nullptr, ZenzSupplementalModel::Options());
+  zen::FakeUserDictionary user_dictionary;
+  zenz.SetDictionaries(&user_dictionary, nullptr);
+  user_dictionary.SetWords({Token("にゅーらるねっとわーく", "NN", 0, 1, 1,
+                                  Token::USER_DICTIONARY)});
+  const std::vector<prediction::Result> results = {
+      Segmented({{"にゅーらるねっとわーく", "NN"}}),
+      Segmented({{"にゅーらるねっとわーく", "ニューラルネットワーク"}},
+                converter::Attribute::REALTIME_TOP),
+  };
+  EXPECT_EQ(zenz.SuggestionBase(results, "にゅーらるねっとわーく"),
+            &results[0]);
+}
+
+// With a real model: the live suggestion of にゅーらるねっとわーく (and of
+// にゅーらる) is aligned to Mozc's conversion, so its blocks are words, not
+// characters (ニューラルネット|ワ|ー|ク, ニ|ュ|ー|ラル were shown).
+TEST(ZenzSupplementalModelTest, SuggestionBlocksAreNotCharacters) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  commands::Request request;
+  request.set_enable_live_conversion(true);
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  auto blocks = [](const prediction::Result& result) {
+    std::vector<std::string> out;
+    for (const auto& segment : result.inner_segments()) {
+      out.emplace_back(segment.GetKey());
+    }
+    return out;
+  };
+  const std::vector<std::pair<std::string, std::vector<prediction::Result>>>
+      cases = {
+          {"にゅーらるねっとわーく", NeuralNetworkResults()},
+          {"にゅーらる",
+           {Segmented({{"に", "に"},
+                       {"ゅ", "ゅ"},
+                       {"ー", "ー"},
+                       {"らる", "らる"}}),
+            Segmented({{"にゅーらる", "ニューラル"}},
+                      converter::Attribute::REALTIME_TOP)}},
+      };
+  for (const auto& [key, mozc] : cases) {
+    const ConversionRequest suggestion =
+        ConversionRequestBuilder()
+            .SetConfig(config::Config())
+            .SetRequest(request)
+            .SetRequestType(ConversionRequest::SUGGESTION)
+            .SetKey(key)
+            .Build();
+    std::vector<prediction::Result> results = mozc;
+    zenz->PostCorrect(suggestion, results);
+    ASSERT_FALSE(results.empty());
+    const prediction::Result& shown = results.front();
+    ASSERT_TRUE(shown.attributes & converter::Attribute::SUPPLEMENTAL_MODEL)
+        << key;
+    EXPECT_EQ(blocks(shown), std::vector<std::string>{key}) << shown.value;
+  }
 }
 
 TEST(ZenzSupplementalModelTest, KeepsTheLearnedBias) {
