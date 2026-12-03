@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -1826,15 +1827,25 @@ std::vector<Result> UserHistoryPredictor::MakeResults(
     // during training. Inner segment information should be populated for
     // conversion requests or when explicitly requested by
     // POPULATE_INNER_SEGMENT_BOUNDARY (e.g. from realtime decoder).
+    // Mozc Zen: and under live conversion, where the suggestion is shown as
+    // the conversion and its segments are the blocks (the live editor's);
+    // a sentence learned from the blocks committed comes back in them, not
+    // as one block. Committing it learns the same blocks again, as the
+    // conversion committed them.
     if ((request.request_type() == ConversionRequest::CONVERSION) ||
+        request.request().enable_live_conversion() ||
         (result_entry->attributes() &
          Attribute::POPULATE_INNER_SEGMENT_BOUNDARY)) {
       // POPULATE_INNER_SEGMENT_BOUNDARY is set when the `result_entry` is
       // `generated` by the decoder.
-      result.inner_segment_boundary.reserve(
-          result_entry->inner_segment_boundary_size());
-      absl::c_copy(result_entry->inner_segment_boundary(),
-                   std::back_inserter(result.inner_segment_boundary));
+      // Mozc Zen: only a boundary that covers the key and the value (else
+      // none: one segment).
+      converter::InnerSegmentBoundaryBuilder builder;
+      for (const uint32_t encoded : result_entry->inner_segment_boundary()) {
+        builder.AddEncoded(encoded);
+      }
+      result.inner_segment_boundary =
+          builder.Build(result_entry->key(), result_entry->value());
     }
     if (result_entry->attributes() & Attribute::READING_CORRECTION) {
       result.attributes |= converter::Attribute::READING_CORRECTION;

@@ -1314,4 +1314,86 @@ TEST_F(SessionHandlerTest, TheRestStaysAfterEnterOnABlockWhateverFollows) {
   }
 }
 
+// Mozc Zen: a sentence committed in blocks comes back in them. The user
+// history predicts the whole sentence first the next time; its candidate
+// is shown as the live conversion, and its segments (the blocks committed)
+// are where Left moves between, not one block for all.
+TEST_F(SessionHandlerTest, ASentenceLearnedFromBlocksComesBackInThem) {
+  SessionHandler handler(CreateMockDataEngine());
+  uint64_t id = 0;
+  ASSERT_TRUE(CreateSession(handler, &id));
+  {
+    commands::Command command;
+    command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+    config::Config config;
+    config::ConfigHandler::GetDefaultConfig(&config);
+    config.set_session_keymap(config::Config::MSIME);
+    *command.mutable_input()->mutable_config() = config;
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  }
+  {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SET_REQUEST);
+    command.mutable_input()->mutable_request()->set_enable_live_conversion(
+        true);
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  }
+  commands::Context context;
+  auto send_key = [&](const commands::KeyEvent& key) {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SEND_KEY);
+    *command.mutable_input()->mutable_key() = key;
+    *command.mutable_input()->mutable_context() = context;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    if (command.output().has_result()) {
+      context.set_preceding_text(context.preceding_text() +
+                                 command.output().result().value());
+    }
+    return command.output();
+  };
+  auto special = [&](commands::KeyEvent::SpecialKey key) {
+    commands::KeyEvent event;
+    event.set_special_key(key);
+    return send_key(event);
+  };
+  // The segments shown, and their readings, which must be all of it.
+  auto shown = [](const commands::Output& output) {
+    std::string out;
+    std::string keys;
+    for (const auto& segment : output.preedit().segment()) {
+      if (!out.empty()) out += "|";
+      out += segment.value();
+      keys += segment.key();
+    }
+    EXPECT_EQ(keys, "わたしのなまえ") << out;
+    return out;
+  };
+  auto type = [&] {
+    commands::Output output;
+    for (const char c : std::string("watashinonamae")) {
+      commands::KeyEvent event;
+      event.set_key_code(c);
+      output = send_key(event);
+    }
+    return output;
+  };
+  special(commands::KeyEvent::ON);
+  ASSERT_EQ(shown(type()), "私の名前");
+  ASSERT_EQ(shown(special(commands::KeyEvent::LEFT)), "私の|名前");
+  EXPECT_EQ(special(commands::KeyEvent::ENTER).result().value(), "私の名前");
+
+  // Again: the same, though the user history's sentence is shown now.
+  EXPECT_EQ(shown(type()), "私の名前");
+  EXPECT_EQ(shown(special(commands::KeyEvent::LEFT)), "私の|名前");
+  EXPECT_EQ(special(commands::KeyEvent::ENTER).result().value(), "私の名前");
+  // And after a plain Enter on the live conversion (no blocks moved
+  // between): what it learns keeps them.
+  EXPECT_EQ(shown(type()), "私の名前");
+  EXPECT_EQ(special(commands::KeyEvent::ENTER).result().value(), "私の名前");
+  EXPECT_EQ(shown(type()), "私の名前");
+  EXPECT_EQ(shown(special(commands::KeyEvent::LEFT)), "私の|名前");
+}
+
 }  // namespace mozc

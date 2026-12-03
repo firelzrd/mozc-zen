@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -104,6 +105,7 @@ using ::mozc::dictionary::UserDictionaryInterface;
 using ::testing::_;
 using ::testing::ElementsAre;
 using ::testing::Invoke;
+using ::testing::Pair;
 using ::testing::Return;
 
 constexpr int kRevertId = 1234;
@@ -6111,6 +6113,49 @@ TEST_F(UserHistoryPredictorTest, IsProperNounTest) {
   result.attributes = 0;
   result.lid = result.rid = 0;
   EXPECT_FALSE(predictor_peer.IsProperNoun(req, result));
+}
+
+// Mozc Zen: under live conversion the suggestion is shown as the
+// conversion, so a sentence learned from segments is predicted with them
+// (else, as before, only a conversion has them).
+TEST_F(UserHistoryPredictorTest, LiveConversionPredictsTheSegmentsLearned) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  SegmentsProxy segments_proxy;
+  constexpr absl::string_view kKey = "わたしのなまえ";
+  constexpr absl::string_view kValue = "私の名前";
+  {
+    const ConversionRequest convreq =
+        SetUpInputForConversion("わたしの", &composer_, &segments_proxy);
+    segments_proxy.AddCandidate(0, "私の");
+    segments_proxy.AddSegment("なまえ");
+    segments_proxy.AddCandidate(1, "名前");
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      kRevertId);
+  }
+  auto predicted = [&](bool live) -> converter::InnerSegmentBoundary {
+    request_.set_enable_live_conversion(live);
+    segments_proxy.Clear();
+    const ConversionRequest convreq =
+        SetUpInputForSuggestion(kKey, &composer_, &segments_proxy);
+    for (const Result& result : predictor->Predict(convreq)) {
+      if (result.key == kKey && result.value == kValue) {
+        return result.inner_segment_boundary;
+      }
+    }
+    ADD_FAILURE() << "not predicted";
+    return {};
+  };
+  EXPECT_TRUE(predicted(/*live=*/false).empty());
+  Result result;
+  result.key = kKey;
+  result.value = kValue;
+  result.inner_segment_boundary = predicted(/*live=*/true);
+  std::vector<std::pair<std::string, std::string>> segments;
+  for (const auto& segment : result.inner_segments()) {
+    segments.emplace_back(segment.GetKey(), segment.GetValue());
+  }
+  EXPECT_THAT(segments, ElementsAre(Pair("わたしの", "私の"),
+                                    Pair("なまえ", "名前")));
 }
 
 TEST_F(UserHistoryPredictorTest, ExactMatchTest) {
