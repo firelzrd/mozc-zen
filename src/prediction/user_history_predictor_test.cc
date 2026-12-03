@@ -2563,6 +2563,70 @@ TEST_F(UserHistoryPredictorTest, EntryPriorityQueueTest) {
   }
 }
 
+// Of the entries with the same value made from history entries as long, the
+// one used last is kept, whichever was pushed first.
+// Of the entries with the same value, the one made from the longest history
+// entry is kept, however recently a shorter one was used: the sentence as
+// committed, not the same text joined from fragments.
+TEST_F(UserHistoryPredictorTest, EntryPriorityQueuePrefersTheLongestPiece) {
+  for (const bool joined_first : {false, true}) {
+    UserHistoryPredictorTestPeer::EntryPriorityQueue queue;
+    UserHistoryPredictor::Entry* sentence = queue.NewEntry();
+    sentence->set_key("にゅーらるへんかん");
+    sentence->set_value("ニューラル変換");
+    sentence->set_last_access_time(1000);
+    // Joined from ニ (used later) and the entries that followed it.
+    UserHistoryPredictor::Entry* joined = queue.NewEntry();
+    *joined = *sentence;
+    joined->set_last_access_time(5000);
+    queue.SetPieceLength(joined, 1);
+    if (joined_first) {
+      EXPECT_TRUE(queue.Push(joined));
+      EXPECT_TRUE(queue.Push(sentence));
+    } else {
+      EXPECT_TRUE(queue.Push(sentence));
+      EXPECT_FALSE(queue.Push(joined));
+    }
+    EXPECT_EQ(queue.Pop(), sentence);
+    EXPECT_EQ(queue.Pop(), nullptr);
+  }
+}
+
+TEST_F(UserHistoryPredictorTest, EntryPriorityQueueKeepsTheBestOfTheSameValue) {
+  for (const bool newer_first : {false, true}) {
+    UserHistoryPredictorTestPeer::EntryPriorityQueue queue;
+    UserHistoryPredictor::Entry* older = queue.NewEntry();
+    older->set_key("にゅーらるへんかん");
+    older->set_value("ニューラル変換");
+    older->set_last_access_time(1000);
+    UserHistoryPredictor::Entry* newer = queue.NewEntry();
+    *newer = *older;
+    newer->set_last_access_time(2000);
+    UserHistoryPredictor::Entry* other = queue.NewEntry();
+    other->set_key("にゅーらる");
+    other->set_value("ニューラル");
+    other->set_last_access_time(1500);
+    if (newer_first) {
+      EXPECT_TRUE(queue.Push(newer));
+      EXPECT_FALSE(queue.Push(older));
+    } else {
+      EXPECT_TRUE(queue.Push(older));
+      EXPECT_TRUE(queue.Push(newer));
+    }
+    EXPECT_TRUE(queue.Push(other));
+    EXPECT_EQ(queue.size(), 2);
+    EXPECT_EQ(queue.Pop(), newer);
+    EXPECT_EQ(queue.Pop(), other);
+    EXPECT_EQ(queue.Pop(), nullptr);
+    // A value given once is not given again.
+    UserHistoryPredictor::Entry* again = queue.NewEntry();
+    *again = *newer;
+    again->set_last_access_time(3000);
+    EXPECT_FALSE(queue.Push(again));
+    EXPECT_EQ(queue.Pop(), nullptr);
+  }
+}
+
 namespace {
 
 std::string RemoveLastCodepointCharacter(absl::string_view input) {

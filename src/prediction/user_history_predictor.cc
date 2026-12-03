@@ -297,25 +297,62 @@ bool UserHistoryPredictor::IsPrivacySensitive(
 
 bool UserHistoryPredictor::EntryPriorityQueue::Push(Entry* absl_nonnull entry) {
   DCHECK(entry);
-  if (!seen_.insert(absl::HashOf(entry->value())).second) {
+  const size_t value_hash = absl::HashOf(entry->value());
+  if (popped_.contains(value_hash)) {
     MOZC_VLOG(2) << "found dups";
     return false;
   }
   const uint32_t score = UserHistoryPredictor::GetScore(*entry);
-  agenda_.push(std::make_pair(score, entry));
-  return true;
+  const auto [it, inserted] = best_.try_emplace(value_hash, Kept{entry, score});
+  if (inserted) {
+    agenda_.push(std::make_pair(score, entry));
+    return true;
+  }
+  // The same value again. What is given is made from the longest history
+  // entry (then the one used last); it ranks with the best score of them.
+  Kept& kept = it->second;
+  const size_t length = PieceLength(*entry);
+  const size_t kept_length = PieceLength(*kept.entry);
+  const bool replaces =
+      length > kept_length ||
+      (length == kept_length &&
+       score > UserHistoryPredictor::GetScore(*kept.entry));
+  const bool ranks_higher = score > kept.score;
+  if (!replaces && !ranks_higher) {
+    MOZC_VLOG(2) << "found dups";
+    return false;
+  }
+  if (replaces) kept.entry = entry;
+  kept.score = std::max(kept.score, score);
+  agenda_.push(std::make_pair(kept.score, const_cast<Entry*>(kept.entry)));
+  return replaces;
 }
 
 UserHistoryPredictor::Entry* absl_nullable
 UserHistoryPredictor::EntryPriorityQueue::Pop() {
-  if (agenda_.empty()) {
-    return nullptr;
+  while (!agenda_.empty()) {
+    const auto [score, result] = agenda_.top();
+    DCHECK(result);
+    agenda_.pop();
+    const size_t value_hash = absl::HashOf(result->value());
+    const auto it = best_.find(value_hash);
+    // Replaced, or pushed again with a better score: given once, from the
+    // element with the value's entry and score.
+    if (it == best_.end() || it->second.entry != result ||
+        it->second.score != score) {
+      continue;
+    }
+    if (!popped_.insert(value_hash).second) continue;
+    return result;
   }
-  const QueueElement& element = agenda_.top();
-  Entry* result = element.second;
-  DCHECK(result);
-  agenda_.pop();
-  return result;
+  return nullptr;
+}
+
+size_t UserHistoryPredictor::EntryPriorityQueue::PieceLength(
+    const Entry& entry) const {
+  const auto it = piece_length_.find(&entry);
+  return it != piece_length_.end() ? it->second
+                                   : Util::CharsLen(entry.value());
 }
 
 UserHistoryPredictor::Entry* absl_nonnull
@@ -810,6 +847,8 @@ UserHistoryPredictor::Entry* absl_nonnull UserHistoryPredictor::AddEntry(
   // shown in the final prediction result as it is filtered finally.
   Entry* new_entry = entry_queue.NewEntry();
   DCHECK(new_entry);
+  // Measured before the caller joins other entries to its value.
+  entry_queue.SetPieceLength(new_entry, entry_queue.PieceLength(entry));
   *new_entry = entry;
   if (new_entry->inner_segment_boundary_size() == 0) {
     new_entry->set_attributes(new_entry->attributes() |

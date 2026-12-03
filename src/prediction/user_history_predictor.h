@@ -245,7 +245,16 @@ class UserHistoryPredictor : public PredictorInterface {
   class EntryPriorityQueue final {
    public:
     EntryPriorityQueue() : pool_(kEntryPoolSize) {}
-    size_t size() const { return agenda_.size(); }
+    // The number of distinct values pushed.
+    size_t size() const { return best_.size(); }
+    // The length (characters) of the history entry `entry` was made from:
+    // its own value's for an entry from the storage, the one it was made
+    // from for an entry of the queue made from another (joined with the
+    // entries that followed it, its value is longer).
+    size_t PieceLength(const Entry& entry) const;
+    void SetPieceLength(const Entry* absl_nonnull entry, size_t length) {
+      piece_length_[entry] = length;
+    }
     bool Push(Entry* absl_nonnull entry);
     Entry* absl_nullable Pop();
     Entry* absl_nonnull NewEntry();
@@ -277,7 +286,23 @@ class UserHistoryPredictor : public PredictorInterface {
     static constexpr size_t kEntryPoolSize = 16;
     Agenda agenda_;
     Arena<Entry> pool_;
-    absl::flat_hash_set<size_t> seen_;
+    // For each value (by its hash), the entry kept. Of the entries with the
+    // same value, the one made from the longest history entry (the sentence
+    // as it was committed, with the segments it was committed in, rather
+    // than the same text joined from shorter entries, however recently one
+    // of them was used), then the one with the best score (GetScore: the one
+    // used last); not the first one pushed. It ranks with the best score of
+    // them all (e.g. a bigram's boost). Elements of `agenda_` that are no
+    // longer the value's (replaced, or pushed again with a better score) are
+    // skipped by Pop().
+    struct Kept {
+      const Entry* entry;  // what is given for the value
+      uint32_t score;      // the best score of the entries with the value
+    };
+    absl::flat_hash_map<size_t, Kept> best_;
+    absl::flat_hash_map<const Entry*, size_t> piece_length_;
+    // The values already popped (each is given once).
+    absl::flat_hash_set<size_t> popped_;
     absl::flat_hash_map<absl::string_view, std::pair<int, int>>
         partial_entry_count_;
   };
