@@ -70,6 +70,7 @@
 #include "zen/zen_history.h"
 #include "zen/zen_settings.h"
 #include "zenz/gpu_device.h"
+#include "zenz/npu_device.h"
 #include "zenz/vulkan_devices.h"
 
 #if defined(__ANDROID__) || defined(__wasm__)
@@ -571,12 +572,6 @@ QSpinBox* ZenSpinBox(int min, int max, const QString& suffix) {
   return box;
 }
 
-// NPU acceleration exists on Linux only.
-#ifdef __linux__
-constexpr bool kNpuSupported = true;
-#else   // __linux__
-constexpr bool kNpuSupported = false;
-#endif  // __linux__
 
 }  // namespace
 
@@ -611,6 +606,7 @@ void ConfigDialog::SetUpZenTab() {
     if (zenz::IsUsableGpu(device)) zen_gpu_devices_.push_back(std::move(device));
   }
   FillZenGpuDevices("", "");
+  npu_present_ = zenz::HasSupportedNpu();
   zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
   zen_npu_speculate_ =
       new QCheckBox(tr("Precompute the Space conversion (NPU)"));
@@ -795,12 +791,13 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_zenz_model_->setCurrentIndex(
       zen.zenz_model() == config::Config::ZenConfig::XSMALL ? 1 : 0);
   zen_zenz_threads_->setValue(zen.zenz_threads());
-  zen_gpu_->setChecked(zen.gpu());
+  // Without a usable GPU, or NPU acceleration (zenz/npu_device.h), their boxes
+  // are off (and disabled: UpdateZenEnabled), whatever is stored (kept as
+  // it is, for a machine that has one).
+  zen_gpu_->setChecked(ZenGpuBoxShown(GpuPresent(), zen.gpu()).checked);
   FillZenGpuDevices(zen.gpu_device(), zen.gpu_device_pci());
-  // Where there is no NPU engine (not Linux), both are off (and disabled:
-  // UpdateZenEnabled), whatever is stored (kept as it is).
   const ZenNpuBoxes npu =
-      ZenNpuBoxesShown(kNpuSupported, zen.npu(), zen.npu_speculate_space());
+      ZenNpuBoxesShown(npu_present_, zen.npu(), zen.npu_speculate_space());
   zen_npu_->setChecked(npu.npu_checked);
   zen_npu_speculate_->setChecked(npu.speculate_checked);
   zen_completion_->setChecked(zen.completion());
@@ -822,7 +819,9 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
 
 void ConfigDialog::UpdateZenEnabled() {
   const ZenTabState state = ZenTabStateOf({
-      .npu_supported = kNpuSupported,
+      .npu_supported = npu_present_,
+      .gpu_present = GpuPresent(),
+      .gpu = zen_gpu_->isChecked(),
       .zenz = zen_zenz_->isChecked(),
       .completion = zen_completion_->isChecked(),
       .auto_commit = zen_auto_commit_->isChecked(),
@@ -847,8 +846,9 @@ void ConfigDialog::UpdateZenEnabled() {
   }
   zen_npu_->setEnabled(state.npu.npu_enabled);
   zen_npu_speculate_->setEnabled(state.npu.speculate_enabled);
+  zen_gpu_->setEnabled(state.gpu.enabled);
   // (shown whatever the box, as the other settings that follow one)
-  zen_gpu_device_->setEnabled(zen_gpu_->isChecked());
+  zen_gpu_device_->setEnabled(state.gpu.device_enabled);
 }
 
 void ConfigDialog::FillZenGpuDevices(const std::string& name,
@@ -898,11 +898,11 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
                           ? config::Config::ZenConfig::XSMALL
                           : config::Config::ZenConfig::SMALL);
   zen->set_zenz_threads(zen_zenz_threads_->value());
-  zen->set_gpu(zen_gpu_->isChecked());
   const QStringList gpu_device = zen_gpu_device_->currentData().toStringList();
-  zen->set_gpu_device(gpu_device.value(0).toStdString());
-  zen->set_gpu_device_pci(gpu_device.value(1).toStdString());
-  ZenNpuBoxesToConfig(kNpuSupported, zen_npu_->isChecked(),
+  ZenGpuBoxToConfig(GpuPresent(), zen_gpu_->isChecked(),
+                    gpu_device.value(0).toStdString(),
+                    gpu_device.value(1).toStdString(), zen);
+  ZenNpuBoxesToConfig(npu_present_, zen_npu_->isChecked(),
                       zen_npu_speculate_->isChecked(), zen);
   zen->set_completion(zen_completion_->isChecked());
   zen->set_completion_threshold_percent(zen_completion_threshold_->value());

@@ -59,6 +59,7 @@
 #include "zenz/cpu_load.h"
 #include "zenz/cpu_variant.h"
 #include "zenz/gpu_device.h"
+#include "zenz/npu_device.h"
 #include "zenz/learned_bias.h"
 #include "zenz/reading_alignment.h"
 #include "zenz/zenz_limits.h"
@@ -732,25 +733,6 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
 }
 
 #ifdef MOZC_ZENZ_NPU
-namespace {
-
-// The generation of the system's AMD XDNA NPU (amdxdna's first accel
-// device), which the engines are built for: "xdna1" (Phoenix, Hawk Point),
-// "xdna2" (Strix, Krackan and later), else "unknown".
-std::string NpuGeneration() {
-  std::FILE* f = std::fopen("/sys/class/accel/accel0/device/device", "r");
-  if (!f) return "unknown";
-  unsigned id = 0;
-  const bool ok = std::fscanf(f, "%x", &id) == 1;
-  std::fclose(f);
-  if (!ok) return "unknown";
-  if (id == 0x1502) return "xdna1";
-  if (id == 0x17f0) return "xdna2";
-  return "unknown";
-}
-
-}  // namespace
-
 bool ZenzModel::Impl::LoadNpuWeights(Npu* n, const std::string& gguf_path,
                                      std::string* error) {
   npu::Shape shape;

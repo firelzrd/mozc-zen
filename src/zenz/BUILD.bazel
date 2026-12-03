@@ -79,6 +79,12 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "npu_device",
+    srcs = ["npu_device.cc"],
+    hdrs = ["npu_device.h"],
+)
+
+mozc_cc_library(
     name = "gpu_device",
     srcs = ["gpu_device.cc"],
     hdrs = ["gpu_device.h"],
@@ -150,6 +156,7 @@ mozc_cc_library(
         ":cpu_load",
         ":cpu_variant",
         ":gpu_device",
+        ":npu_device",
         ":learned_bias",
         ":npu_weights",
         ":reading_alignment",

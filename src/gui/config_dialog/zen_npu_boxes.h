@@ -30,6 +30,8 @@
 #ifndef MOZC_GUI_CONFIG_DIALOG_ZEN_NPU_BOXES_H_
 #define MOZC_GUI_CONFIG_DIALOG_ZEN_NPU_BOXES_H_
 
+#include <string>
+
 #include "protocol/config.pb.h"
 
 namespace mozc::gui {
@@ -43,10 +45,21 @@ struct ZenNpuBoxes {
   bool speculate_enabled = false;
 };
 
-// Where the NPU is supported (Linux), the boxes show the stored values;
-// the second is disabled (still showing its value) while the first is off.
-// Elsewhere both are disabled and unchecked, whatever is stored.
+// Where NPU acceleration can be used (zenz::HasSupportedNpu), the
+// boxes show the stored values; the second is disabled (still showing its
+// value) while the first is off. Elsewhere both are disabled and unchecked,
+// whatever is stored.
 ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate);
+
+// The GPU box and its device menu, in the same way: where a usable GPU is
+// found the box shows the stored value and the menu follows the box;
+// elsewhere both are disabled and the box unchecked, whatever is stored.
+struct ZenGpuBox {
+  bool checked = false;
+  bool enabled = false;
+  bool device_enabled = false;
+};
+ZenGpuBox ZenGpuBoxShown(bool present, bool gpu);
 
 // Which settings of the Mozc Zen and AI tabs can be changed, from the boxes
 // they depend on (a disabled one keeps showing its value). The AI tab
@@ -59,6 +72,8 @@ ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate);
 // computed ahead also only with the NPU.
 struct ZenTabBoxes {
   bool npu_supported = false;
+  bool gpu_present = false;
+  bool gpu = false;  // as shown
   bool zenz = false;
   bool completion = false;
   bool auto_commit = false;
@@ -72,6 +87,7 @@ struct ZenTabState {
   bool auto_commit_chars_enabled = false;
   bool voice_options_enabled = false;
   ZenNpuBoxes npu;  // the NPU boxes (also off and disabled if unsupported)
+  ZenGpuBox gpu;    // the GPU box (also off and disabled without a GPU)
 };
 ZenTabState ZenTabStateOf(const ZenTabBoxes& boxes);
 
@@ -81,6 +97,11 @@ ZenTabState ZenTabStateOf(const ZenTabBoxes& boxes);
 void ZenNpuBoxesToConfig(bool supported, bool npu_checked,
                          bool speculate_checked,
                          config::Config::ZenConfig* zen);
+// The same for the GPU box: without a GPU the stored value (and device)
+// stay as they are; `device` and `pci` are the menu's choice.
+void ZenGpuBoxToConfig(bool present, bool checked, const std::string& device,
+                       const std::string& pci,
+                       config::Config::ZenConfig* zen);
 
 }  // namespace mozc::gui
 

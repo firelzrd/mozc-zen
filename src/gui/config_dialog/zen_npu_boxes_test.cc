@@ -154,4 +154,44 @@ TEST(ZenTabStateTest, UnsupportedNpuStaysOffAndDisabled) {
 }
 
 }  // namespace
+TEST(ZenGpuBoxTest, PresentShowsTheStoredValueAndTheMenuFollows) {
+  EXPECT_TRUE(ZenGpuBoxShown(true, true).checked);
+  EXPECT_TRUE(ZenGpuBoxShown(true, true).enabled);
+  EXPECT_TRUE(ZenGpuBoxShown(true, true).device_enabled);
+  EXPECT_FALSE(ZenGpuBoxShown(true, false).checked);
+  EXPECT_TRUE(ZenGpuBoxShown(true, false).enabled);
+  EXPECT_FALSE(ZenGpuBoxShown(true, false).device_enabled);
+}
+
+TEST(ZenGpuBoxTest, AbsentShowsOffAndDisabled) {
+  const ZenGpuBox box = ZenGpuBoxShown(false, true);
+  EXPECT_FALSE(box.checked);
+  EXPECT_FALSE(box.enabled);
+  EXPECT_FALSE(box.device_enabled);
+  const ZenTabState state =
+      ZenTabStateOf({.gpu_present = false, .zenz = true});
+  EXPECT_FALSE(state.gpu.enabled);
+  EXPECT_FALSE(state.gpu.device_enabled);
+}
+
+TEST(ZenGpuBoxTest, AbsentKeepsTheStoredValues) {
+  config::Config::ZenConfig zen;
+  zen.set_gpu(true);
+  zen.set_gpu_device("Radeon");
+  zen.set_gpu_device_pci("0000:c5:00.0");
+  ZenGpuBoxToConfig(false, false, "", "", &zen);
+  EXPECT_TRUE(zen.gpu());
+  EXPECT_EQ(zen.gpu_device(), "Radeon");
+  EXPECT_EQ(zen.gpu_device_pci(), "0000:c5:00.0");
+}
+
+TEST(ZenGpuBoxTest, PresentSavesWhatIsShown) {
+  config::Config::ZenConfig zen;
+  zen.set_gpu(true);
+  ZenGpuBoxToConfig(true, false, "Intel", "0000:00:02.0", &zen);
+  EXPECT_FALSE(zen.gpu());
+  EXPECT_EQ(zen.gpu_device(), "Intel");
+  EXPECT_EQ(zen.gpu_device_pci(), "0000:00:02.0");
+}
+
 }  // namespace mozc::gui

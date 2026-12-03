@@ -104,6 +104,10 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   // Each item's data: {Vulkan name, PCI bus id}; {"", ""}: automatic.
   QComboBox* zen_gpu_device_ = nullptr;
   std::vector<zenz::GpuDevice> zen_gpu_devices_;
+  // Whether there is a usable GPU / an NPU the engines are built for (found
+  // when the dialog is made); without one its boxes are off and disabled.
+  bool GpuPresent() const { return !zen_gpu_devices_.empty(); }
+  bool npu_present_ = false;
   QCheckBox* zen_npu_ = nullptr;
   QCheckBox* zen_npu_speculate_ = nullptr;
   QCheckBox* zen_completion_ = nullptr;

@@ -238,6 +238,7 @@ mozc_cc_qt_library(
         "//zen:zen_history",
         "//zen:zen_settings",
         "//zenz:gpu_device",
+        "//zenz:npu_device",
         "//zenz:vulkan_devices",
         "//base:environ",
         "//config:config_handler",

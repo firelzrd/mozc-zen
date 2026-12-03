@@ -29,6 +29,8 @@
 
 #include "gui/config_dialog/zen_npu_boxes.h"
 
+#include <string>
+
 namespace mozc::gui {
 
 ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate) {
@@ -39,6 +41,11 @@ ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate) {
           .speculate_enabled = npu};
 }
 
+ZenGpuBox ZenGpuBoxShown(bool present, bool gpu) {
+  if (!present) return ZenGpuBox();
+  return {.checked = gpu, .enabled = true, .device_enabled = gpu};
+}
+
 ZenTabState ZenTabStateOf(const ZenTabBoxes& b) {
   ZenTabState s;
   s.completion_enabled = b.zenz;
@@ -47,6 +54,7 @@ ZenTabState ZenTabStateOf(const ZenTabBoxes& b) {
   s.voice_options_enabled = b.voice;
   s.npu = ZenNpuBoxesShown(b.npu_supported, b.npu, b.speculate);
   s.npu.speculate_enabled = s.npu.speculate_enabled && b.zenz;
+  s.gpu = ZenGpuBoxShown(b.gpu_present, b.gpu);
   return s;
 }
 
@@ -56,6 +64,15 @@ void ZenNpuBoxesToConfig(bool supported, bool npu_checked,
   if (!supported) return;
   zen->set_npu(npu_checked);
   zen->set_npu_speculate_space(speculate_checked);
+}
+
+void ZenGpuBoxToConfig(bool present, bool checked, const std::string& device,
+                       const std::string& pci,
+                       config::Config::ZenConfig* zen) {
+  if (!present) return;
+  zen->set_gpu(checked);
+  zen->set_gpu_device(device);
+  zen->set_gpu_device_pci(pci);
 }
 
 }  // namespace mozc::gui
