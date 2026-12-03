@@ -385,6 +385,19 @@ bool IsKanjiChar(char32_t c) {
          (c >= 0x20000 && c <= 0x2FA1F);
 }
 
+// A run of at least two copies of the same two or more kanji (高校高校): what
+// the model writes when it does not stop, whatever the reading's length.
+bool IsRepetition(const std::vector<char32_t>& chars) {
+  const size_t n = chars.size();
+  for (size_t unit = 2; unit * 2 <= n; ++unit) {
+    if (n % unit != 0) continue;
+    bool same = true;
+    for (size_t i = unit; i < n && same; ++i) same = chars[i] == chars[i - unit];
+    if (same) return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 bool ReadsAsKeys(absl::Span<const AlignedSpan> pieces,
@@ -396,7 +409,10 @@ bool ReadsAsKeys(absl::Span<const AlignedSpan> pieces,
                                          IsKanjiChar)) {
       continue;
     }
-    if (Util::CharsLen(piece.key) * 4 > chars.size() * 5) continue;
+    if (Util::CharsLen(piece.key) * 4 > chars.size() * 5 &&
+        !IsRepetition(chars)) {
+      continue;
+    }
     if (!reads_as(piece.value, piece.key)) return false;
   }
   return true;

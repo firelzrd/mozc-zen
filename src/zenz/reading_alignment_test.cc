@@ -396,6 +396,7 @@ ReadsAs TableReads(std::vector<std::string>* asked = nullptr) {
     static const auto* table = new std::vector<std::pair<std::string, std::string>>{
         {"機種", "きしゅ"}, {"高校", "こうこう"}, {"高校生", "こうこうせい"},
         {"学校", "がっこう"}, {"手間", "てま"},     {"時間", "じかん"},
+        {"高校高校", "こうこうこうこう"},
     };
     for (const auto& [v, k] : *table) {
       if (v == value && k == key) return true;
@@ -418,6 +419,9 @@ TEST(ReadingAlignmentTest, ReadsAsKeysRefusesWhatIsWrittenPastTheReading) {
   EXPECT_FALSE(Reads("こうこう", "高校高校", reads_as));
   EXPECT_FALSE(Reads("がっこう", "学校学校", reads_as));
   EXPECT_FALSE(Reads("こうこうせい", "高校生高校生", reads_as));
+  // A repetition is asked about whatever its reading's length: こうこうこう
+  // (3 x こう) is not 高校高校 (4 x こう).
+  EXPECT_FALSE(Reads("こうこうこう", "高校高校", reads_as));
 }
 
 TEST(ReadingAlignmentTest, ReadsAsKeysKeepsTheReadingsOfWords) {
@@ -426,6 +430,7 @@ TEST(ReadingAlignmentTest, ReadsAsKeysKeepsTheReadingsOfWords) {
   EXPECT_TRUE(Reads("こうこう", "高校", reads_as));
   EXPECT_TRUE(Reads("こうこうせい", "高校生", reads_as));
   EXPECT_TRUE(Reads("がっこう", "学校", reads_as));
+  EXPECT_TRUE(Reads("こうこうこうこう", "高校高校", reads_as));
   // One kanji for each reading character, and it is the word's reading.
   EXPECT_TRUE(Reads("てま", "手間", reads_as));
 }
