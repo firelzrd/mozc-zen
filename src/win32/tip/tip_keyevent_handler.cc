@@ -459,6 +459,8 @@ HRESULT OnKey(TipTextService* text_service, ITfContext* context,
     ime_state.visible_conversion_mode = visible_mode;
     ime_state.open = open;
     ime_state.last_down_key = private_context->last_down_key();
+    // A held key: the key-down message's previous key state is down.
+    ime_state.is_auto_repeat = is_key_down && key_info.IsPreviousStateDwon();
 
     // This call is placed in OnKey instead on OnTestKey because VK_DBE_ROMAN
     // and VK_DBE_NOROMAN are handled as preserved keys in TSF Mozc.

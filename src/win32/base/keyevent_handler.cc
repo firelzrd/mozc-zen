@@ -760,6 +760,12 @@ KeyEventHandlerResult KeyEventHandler::HandleKey(
     return result;
   }
 
+  // Mozc Zen: a held key's repeat is told to the server (the live editor
+  // stops at an end instead of wrapping around).
+  if (is_key_down && ime_state.is_auto_repeat) {
+    key->set_is_auto_repeat(true);
+  }
+
   // We will send this message to the server.
   result.succeeded = true;
   result.should_be_eaten = true;

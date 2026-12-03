@@ -796,6 +796,84 @@ TEST_F(KeyEventHandlerTest, HandleCtrlH) {
     EXPECT_EQ(actual_input.key().modifier_keys_size(), 1);
     EXPECT_EQ(actual_input.key().modifier_keys(0), commands::KeyEvent::CTRL);
     EXPECT_FALSE(actual_input.key().has_special_key());
+    EXPECT_FALSE(actual_input.key().is_auto_repeat());
+  }
+}
+
+TEST_F(KeyEventHandlerTest, AutoRepeatIsTold) {
+  // A key-down whose previous state is down is sent as an automatic repeat.
+
+  constexpr bool kKanaLocked = false;
+
+  Output mock_output;
+  mock_output.set_mode(commands::HIRAGANA);
+  mock_output.mutable_status()->set_activated(true);
+  mock_output.mutable_status()->set_mode(commands::HIRAGANA);
+  mock_output.mutable_status()->set_comeback_mode(commands::HIRAGANA);
+  mock_output.set_consumed(true);
+
+  MockState mock(mock_output);
+  KeyboardMock keyboard(kKanaLocked);
+
+  InputState next_state;
+  KeyEventHandlerResult result;
+
+  InputBehavior behavior;
+  behavior.prefer_kana_input = kKanaLocked;
+  behavior.disabled = false;
+  behavior.direct_mode_keys = GetDefaultDirectModeKeys();
+
+  Context context;
+
+  // Ctrl+H should be sent to the server as 'h' + |KeyEvent::CTRL|.
+  {
+    constexpr VirtualKey kVirtualKey = VirtualKey::FromVirtualKey('H');
+    constexpr BYTE kScanCode = 0;  // will be ignored in this test
+    constexpr bool kIsKeyDown = true;
+    KeyboardStatus keyboard_status;
+    keyboard_status.SetState('H', kPressed);
+    keyboard_status.SetState(VK_CONTROL, kPressed);
+
+    InputState initial_state;
+    initial_state.logical_conversion_mode =
+        IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE | IME_CMODE_ROMAN;
+    initial_state.visible_conversion_mode =
+        initial_state.logical_conversion_mode;
+    initial_state.open = true;
+    initial_state.is_auto_repeat = true;
+
+    Output output;
+    result = TestableKeyEventHandler::ImeToAsciiEx(
+        kVirtualKey, kScanCode, kIsKeyDown, keyboard_status, behavior,
+        initial_state, context, mock.mutable_client(), &keyboard, &next_state,
+        &output);
+
+    EXPECT_TRUE(result.succeeded);
+    EXPECT_TRUE(result.should_be_eaten);
+    EXPECT_TRUE(result.should_be_sent_to_server);
+    EXPECT_TRUE(next_state.open);
+    EXPECT_TRUE(mock.start_server_called());
+    EXPECT_EQ(next_state.logical_conversion_mode,
+              IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE | IME_CMODE_ROMAN);
+  }
+  {
+    commands::Input actual_input;
+    EXPECT_TRUE(mock.GetGeneratedRequest(&actual_input));
+    EXPECT_EQ(actual_input.type(), commands::Input::SEND_KEY);
+    EXPECT_TRUE(actual_input.has_key());
+    EXPECT_FALSE(actual_input.key().has_input_style());
+    EXPECT_TRUE(actual_input.key().has_key_code());
+    EXPECT_EQ(actual_input.key().key_code(), 'h');  // must be non-capitalized.
+    EXPECT_FALSE(actual_input.key().has_key_string());
+    EXPECT_TRUE(actual_input.key().has_activated());
+    EXPECT_TRUE(actual_input.key().activated());
+    EXPECT_TRUE(actual_input.key().has_mode());
+    EXPECT_EQ(actual_input.key().mode(), commands::HIRAGANA);
+    EXPECT_FALSE(actual_input.key().has_modifiers());
+    EXPECT_EQ(actual_input.key().modifier_keys_size(), 1);
+    EXPECT_EQ(actual_input.key().modifier_keys(0), commands::KeyEvent::CTRL);
+    EXPECT_FALSE(actual_input.key().has_special_key());
+    EXPECT_TRUE(actual_input.key().is_auto_repeat());
   }
 }
 

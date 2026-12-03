@@ -51,6 +51,9 @@ struct InputState {
   DWORD visible_conversion_mode = 0;
   // Tracks the last down key mainly for handling modifier key-up event.
   VirtualKey last_down_key;
+  // The key event is an automatic repeat of a key held down (the previous
+  // key state of the key-down message is down).
+  bool is_auto_repeat = false;
 };
 
 struct InputBehavior {
