@@ -1796,7 +1796,10 @@ void EngineConverter::CommitLiveBlocks(const composer::Composer& composer,
     candidate->value = block.surface;
     candidate->content_value = block.surface;
   }
-  if (segments_.conversion_segments_size() == 0) return;
+  if (segments_.conversion_segments_size() == 0) {
+    ResetState();
+    return;
+  }
   ConversionRequest::Options options;
   SetRequestType(ConversionRequest::CONVERSION, options);
   const ConversionRequest conversion_request =
@@ -1809,6 +1812,12 @@ void EngineConverter::CommitLiveBlocks(const composer::Composer& composer,
           .Build();
   Learn(conversion_request, std::move(record));
   converter_->FinishConversion(conversion_request, &segments_);
+  // FinishConversion leaves the history only: no conversion segments any
+  // more, so a state that shows them (the suggestion before the commit)
+  // would index past them in FillOutput (a crash of the server, seen by the
+  // Windows TIP as the rest of the text vanishing). What is shown goes on in
+  // the live editor and the composer.
+  ResetState();
 }
 
 std::optional<std::vector<live::Span>> EngineConverter::Display(
@@ -2159,7 +2168,8 @@ void EngineConverter::FillOutput(const composer::Composer& composer,
   }
 
   // For debug. Removed candidate words through the conversion process.
-  if (CheckState(SUGGESTION | PREDICTION | CONVERSION)) {
+  if (CheckState(SUGGESTION | PREDICTION | CONVERSION) &&
+      segment_index_ < segments_.conversion_segments_size()) {
     output::FillRemovedCandidates(
         segments_.conversion_segment(segment_index_),
         output->mutable_removed_candidate_words_for_debug());

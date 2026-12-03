@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -1216,6 +1217,101 @@ TEST_F(SessionHandlerTest, OneSpaceOnAVoiceWordGivesWhatWasRecognized) {
   const commands::Output committed = special(commands::KeyEvent::ENTER);
   EXPECT_EQ(committed.result().value(), "私の名前");
   EXPECT_EQ(special(commands::KeyEvent::ENTER).result().value(), "は");
+}
+
+
+// Mozc Zen: after Enter commits up to a block (enter_commits_to_block), the
+// rest stays shown whatever the frontend does next. The Windows TIP sends
+// TEST_SEND_KEY before every SEND_KEY and a REFRESH_SUGGESTION on a timer. (The partial commit left the
+// converter in the suggestion state with no segments, so TEST_SEND_KEY of
+// the next key crashed the server: the rest vanished in the Windows editors
+// that send it.)
+TEST_F(SessionHandlerTest, TheRestStaysAfterEnterOnABlockWhateverFollows) {
+  struct Next {
+    const char* name;
+    commands::KeyEvent::SpecialKey special;
+    bool refresh_first;
+  };
+  const Next kNexts[] = {
+      {"left", commands::KeyEvent::LEFT, false},
+      {"left after refresh", commands::KeyEvent::LEFT, true},
+      {"right after refresh", commands::KeyEvent::RIGHT, true},
+      {"backspace after refresh", commands::KeyEvent::BACKSPACE, true},
+  };
+  for (const Next& next : kNexts) {
+    SCOPED_TRACE(next.name);
+    SessionHandler handler(CreateMockDataEngine());
+    uint64_t id = 0;
+    ASSERT_TRUE(CreateSession(handler, &id));
+    {
+      commands::Command command;
+      command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+      config::Config config;
+      config::ConfigHandler::GetDefaultConfig(&config);
+      config.set_session_keymap(config::Config::MSIME);
+      config.mutable_zen_config()->set_enter_commits_to_block(true);
+      *command.mutable_input()->mutable_config() = config;
+      ASSERT_TRUE(handler.EvalCommand(&command));
+    }
+    {
+      commands::Command command;
+      command.mutable_input()->set_id(id);
+      command.mutable_input()->set_type(commands::Input::SET_REQUEST);
+      command.mutable_input()->mutable_request()->set_enable_live_conversion(
+          true);
+      ASSERT_TRUE(handler.EvalCommand(&command));
+    }
+    auto eval = [&](commands::Input::CommandType type) {
+      commands::Command command;
+      command.mutable_input()->set_id(id);
+      command.mutable_input()->set_type(type);
+      return command;
+    };
+    // Like the Windows TIP: TEST_SEND_KEY, then SEND_KEY.
+    auto key = [&](commands::KeyEvent::SpecialKey special) {
+      commands::Command test = eval(commands::Input::TEST_SEND_KEY);
+      test.mutable_input()->mutable_key()->set_special_key(special);
+      EXPECT_TRUE(handler.EvalCommand(&test));
+      commands::Command command = eval(commands::Input::SEND_KEY);
+      command.mutable_input()->mutable_key()->set_special_key(special);
+      EXPECT_TRUE(handler.EvalCommand(&command));
+      return command.output();
+    };
+    auto shown = [](const commands::Output& output) {
+      std::string out;
+      for (const auto& segment : output.preedit().segment()) {
+        out += segment.value();
+      }
+      return out;
+    };
+    key(commands::KeyEvent::ON);
+    commands::Command spoken = eval(commands::Input::SEND_COMMAND);
+    spoken.mutable_input()->mutable_command()->set_type(
+        commands::SessionCommand::INSERT_SPOKEN_TEXT);
+    spoken.mutable_input()->mutable_command()->set_text("私の名前は");
+    ASSERT_TRUE(handler.EvalCommand(&spoken));
+    key(commands::KeyEvent::LEFT);
+    key(commands::KeyEvent::LEFT);
+    const commands::Output committed = key(commands::KeyEvent::ENTER);
+    EXPECT_EQ(committed.result().value(), "私の");
+    EXPECT_EQ(shown(committed), "名前は");
+    if (next.refresh_first) {
+      commands::Command refresh = eval(commands::Input::SEND_COMMAND);
+      refresh.mutable_input()->mutable_command()->set_type(
+          commands::SessionCommand::REFRESH_SUGGESTION);
+      ASSERT_TRUE(handler.EvalCommand(&refresh));
+      EXPECT_FALSE(refresh.output().has_result());
+      EXPECT_EQ(shown(refresh.output()), "名前は");
+    }
+    const commands::Output after = key(next.special);
+    EXPECT_FALSE(after.has_result());
+    EXPECT_TRUE(after.consumed());
+    if (next.special != commands::KeyEvent::BACKSPACE) {
+      EXPECT_EQ(shown(after), "名前は");
+    } else {
+      EXPECT_EQ(after.preedit().segment_size(), 1);
+    }
+  }
 }
 
 }  // namespace mozc
