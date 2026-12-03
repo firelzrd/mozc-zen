@@ -381,6 +381,17 @@ bool Holding(const TipThreadContext::Zen& zen, HoldKeys::Key key) {
                                       : zen.hold_keys.holding_completion();
 }
 
+// At a key down with the input method on: the settings (read again at most
+// every few seconds), and the voice process if speech recognition is used.
+// From both the test and the key itself: an application may send a key
+// without testing it first (TSF), and the settings must not depend on that.
+void Refresh(TipTextService* text_service, ITfContext* context, bool open,
+             bool is_key_down) {
+  if (!open || !is_key_down) return;
+  ReadSettings(text_service, context);
+  if (ZenOf(text_service).voice_engine) PrepareVoice(text_service);
+}
+
 }  // namespace
 
 bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
@@ -390,10 +401,7 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
     return false;
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  if (open && is_key_down) {
-    ReadSettings(text_service, context);
-    if (zen.voice_engine) PrepareVoice(text_service);
-  }
+  Refresh(text_service, context, open, is_key_down);
   const HoldKeys::Key key = KeyOf(zen, wparam, lparam);
   ZenLog("testkey vk=%u lparam=%08lx down=%d key=%d open=%d",
          static_cast<unsigned>(wparam), static_cast<unsigned long>(lparam),
@@ -445,6 +453,9 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
     return false;
   }
   TipThreadContext::Zen& zen = ZenOf(text_service);
+  // Also here: some applications (and some states of one) give the key
+  // without testing it first.
+  Refresh(text_service, context, open, is_key_down);
   const HoldKeys::Key key = KeyOf(zen, wparam, lparam);
   ZenLog("key vk=%u down=%d key=%d time=%ld open=%d holding=%d/%d "
          "listening=%d peeking=%d swallow=%d voice_down=%d pending=%d",
