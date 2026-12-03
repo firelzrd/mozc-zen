@@ -599,8 +599,8 @@ void ConfigDialog::SetUpZenTab() {
       new QCheckBox(tr("Live conversion (show the conversion while typing)"));
   zen_zenz_ = new QCheckBox(tr("Use neural conversion"));
   zen_zenz_model_ = new QComboBox;
-  zen_zenz_model_->addItem(tr("Small (standard)"));
-  zen_zenz_model_->addItem(tr("XSmall (for slow CPUs)"));
+  zen_zenz_model_->addItem(tr("zenz v3.2 Small (standard)"));
+  zen_zenz_model_->addItem(tr("zenz v3.2 XSmall (for slow CPUs)"));
   zen_zenz_threads_ = ZenSpinBox(0, 32, QString());
   zen_zenz_threads_->setSpecialValueText(tr("Automatic"));
   zen_gpu_ = new QCheckBox(tr("GPU acceleration (Vulkan)"));

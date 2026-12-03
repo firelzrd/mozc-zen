@@ -675,12 +675,12 @@
         <translation>Use neural conversion</translation>
     </message>
     <message>
-        <source>Small (standard)</source>
-        <translation>Small (standard)</translation>
+        <source>zenz v3.2 Small (standard)</source>
+        <translation>zenz v3.2 Small (standard)</translation>
     </message>
     <message>
-        <source>XSmall (for slow CPUs)</source>
-        <translation>XSmall (for slow CPUs)</translation>
+        <source>zenz v3.2 XSmall (for slow CPUs)</source>
+        <translation>zenz v3.2 XSmall (for slow CPUs)</translation>
     </message>
     <message>
         <source>Automatic</source>

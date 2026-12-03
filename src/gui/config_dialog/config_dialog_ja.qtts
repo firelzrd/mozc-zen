@@ -698,12 +698,12 @@
         <translation>ニューラル変換を利用</translation>
     </message>
     <message>
-        <source>Small (standard)</source>
-        <translation>Small（標準）</translation>
+        <source>zenz v3.2 Small (standard)</source>
+        <translation>zenz v3.2 Small（標準）</translation>
     </message>
     <message>
-        <source>XSmall (for slow CPUs)</source>
-        <translation>XSmall（遅いCPU向け）</translation>
+        <source>zenz v3.2 XSmall (for slow CPUs)</source>
+        <translation>zenz v3.2 XSmall（遅いCPU向け）</translation>
     </message>
     <message>
         <source>Automatic</source>
