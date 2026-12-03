@@ -550,23 +550,34 @@ void LiveEditor::FixFocused() {
     AskCandidates(/*choose=*/false, 1);
   }
 }
-bool LiveEditor::MoveBlock(const int direction) {
+bool LiveEditor::MoveBlock(const int direction, const bool repeat) {
   if (!active() || blocks_.empty()) return false;
   if (phase_ == Phase::kReviewing) {
     phase_ = Phase::kMoving;
     focus_ = 0;
-      return true;
+    return true;
   }
   const bool leaving_cut = phase_ == Phase::kCutting;
   FixFocused();
+  const int last = static_cast<int>(blocks_.size()) - 1;
   if (leaving_cut && blocks_[focus_].reading.empty()) {
     // The empty block before the rest: gone.
     blocks_.erase(blocks_.begin() + focus_);
-    if (direction < 0 && focus_ > 0) --focus_;
-    if (focus_ >= blocks_.size()) focus_ = blocks_.size() - 1;
+    const int size = static_cast<int>(blocks_.size());
+    if (direction < 0) {
+      if (focus_ > 0) {
+        --focus_;
+      } else if (!repeat) {
+        focus_ = size - 1;  // wraps around to the last
+      }
+    }
+    if (focus_ >= size) focus_ = size - 1;
+  } else if (direction > 0 && focus_ == last) {
+    if (!repeat) focus_ = 0;  // wraps around to the first, a repeat stops
+  } else if (direction < 0 && focus_ == 0) {
+    if (!repeat) focus_ = last;  // wraps around to the last, a repeat stops
   } else {
-    if (direction > 0 && focus_ + 1 < blocks_.size()) ++focus_;
-    if (direction < 0 && focus_ > 0) --focus_;
+    focus_ += direction > 0 ? 1 : -1;
   }
   phase_ = Phase::kMoving;
   candidates_.clear();

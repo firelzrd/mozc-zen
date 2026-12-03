@@ -375,10 +375,10 @@ bool LiveConversion::HandleKey(commands::Command* command) {
       return done(editor_->MoveCut(+1, repeat));
     case keymap::ConversionState::SEGMENT_FOCUS_LEFT:
     case keymap::ConversionState::MOVE_BLOCK_LEFT:
-      return done(editor_->MoveBlock(-1));
+      return done(editor_->MoveBlock(-1, repeat));
     case keymap::ConversionState::SEGMENT_FOCUS_RIGHT:
     case keymap::ConversionState::MOVE_BLOCK_RIGHT:
-      return done(editor_->MoveBlock(+1));
+      return done(editor_->MoveBlock(+1, repeat));
     case keymap::ConversionState::SEGMENT_FOCUS_FIRST:
       return done(editor_->CutToStart());
     case keymap::ConversionState::SEGMENT_FOCUS_LAST:

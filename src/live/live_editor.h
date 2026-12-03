@@ -189,8 +189,9 @@ class LiveEditor {
   // The cut before the focused block's first character / at its end.
   bool CutToStart();
   bool CutToEnd();
-  // To the block before / after, fixing the one being cut.
-  bool MoveBlock(int direction);
+  // To the block before / after, fixing the one being cut. At an end a
+  // fresh press wraps around, a repeat stops.
+  bool MoveBlock(int direction, bool repeat);
   // Next / previous candidate of the focused block.
   bool Convert(int direction);
 

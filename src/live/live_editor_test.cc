@@ -192,8 +192,10 @@ class LiveEditorTest : public ::testing::Test {
     driver_.Run(repeat);
     return done;
   }
-  bool MoveBlock(int direction) {
-    const bool done = editor_.MoveBlock(direction);
+  // `repeat` is true by default: the tests that are not about wrapping
+  // around stop at the ends.
+  bool MoveBlock(int direction, bool repeat = true) {
+    const bool done = editor_.MoveBlock(direction, repeat);
     driver_.Run(false);
     return done;
   }
@@ -269,6 +271,61 @@ TEST_F(LiveEditorTest, WrapsAroundOnAFreshPressStopsOnRepeat) {
   EXPECT_EQ(editor_.CutPosition(), 0);
   EXPECT_TRUE(MoveCut(-1, /*repeat=*/false));
   EXPECT_EQ(editor_.CutPosition(), 4);
+  Check();
+}
+
+TEST_F(LiveEditorTest, BlockMoveWrapsAroundOnAFreshPressStopsOnRepeat) {
+  editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
+  driver_.Run(false);
+  reading_ = "わたしのなまえ";
+  const int last = static_cast<int>(editor_.blocks().size()) - 1;
+  ASSERT_GT(last, 0);
+  for (int i = 0; i <= last; ++i) ASSERT_TRUE(MoveBlock(-1, /*repeat=*/true));
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), 0);
+  // A repeat stops at the first block.
+  EXPECT_TRUE(MoveBlock(-1, /*repeat=*/true));
+  EXPECT_EQ(editor_.focus(), 0);
+  // A fresh press wraps around to the last.
+  EXPECT_TRUE(MoveBlock(-1, /*repeat=*/false));
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), last);
+  EXPECT_TRUE(editor_.GetView().candidates.empty());
+  // A repeat stops at the last block, a fresh press wraps to the first.
+  EXPECT_TRUE(MoveBlock(+1, /*repeat=*/true));
+  EXPECT_EQ(editor_.focus(), last);
+  EXPECT_TRUE(MoveBlock(+1, /*repeat=*/false));
+  Check();
+  EXPECT_EQ(editor_.focus(), 0);
+  EXPECT_EQ(Joined(editor_), "私|の|名前");
+}
+
+TEST_F(LiveEditorTest, BlockMoveWrapsFromTheCutAndStaysOnASingleBlock) {
+  StartWith("わたしのなまえはなかのです", 3);
+  ASSERT_TRUE(MoveBlock(+1, false));
+  EXPECT_EQ(editor_.focus(), 1);
+  // The cut at the start (an empty block): leaving it to the left wraps.
+  editor_.Cancel();
+  StartWith("わたしのなまえはなかのです", 0);
+  ASSERT_EQ(editor_.phase(), Phase::kCutting);
+  const std::string reading = editor_.Reading();
+  ASSERT_TRUE(MoveBlock(-1, /*repeat=*/false));
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), static_cast<int>(editor_.blocks().size()) - 1);
+  EXPECT_EQ(editor_.Reading(), reading);
+  // A single block stays, wrapping or not.
+  editor_.Cancel();
+  editor_.StartMoving(provider_.Convert("なまえ"), "", -1);
+  driver_.Run(false);
+  reading_ = "なまえ";
+  ASSERT_TRUE(MoveBlock(+1, false));
+  ASSERT_EQ(editor_.blocks().size(), 1);
+  EXPECT_EQ(editor_.focus(), 0);
+  EXPECT_TRUE(MoveBlock(+1, false));
+  EXPECT_TRUE(MoveBlock(-1, false));
+  EXPECT_EQ(editor_.focus(), 0);
   Check();
 }
 
@@ -709,7 +766,7 @@ void LiveEditorTest::RunRandomOperations(const bool to_block) {
           MoveCut(random() % 2 ? 1 : -1, random() % 4 == 0);
           break;
         case 1:
-          MoveBlock(random() % 2 ? 1 : -1);
+          MoveBlock(random() % 2 ? 1 : -1, random() % 4 == 0);
           break;
         case 2:
           Convert(random() % 2 ? 1 : -1);
