@@ -823,6 +823,10 @@
         <translation>音声認識モデル:</translation>
     </message>
     <message>
+        <source>Breath detection model:</source>
+        <translation>息継ぎ検出モデル:</translation>
+    </message>
+    <message>
         <source>Not installed</source>
         <translation>インストールされていません</translation>
     </message>

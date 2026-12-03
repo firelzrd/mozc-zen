@@ -629,6 +629,11 @@ void ConfigDialog::SetUpZenTab() {
       zen::FindZenDataFile("reazon-k2/tokens.txt").empty()
           ? tr("Not installed")
           : QStringLiteral("ReazonSpeech k2 v2"));
+  // The breath (voice activity) detection model, as installed (shown only).
+  zen_vad_model_ = new QLabel(
+      zen::FindZenDataFile("silero_vad.onnx").empty()
+          ? tr("Not installed")
+          : QStringLiteral("Silero VAD"));
   zen_voice_min_level_ = ZenSpinBox(1, 500, QStringLiteral(" \u2030"));
   zen_peek_key_ = new QComboBox;
   FillZenKeys(zen_peek_key_);
@@ -752,6 +757,7 @@ void ConfigDialog::SetUpZenTab() {
   {
     QFormLayout* rows = group(ai, tr("Speech recognition"));
     rows->addRow(tr("Speech recognition model:"), zen_voice_model_);
+    rows->addRow(tr("Breath detection model:"), zen_vad_model_);
     rows->addRow(tr("Speech recognition CPU threads:"),
                  zen_voice_threads_);
   }

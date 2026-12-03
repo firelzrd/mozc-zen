@@ -114,6 +114,7 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QSpinBox* zen_hold_ms_ = nullptr;
   QSpinBox* zen_voice_threads_ = nullptr;
   QLabel* zen_voice_model_ = nullptr;
+  QLabel* zen_vad_model_ = nullptr;
   // Labels of rows that depend on another setting.
   QLabel* zen_completion_threshold_label_ = nullptr;
   QLabel* zen_completion_key_label_ = nullptr;

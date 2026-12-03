@@ -800,6 +800,10 @@
         <translation>Speech recognition model:</translation>
     </message>
     <message>
+        <source>Breath detection model:</source>
+        <translation>Breath detection model:</translation>
+    </message>
+    <message>
         <source>Not installed</source>
         <translation>Not installed</translation>
     </message>
