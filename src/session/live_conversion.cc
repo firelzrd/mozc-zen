@@ -474,6 +474,9 @@ void LiveConversion::Show(commands::Command* command) {
     // A page of nine around the chosen one.
     commands::CandidateWindow* window = output->mutable_candidate_window();
     const size_t page = view.candidate / 9 * 9;
+    // The Windows TIP shows the menu only when the category is set
+    // explicitly (the proto default does not count there).
+    window->set_category(commands::CONVERSION);
     window->set_size(view.candidates.size());
     window->set_position(preedit->has_highlighted_position()
                              ? preedit->highlighted_position()

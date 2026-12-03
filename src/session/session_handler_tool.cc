@@ -864,6 +864,9 @@ absl::Status SessionHandlerInterpreter::Eval(
         !has_result,
         absl::StrCat(args[1], " is found.\n", ToTextFormat(*last_output_)));
   } else if (command == "EXPECT_HAS_CANDIDATES") {
+    // The Windows TIP shows the menu only when the category is set.
+    MOZC_ASSERT_TRUE_MSG(last_output_->candidate_window().has_category(),
+                         ToTextFormat(*last_output_));
     if (args.size() == 2 && !args[1].empty()) {
       MOZC_ASSERT_TRUE(last_output_->has_candidate_window());
       MOZC_ASSERT_TRUE_MSG(last_output_->candidate_window().size() >
