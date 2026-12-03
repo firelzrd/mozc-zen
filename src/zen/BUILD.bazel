@@ -273,6 +273,27 @@ mozc_cc_binary(
     ],
 )
 
+mozc_cc_test(
+    name = "zenz_overgeneration_test",
+    size = "medium",
+    srcs = ["zenz_overgeneration_test.cc"],
+    deps = [
+        "//data_manager/oss:oss_data_manager",
+        "//dictionary:dictionary_interface",
+        "//engine",
+        "//engine:modules",
+        "//prediction:result",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//rewriter:rewriter_interface",
+        "//testing:gunit_main",
+        "//zenz:dictionary_reading",
+        "//zenz:zenz_supplemental_model",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
 mozc_cc_library(
     name = "hold_keys",
     srcs = ["hold_keys.cc"],

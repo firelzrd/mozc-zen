@@ -45,6 +45,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/log/log.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
 #include "base/strings/japanese.h"
@@ -58,6 +59,7 @@
 #include "prediction/result.h"
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
+#include "zenz/dictionary_reading.h"
 #include "zenz/reading_alignment.h"
 #include "zenz/zenz_model.h"
 
@@ -980,6 +982,26 @@ std::vector<MozcSegment> ZenzSupplementalModel::MozcSegments(
   return segments;
 }
 
+bool ZenzSupplementalModel::AgreesWithReading(
+    const std::vector<AlignedSpan>& spans) const {
+  if (dictionary_ == nullptr) return true;
+  const ReadsAs reads_as = [this](absl::string_view value,
+                                  absl::string_view key) {
+    std::string memo_key = absl::StrCat(value, "\t", key);
+    {
+      absl::MutexLock lock(reading_mutex_);
+      const auto it = readings_.find(memo_key);
+      if (it != readings_.end()) return it->second;
+    }
+    const bool reads = DictionaryReads(*dictionary_, value, key);
+    absl::MutexLock lock(reading_mutex_);
+    if (readings_.size() >= 1024) readings_.clear();
+    readings_.emplace(std::move(memo_key), reads);
+    return reads;
+  };
+  return ReadsAsKeys(spans, reads_as);
+}
+
 bool ZenzSupplementalModel::AppendTypedPiece(
     ZenzModel::GreedyResult g, const std::string& key,
     const std::vector<std::string>& span_keys, absl::string_view preedit,
@@ -994,6 +1016,8 @@ bool ZenzSupplementalModel::AppendTypedPiece(
   std::optional<std::vector<AlignedSpan>> spans =
       AlignToSpans(key, g.value, span_keys);
   if (!spans.has_value() || spans->empty()) return false;
+  // Written past the reading (機種機 for きしゅ): not a conversion of it.
+  if (!AgreesWithReading(*spans)) return false;
   size_t pos = 0;  // character offset in g.value
   for (AlignedSpan& s : *spans) {
     const size_t len = Util::CharsLen(s.value);
@@ -1622,6 +1646,8 @@ void ZenzSupplementalModel::PostCorrect(
     std::optional<std::vector<AlignedSpan>> spans =
         AlignToSpans(beam_key, value, beam_span_keys);
     if (!spans.has_value() || spans->empty()) continue;
+    // Written past the reading: the next candidate.
+    if (!AgreesWithReading(*spans)) continue;
     Aligned a{.value = prefix.value,
               .prob = std::exp(c.log_prob),
               .spans = prefix.spans};

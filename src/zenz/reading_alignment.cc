@@ -39,6 +39,7 @@
 
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "base/strings/unicode.h"
 #include "base/util.h"
 
 namespace mozc::zenz {
@@ -371,6 +372,34 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
   }
   if (pos != R) return std::nullopt;
   return out;
+}
+
+}  // namespace mozc::zenz
+
+namespace mozc::zenz {
+namespace {
+
+bool IsKanjiChar(char32_t c) {
+  return (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF) ||
+         (c >= 0xF900 && c <= 0xFAFF) || c == 0x3005 ||
+         (c >= 0x20000 && c <= 0x2FA1F);
+}
+
+}  // namespace
+
+bool ReadsAsKeys(absl::Span<const AlignedSpan> pieces,
+                 const ReadsAs& reads_as) {
+  if (!reads_as) return true;
+  for (const AlignedSpan& piece : pieces) {
+    const std::vector<char32_t> chars = ToCodepoints(piece.value);
+    if (chars.size() < 2 || !std::all_of(chars.begin(), chars.end(),
+                                         IsKanjiChar)) {
+      continue;
+    }
+    if (Util::CharsLen(piece.key) * 4 > chars.size() * 5) continue;
+    if (!reads_as(piece.value, piece.key)) return false;
+  }
+  return true;
 }
 
 }  // namespace mozc::zenz

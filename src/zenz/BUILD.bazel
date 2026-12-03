@@ -206,6 +206,29 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "dictionary_reading",
+    srcs = ["dictionary_reading.cc"],
+    hdrs = ["dictionary_reading.h"],
+    deps = [
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "dictionary_reading_test",
+    srcs = ["dictionary_reading_test.cc"],
+    deps = [
+        ":dictionary_reading",
+        "//dictionary:dictionary_interface",
+        "//dictionary:dictionary_token",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_library(
     name = "reading_alignment",
     srcs = ["reading_alignment.cc"],
     hdrs = ["reading_alignment.h"],
@@ -233,6 +256,7 @@ mozc_cc_library(
     hdrs = ["zenz_supplemental_model.h"],
     deps = [
         "//live:voice_segments",
+        ":dictionary_reading",
         ":learned_bias",
         ":reading_alignment",
         ":zenz_model",
@@ -250,6 +274,7 @@ mozc_cc_library(
         "//rewriter:rewriter_interface",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",

@@ -30,6 +30,7 @@
 #ifndef MOZC_ZENZ_READING_ALIGNMENT_H_
 #define MOZC_ZENZ_READING_ALIGNMENT_H_
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -132,6 +133,20 @@ class ReadingPrefix {
   // As state_, naturally (Step).
   State natural_;
 };
+
+// Whether a kanji run `value` can be read as `key` (hiragana).
+using ReadsAs = std::function<bool(absl::string_view value,
+                                   absl::string_view key)>;
+
+// Whether `pieces` (the spans AlignToSpans made of a conversion) read as
+// their keys, for a model that sometimes writes past the reading
+// ("きしゅ" -> 機種機, "こうこう" -> 高校高校, where each extra kanji takes one
+// reading character in the alignment). Only a run of two or more kanji that
+// takes at most 1.25 reading characters per kanji is looked at (a word
+// takes 1.5 or more, 時間 for じかん), and `reads_as` must accept it with its
+// key. Without `reads_as` everything passes.
+bool ReadsAsKeys(absl::Span<const AlignedSpan> pieces,
+                 const ReadsAs& reads_as);
 
 // Returns `value` with each punctuation / bracket character written in the
 // width it has in `reference` (e.g. "か?" with reference "か？" -> "か？").

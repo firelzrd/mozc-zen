@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -388,4 +389,62 @@ TEST(ReadingPrefixTest, RestrictKeepsTheLatinRun) {
 }
 
 }  // namespace
+// A dictionary of these words: value / key.
+ReadsAs TableReads(std::vector<std::string>* asked = nullptr) {
+  return [asked](absl::string_view value, absl::string_view key) {
+    if (asked != nullptr) asked->push_back(std::string(value));
+    static const auto* table = new std::vector<std::pair<std::string, std::string>>{
+        {"機種", "きしゅ"}, {"高校", "こうこう"}, {"高校生", "こうこうせい"},
+        {"学校", "がっこう"}, {"手間", "てま"},     {"時間", "じかん"},
+    };
+    for (const auto& [v, k] : *table) {
+      if (v == value && k == key) return true;
+    }
+    return false;
+  };
+}
+
+bool Reads(absl::string_view reading, absl::string_view value,
+           const ReadsAs& reads_as) {
+  const std::optional<std::vector<AlignedSpan>> spans =
+      AlignToSpans(reading, value, {std::string(reading)});
+  EXPECT_TRUE(spans.has_value()) << reading << " " << value;
+  return !spans.has_value() || ReadsAsKeys(*spans, reads_as);
+}
+
+TEST(ReadingAlignmentTest, ReadsAsKeysRefusesWhatIsWrittenPastTheReading) {
+  const ReadsAs reads_as = TableReads();
+  EXPECT_FALSE(Reads("きしゅ", "機種機", reads_as));
+  EXPECT_FALSE(Reads("こうこう", "高校高校", reads_as));
+  EXPECT_FALSE(Reads("がっこう", "学校学校", reads_as));
+  EXPECT_FALSE(Reads("こうこうせい", "高校生高校生", reads_as));
+}
+
+TEST(ReadingAlignmentTest, ReadsAsKeysKeepsTheReadingsOfWords) {
+  const ReadsAs reads_as = TableReads();
+  EXPECT_TRUE(Reads("きしゅ", "機種", reads_as));
+  EXPECT_TRUE(Reads("こうこう", "高校", reads_as));
+  EXPECT_TRUE(Reads("こうこうせい", "高校生", reads_as));
+  EXPECT_TRUE(Reads("がっこう", "学校", reads_as));
+  // One kanji for each reading character, and it is the word's reading.
+  EXPECT_TRUE(Reads("てま", "手間", reads_as));
+}
+
+TEST(ReadingAlignmentTest, ReadsAsKeysAsksOnlyWhereTheKanjiAreCrowded) {
+  std::vector<std::string> asked;
+  const ReadsAs reads_as = TableReads(&asked);
+  // A word that takes 1.5 reading characters per kanji, one kanji, kana.
+  EXPECT_TRUE(Reads("じかん", "時間", reads_as));
+  EXPECT_TRUE(Reads("きしゅき", "きしゅき", reads_as));
+  EXPECT_TRUE(Reads("き", "機", reads_as));
+  EXPECT_TRUE(Reads("きしゅ", "機種", reads_as));
+  EXPECT_TRUE(asked.empty());
+  EXPECT_TRUE(Reads("てま", "手間", reads_as));
+  EXPECT_EQ(asked, std::vector<std::string>{"手間"});
+}
+
+TEST(ReadingAlignmentTest, ReadsAsKeysPassesWithoutADictionary) {
+  EXPECT_TRUE(Reads("こうこう", "高校高校", nullptr));
+}
+
 }  // namespace mozc::zenz

@@ -30,8 +30,8 @@
 #ifndef MOZC_ZENZ_ZENZ_SUPPLEMENTAL_MODEL_H_
 #define MOZC_ZENZ_ZENZ_SUPPLEMENTAL_MODEL_H_
 
-#include <functional>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -39,8 +39,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
+#include "absl/synchronization/mutex.h"
 #include "composer/composer.h"
 #include "dictionary/dictionary_interface.h"
 #include "engine/supplemental_model_interface.h"
@@ -316,6 +319,10 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
                         const std::vector<std::string>& span_keys,
                         absl::string_view preedit, Aligned& top,
                         Aligned& gated) const;
+  // Whether `spans`, a conversion by the model, read as their keys
+  // (zenz::ReadsAsKeys with the dictionary's words, answers remembered);
+  // true without a dictionary.
+  bool AgreesWithReading(const std::vector<AlignedSpan>& spans) const;
   void CancelBackground() const;
   // The left context of every conversion: the application's surrounding
   // text, else the text committed just before.
@@ -349,6 +356,12 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   const std::unique_ptr<Async> async_;
   const dictionary::UserDictionaryInterface* user_dictionary_ = nullptr;
   const dictionary::DictionaryInterface* dictionary_ = nullptr;
+  // Whether runs of kanji could be read as their keys with dictionary_
+  // (value, key -> answer; a run is checked again at every keystroke),
+  // cleared when full.
+  mutable absl::Mutex reading_mutex_;
+  mutable absl::flat_hash_map<std::string, bool> readings_
+      ABSL_GUARDED_BY(reading_mutex_);
 };
 
 }  // namespace mozc::zenz
