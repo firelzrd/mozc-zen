@@ -217,6 +217,7 @@ mozc_cc_test(
         "//zen/learning:zen_learning",
         "//zenz:learned_bias",
         "//zenz:zenz_supplemental_model",
+        "@com_google_absl//absl/strings",
         "@com_google_absl//absl/synchronization",
     ],
 )

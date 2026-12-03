@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/string_view.h"
 #include "composer/composer.h"
 #include "data_manager/testing/mock_data_manager.h"
 #include "dictionary/dictionary_token.h"
@@ -85,6 +86,11 @@ class ZenLearningTest : public ::testing::Test {
 
   std::unique_ptr<ZenLearning> Make() {
     ZenLearning::Options options;
+    // A test double of the dictionary's reading: 高校高校 does not read as
+    // こうこう unless a test says it does.
+    options.reads_as = [this](absl::string_view value, absl::string_view) {
+      return value != "高校高校" || overgrown_ok_.load();
+    };
     options.dictionary_stamp = [this]() -> FileChangeCheck::Stamp {
       return stamp_.load();  // never none here
     };
@@ -112,6 +118,18 @@ class ZenLearningTest : public ::testing::Test {
     return changed_.wait_for(lock, std::chrono::seconds(10), [&] {
       return !installed_.empty() && installed_.back() != nullptr &&
              Entries(*installed_.back()) == expected;
+    });
+  }
+  // Waits until the surfaces of the table installed last are `expected`.
+  bool WaitForSurfaces(const std::vector<std::string>& expected) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    return changed_.wait_for(lock, std::chrono::seconds(10), [&] {
+      if (installed_.empty() || installed_.back() == nullptr) return false;
+      std::vector<std::string> surfaces;
+      for (const LearnedEntry& e : installed_.back()->entries()) {
+        surfaces.push_back(e.surface);
+      }
+      return surfaces == expected;
     });
   }
   size_t Installs() {
@@ -149,6 +167,7 @@ class ZenLearningTest : public ::testing::Test {
   std::mutex mutex_;
   std::condition_variable changed_;
   std::vector<std::shared_ptr<const LearnedBias>> installed_;
+  std::atomic<bool> overgrown_ok_{false};
 };
 
 TEST_F(ZenLearningTest, TheFirstTableHasTheUserDictionarysWords) {
@@ -181,6 +200,34 @@ TEST_F(ZenLearningTest, ARecordedCorrectionMakesANewTable) {
       {"きかい", "機会", "機械", LearnedKind::kHomophone, true},
       {"まさひと", "", "正仁", LearnedKind::kName, false},
   }));
+}
+
+// A surface written past its reading is not learned (zenz_learning.md §2).
+TEST_F(ZenLearningTest, ASurfaceThatDoesNotReadAsItsReadingIsNotLearned) {
+  auto learning = Make();
+  WaitForInstall(1);
+  EXPECT_FALSE(learning->Record(Request(config_),
+                                Fix("こうこう", "高校", "高校高校")));
+  EXPECT_TRUE(learning->store().GetSnapshot().entries.empty());
+  // The same correction where it does read.
+  overgrown_ok_ = true;
+  EXPECT_TRUE(learning->Record(Request(config_),
+                               Fix("こうこう", "高校", "高校高校")));
+}
+
+// One stored earlier stays in the store but is not in the table.
+TEST_F(ZenLearningTest, AStoredSurfaceThatDoesNotReadAsItsReadingIsNotUsed) {
+  auto learning = Make();
+  WaitForInstall(1);
+  overgrown_ok_ = true;
+  ASSERT_TRUE(learning->Record(Request(config_),
+                               Fix("こうこう", "高校", "高校高校")));
+  EXPECT_TRUE(WaitForSurfaces({"高校高校"}));
+  overgrown_ok_ = false;
+  ASSERT_TRUE(learning->Record(Request(config_),
+                               Fix("きかい", "機会", "機械")));
+  EXPECT_TRUE(WaitForSurfaces({"機械"}));
+  EXPECT_EQ(learning->store().GetSnapshot().entries.size(), 2);
 }
 
 TEST_F(ZenLearningTest, NothingRecordedWhereMozcLearnsNothing) {

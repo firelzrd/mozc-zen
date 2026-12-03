@@ -55,7 +55,9 @@
 #include "zen/learning/classifier.h"
 #include "zen/learning/correction_detector.h"
 #include "zen/learning/learned_store.h"
+#include "zenz/dictionary_reading.h"
 #include "zenz/learned_bias.h"
+#include "zenz/reading_alignment.h"
 
 namespace mozc::zen {
 namespace {
@@ -112,9 +114,22 @@ ZenLearning::ZenLearning(const dictionary::DictionaryInterface& dictionary,
 
 ZenLearning::~ZenLearning() = default;
 
+bool ZenLearning::Reads(absl::string_view reading,
+                        absl::string_view surface) const {
+  const zenz::ReadsAs default_reads_as = [this](absl::string_view value,
+                                                absl::string_view key) {
+    return zenz::DictionaryReads(dictionary_, value, key);
+  };
+  return zenz::SurfaceReadsAsReading(
+      reading, surface,
+      options_.reads_as ? options_.reads_as : default_reads_as);
+}
+
 bool ZenLearning::Record(const ConversionRequest& request,
                          Correction correction) {
   if (!MayLearn(request)) return false;
+  // Written past the reading (高校高校 for こうこう): never learned.
+  if (!Reads(correction.reading, correction.chosen)) return false;
   if (!correction.lid.has_value()) {
     correction.lid =
         LookupLid(dictionary_, correction.reading, correction.chosen);
@@ -190,7 +205,12 @@ std::unique_ptr<const zenz::LearnedBias> ZenLearning::Build(
     if (installed_ == of) return nullptr;
     built_ = of;
   }
-  std::vector<zenz::LearnedEntry> entries = std::move(snapshot.entries);
+  // What was stored that does not read as its reading stays in the store,
+  // unused.
+  std::vector<zenz::LearnedEntry> entries;
+  for (zenz::LearnedEntry& e : snapshot.entries) {
+    if (Reads(e.reading, e.surface)) entries.push_back(std::move(e));
+  }
   entries.insert(entries.end(), std::make_move_iterator(words.begin()),
                  std::make_move_iterator(words.end()));
   return std::make_unique<const zenz::LearnedBias>(std::move(entries));

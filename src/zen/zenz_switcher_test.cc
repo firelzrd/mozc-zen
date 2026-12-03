@@ -43,6 +43,7 @@
 #include <vector>
 
 #include "absl/synchronization/notification.h"
+#include "absl/strings/string_view.h"
 #include "composer/composer.h"
 #include "data_manager/testing/mock_data_manager.h"
 #include "dictionary/pos_matcher.h"
@@ -283,6 +284,8 @@ TEST_F(ZenzSwitcherTest, TheHooksGoToTheLearning) {
   switcher.UserDictionaryReloading();
 
   ZenLearning::Options options;
+  // (The dictionary here is a fake without the readings.)
+  options.reads_as = [](absl::string_view, absl::string_view) { return true; };
   options.dictionary_stamp = [&stamp]() -> FileChangeCheck::Stamp {
     return stamp.load();
   };

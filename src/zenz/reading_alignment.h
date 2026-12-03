@@ -148,6 +148,14 @@ using ReadsAs = std::function<bool(absl::string_view value,
 bool ReadsAsKeys(absl::Span<const AlignedSpan> pieces,
                  const ReadsAs& reads_as);
 
+// Whether `surface` reads as `reading` as a whole: ReadsAsKeys of the one
+// span AlignToSpans makes of it. True where it cannot be aligned (that is
+// for others to judge) or without `reads_as`. For a surface that is not
+// the model's output (a learned correction, zenz_learning.md §2).
+bool SurfaceReadsAsReading(absl::string_view reading,
+                           absl::string_view surface,
+                           const ReadsAs& reads_as);
+
 // Returns `value` with each punctuation / bracket character written in the
 // width it has in `reference` (e.g. "か?" with reference "か？" -> "か？").
 // Characters that do not occur in `reference` are kept.

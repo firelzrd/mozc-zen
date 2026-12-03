@@ -448,6 +448,13 @@ TEST(ReadingAlignmentTest, ReadsAsKeysAsksOnlyWhereTheKanjiAreCrowded) {
   EXPECT_EQ(asked, std::vector<std::string>{"手間"});
 }
 
+TEST(ReadingAlignmentTest, SurfaceReadsAsReadingOfAWholeSurface) {
+  const ReadsAs reads_as = TableReads();
+  EXPECT_FALSE(SurfaceReadsAsReading("こうこう", "高校高校", reads_as));
+  EXPECT_TRUE(SurfaceReadsAsReading("こうこう", "高校", reads_as));
+  EXPECT_TRUE(SurfaceReadsAsReading("こうこう", "高校高校", nullptr));
+}
+
 TEST(ReadingAlignmentTest, ReadsAsKeysPassesWithoutADictionary) {
   EXPECT_TRUE(Reads("こうこう", "高校高校", nullptr));
 }

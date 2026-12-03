@@ -418,4 +418,14 @@ bool ReadsAsKeys(absl::Span<const AlignedSpan> pieces,
   return true;
 }
 
+bool SurfaceReadsAsReading(absl::string_view reading,
+                           absl::string_view surface,
+                           const ReadsAs& reads_as) {
+  if (!reads_as) return true;
+  const std::vector<std::string> span_keys = {std::string(reading)};
+  const std::optional<std::vector<AlignedSpan>> spans =
+      AlignToSpans(reading, surface, span_keys);
+  return !spans.has_value() || ReadsAsKeys(*spans, reads_as);
+}
+
 }  // namespace mozc::zenz

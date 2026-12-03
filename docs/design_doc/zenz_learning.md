@@ -136,6 +136,10 @@ Mozc の学習（segment.db、入力履歴）と zenz の学習は、同じ Comm
 - `history_learning_level` が DEFAULT でない（READ_ONLY は読むだけで、記録しない）
 - 入力欄がパスワード（`Context::PASSWORD`）
 
+### 読みに合わない表記
+
+読みを超えて書かれた表記（こうこう → 高校高校）は、学習せず（記録の前に ZenLearning::Record が確かめる）、すでに保存されていても表に入れない（組み立てで除く。保存には残るが使わない）。確かめ方はモデルの出力と同じ（reading_alignment の ReadsAsKeys、辞書の語の並びで読めるか）。
+
 ### 消すとき
 
 - **学習履歴の消去**：`Engine::ClearUserHistory` と、fcitx5 の依頼ファイル（`zen::ClearHistoryIfRequested`）の両方で、全部消します。

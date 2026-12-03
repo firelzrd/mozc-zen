@@ -58,6 +58,7 @@
 #include "zen/learning/classifier.h"
 #include "zen/learning/learned_store.h"
 #include "zenz/learned_bias.h"
+#include "zenz/reading_alignment.h"
 
 namespace mozc::zen {
 
@@ -82,6 +83,10 @@ class ZenLearning {
     std::string store_path;
     // The stamp of the user dictionary's files (a cheap look, no read).
     std::function<FileChangeCheck::Stamp()> dictionary_stamp;
+    // Whether a kanji run reads as a key (zenz::ReadsAs); a surface that
+    // does not read as its reading is never learned nor used (§2). Empty:
+    // the dictionary's words (zenz::DictionaryReads).
+    zenz::ReadsAs reads_as;
   };
   // The engine's: user://zen_learning.db, and the modification times of
   // the user dictionary (user://user_dictionary.db) and of the profile's
@@ -126,6 +131,8 @@ class ZenLearning {
   void Installed(std::shared_ptr<const zenz::LearnedBias> bias);
   // The store changed: a table for it.
   void Refresh();
+  // Whether `surface` reads as `reading` (Options::reads_as).
+  bool Reads(absl::string_view reading, absl::string_view surface) const;
 
   const dictionary::DictionaryInterface& dictionary_;
   dictionary::UserDictionaryInterface& user_dictionary_;
