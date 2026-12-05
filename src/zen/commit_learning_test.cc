@@ -32,6 +32,7 @@
 // that converts by a table in zenz's place and hands the commits to the
 // engine's learning.
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -42,6 +43,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
 #include "composer/key_parser.h"
 #include "config/config_handler.h"
@@ -96,7 +98,7 @@ class TableModel : public engine::SupplementalModelInterface {
     const auto it = table_.find(std::string(request.key()));
     if (it == table_.end()) return;
     std::vector<prediction::Result> converted;
-    for (const std::string& value : it->second) {
+    for (const std::string& value : Ordered(request.key(), it->second)) {
       converted.push_back(
           Converted(results.front(), std::string(request.key()), value));
     }
@@ -115,7 +117,7 @@ class TableModel : public engine::SupplementalModelInterface {
       const prediction::Result& base) const override {
     const auto it = table_.find(base.key);
     if (it == table_.end()) return std::nullopt;
-    return Converted(base, base.key, it->second.front());
+    return Converted(base, base.key, Ordered(base.key, it->second).front());
   }
   void Learn(const ConversionRequest& request,
              const CommitRecord& record) const override {
@@ -146,9 +148,30 @@ class TableModel : public engine::SupplementalModelInterface {
   std::map<std::string, std::vector<std::string>> table_ = {
       {"きかいを", {"機会を", "機械を"}},
       {"きかい", {"機械"}},
+      // A word written both ways; a correction is word-bound: いまから is
+      // 今から whatever was learned for いま.
+      {"いま", {"今", "いま"}},
+      {"いまから", {"今から"}},
   };
+  // Whether the table is read as zenz with the learned bias: a learned
+  // correction (reading, original -> surface) puts its surface first.
+  bool apply_learned_ = false;
 
  private:
+  std::vector<std::string> Ordered(absl::string_view key,
+                                   std::vector<std::string> values) const {
+    if (!apply_learned_ || values.empty()) return values;
+    for (const zenz::LearnedEntry& e :
+         learning_->store().GetSnapshot().entries) {
+      if (e.reading != key || e.original != values.front()) continue;
+      const auto it = std::find(values.begin(), values.end(), e.surface);
+      if (it == values.end()) continue;
+      std::rotate(values.begin(), it, it + 1);
+      break;
+    }
+    return values;
+  }
+
   static prediction::Result Converted(const prediction::Result& base,
                                       absl::string_view key,
                                       absl::string_view value) {
@@ -156,7 +179,17 @@ class TableModel : public engine::SupplementalModelInterface {
     r.key = std::string(key);
     r.value = std::string(value);
     converter::InnerSegmentBoundaryBuilder builder;
-    builder.Add(key.size(), value.size(), key.size(), value.size());
+    // A result ending in a function word (から) carries its content word
+    // (いま, 今) as the converter's results do: the history learns it.
+    size_t content_key = key.size();
+    size_t content_value = value.size();
+    constexpr absl::string_view kKara = "から";
+    if (absl::EndsWith(key, kKara) && absl::EndsWith(value, kKara) &&
+        key.size() > kKara.size()) {
+      content_key -= kKara.size();
+      content_value -= kKara.size();
+    }
+    builder.Add(key.size(), value.size(), content_key, content_value);
     r.inner_segment_boundary = builder.Build(r.key, r.value);
     r.attributes |= converter::Attribute::SUPPLEMENTAL_MODEL;
     r.model_unwritten.clear();
@@ -331,6 +364,41 @@ TEST_F(CommitLearningTest, NothingInAPasswordField) {
   // (Nothing is converted there.)
   EXPECT_EQ(committed_, "きかいを");
   EXPECT_TRUE(model_->Learned().empty());
+}
+
+// The principle of zenz_learning.md §0: what the user did not correct is
+// never learned. A correction (今 -> いま) is word-bound, so いまから is
+// still 今から; committing that as shown corrects nothing, and must not
+// bring 今 back for いま. It does: Mozc's UserHistoryPredictor learns the
+// content word of every committed segment, as shown or not
+// (InsertHistoryForConversionSegments: いま -> 今 from 今から), and its
+// results come before zenz's (and so before the learned correction) in
+// MergePredictionResults. Clearing only the predictor (CLEAR_USER_PREDICTION)
+// brings いま back; zenz's own store is untouched (one entry, no record for
+// the Enter). Disabled until that is fixed (run with
+// --gtest_also_run_disabled_tests to see it fail).
+TEST_F(CommitLearningTest, DISABLED_AnUncorrectedCommitDoesNotUndoACorrection) {
+  model_->apply_learned_ = true;
+  // いま is shown as 今; the user corrects it to いま.
+  ASSERT_EQ(Preedit(Type("ima")), "今");
+  ASSERT_EQ(Preedit(Key("Space")), "いま");
+  Key("Enter");
+  ASSERT_EQ(committed_, "いま");
+  ASSERT_EQ(model_->Learned(), Learned({{"いま", "今", "いま", ""}}));
+  // Learned: いま now comes as いま.
+  ASSERT_EQ(Preedit(Type("ima")), "いま");
+  Key("Escape");
+  Key("Escape");
+
+  // いまから is 今から (the correction is word-bound); committed as shown.
+  ASSERT_EQ(Preedit(Type("imakara")), "今から");
+  Key("Enter");
+  ASSERT_EQ(committed_, "いま今から");
+  // Nothing was corrected, so zenz learned nothing more.
+  EXPECT_EQ(model_->Learned(), Learned({{"いま", "今", "いま", ""}}));
+
+  // And いま is still いま.
+  EXPECT_EQ(Preedit(Type("ima")), "いま");
 }
 
 }  // namespace
