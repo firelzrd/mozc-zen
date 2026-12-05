@@ -34,6 +34,9 @@
 #include <cctype>
 #include <string_view>
 namespace absl {
+inline bool StartsWith(std::string_view s, std::string_view p) {
+  return s.substr(0, p.size()) == p;
+}
 inline bool StrContainsIgnoreCase(std::string_view haystack,
                                   std::string_view needle) {
   return std::search(haystack.begin(), haystack.end(), needle.begin(),

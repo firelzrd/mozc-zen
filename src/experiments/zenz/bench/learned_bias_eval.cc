@@ -139,6 +139,12 @@ std::map<std::string, std::vector<LearnedEntry>> ReadEntries(
       if (p.size() > 0) ctx.left = p[0];
       if (p.size() > 1) ctx.left2 = p[1];
       if (p.size() > 2) ctx.right = p[2];
+#ifndef CTX_OLD
+      if (ctx.right == "$END") {
+        ctx.right.clear();
+        ctx.right_end = true;
+      }
+#endif
       e.contexts.push_back(std::move(ctx));
     }
     scoped[c[0]].push_back(std::move(e));
@@ -158,6 +164,9 @@ int main(int argc, char** argv) {
   int beam = 5, threads = 8;
   bool do_beam = true, keystrokes = false, gpu = false;
   std::string segments_path;
+#ifndef CTX_OLD
+  mozc::zenz::ConflictScoring cs;
+#endif
   for (int i = 4; i < argc; ++i) {
     const std::string a = argv[i];
     auto val = [&](const char* p) { return a.substr(std::string(p).size()); };
@@ -167,6 +176,14 @@ int main(int argc, char** argv) {
       beam = std::atoi(val("--beam=").c_str());
     } else if (a.rfind("--threads=", 0) == 0) {
       threads = std::atoi(val("--threads=").c_str());
+    } else if (a.rfind("--wr=", 0) == 0) {
+#ifndef CTX_OLD
+      cs.right_weight = std::atof(val("--wr=").c_str());
+#endif
+    } else if (a.rfind("--wl=", 0) == 0) {
+#ifndef CTX_OLD
+      cs.left_weight = std::atof(val("--wl=").c_str());
+#endif
     } else if (a == "--no-beam") {
       do_beam = false;
     } else if (a == "--gpu") {
@@ -180,6 +197,9 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+#ifndef CTX_OLD
+  mozc::zenz::SetConflictScoring(cs);
+#endif
 #ifdef LEARNED_BIAS_EVAL_NONE_ONLY
   if (mode != "none") {
     std::fprintf(stderr, "built for --bias=none only\n");

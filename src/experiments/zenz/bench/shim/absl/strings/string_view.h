@@ -31,4 +31,12 @@
 // without Bazel); not the real library.
 #pragma once
 #include <string_view>
-namespace absl { using std::string_view; }
+#include <cstddef>
+namespace absl {
+using std::string_view;
+inline string_view ClippedSubstr(string_view s, size_t pos,
+                                 size_t n = string_view::npos) {
+  if (pos > s.size()) pos = s.size();
+  return s.substr(pos, n);
+}
+}  // namespace absl

@@ -31,3 +31,6 @@
 // without Bazel); not the real library.
 #pragma once
 #define DCHECK_EQ(a, b) ((void)0)
+#ifndef DCHECK
+#define DCHECK(c) ((void)0)
+#endif
