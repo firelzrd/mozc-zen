@@ -31,7 +31,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -112,6 +114,8 @@ double StrengthPolicy(const LearnedEntry& entry,
   // All the constants of the policy (zenz_learning.md §5); they change
   // only with the evaluation (§8).
   constexpr double kBonus = 3.0;
+  // The strength per repetition: 1 + kRepeat * ln n (n <= 10, the store's).
+  constexpr double kRepeat = 0.7;
   // The context weight by the best match among the entry's contexts.
   constexpr double kBoth = 1.33;  // left and right, or two to the left
   constexpr double kLeft = 1.0;
@@ -148,6 +152,8 @@ double StrengthPolicy(const LearnedEntry& entry,
   // A right context of function words only does not count.
   enum Level { kNoMatch, kRight, kLeftMatch, kBothMatch };
   Level best = kNoMatch;
+  uint32_t best_count = 1;  // of the contexts that match best
+  uint32_t most_count = 1;  // of all of them
   for (size_t i = 0; i < matches.size() && i < entry.contexts.size(); ++i) {
     const ContextMatch& m = matches[i];
     const bool right =
@@ -156,7 +162,14 @@ double StrengthPolicy(const LearnedEntry& entry,
                         : m.left                     ? kLeftMatch
                         : right                      ? kRight
                                                      : kNoMatch;
-    best = std::max(best, level);
+    const uint32_t count = std::max<uint32_t>(entry.contexts[i].count, 1);
+    most_count = std::max(most_count, count);
+    if (level > best) {
+      best = level;
+      best_count = count;
+    } else if (level == best) {
+      best_count = std::max(best_count, count);
+    }
   }
   double matched = 0.0;
   switch (best) {
@@ -172,9 +185,15 @@ double StrengthPolicy(const LearnedEntry& entry,
     case kNoMatch:
       break;
   }
-  // A matching context never weakens an entry. The count does not matter
-  // (learned at once, as Mozc's learning).
-  return kBonus * std::max(none, matched);
+  // A matching context never weakens an entry. It is learned at once (as
+  // Mozc's learning); a correction recorded again in the same context
+  // (the output was still wrong) strengthens it, logarithmically: n times
+  // (1 + kRepeat ln n), n = 10 about 2.6. The count of the context that
+  // matches best counts; where none does (an entry that holds in any
+  // context), the most any context has.
+  const double weight = std::max(none, matched);
+  const uint32_t n = matched > none ? best_count : most_count;
+  return kBonus * weight * (1.0 + kRepeat * std::log(static_cast<double>(n)));
 }
 
 namespace {

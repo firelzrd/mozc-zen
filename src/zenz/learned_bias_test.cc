@@ -166,6 +166,35 @@ TEST(StrengthPolicyTest, Table) {
   }
 }
 
+TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensLogarithmically) {
+  // n times (1 + 0.7 ln n): 1 -> 1, 10 -> about 2.6; monotonic in n.
+  const ContextMatch left{.left = true};
+  double last = 0.0;
+  for (uint32_t n = 1; n <= 10; ++n) {
+    LearnedEntry entry =
+        Entry("", "", LearnedKind::kHomophone, {Context("a")});
+    entry.contexts[0].count = n;
+    const double bonus = StrengthPolicy(entry, {left});
+    EXPECT_NEAR(bonus, 3.0 * 1.0 * (1.0 + 0.7 * std::log(n)), 1e-9) << n;
+    EXPECT_GT(bonus, last) << n;
+    last = bonus;
+  }
+  EXPECT_NEAR(last / 3.0, 2.612, 1e-3);
+
+  // The count of the context that matches counts: not another's.
+  LearnedEntry entry = Entry("", "", LearnedKind::kHomophone,
+                             {Context("a"), Context("b")});
+  entry.contexts[0].count = 1;
+  entry.contexts[1].count = 10;
+  EXPECT_NEAR(StrengthPolicy(entry, {left, ContextMatch()}), 3.0, 1e-9);
+  // Where no context matches but the entry holds anywhere (a name), the
+  // most any of them has.
+  LearnedEntry name = Entry("", "", LearnedKind::kName, {Context("a")});
+  name.contexts[0].count = 10;
+  EXPECT_NEAR(StrengthPolicy(name, {ContextMatch()}),
+              3.0 * (1.0 + 0.7 * std::log(10.0)), 1e-9);
+}
+
 TEST(StrengthPolicyTest, FunctionWords) {
   const struct {
     const char* reading;

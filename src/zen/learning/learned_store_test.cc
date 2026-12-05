@@ -29,7 +29,9 @@
 
 #include "zen/learning/learned_store.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -191,6 +193,79 @@ TEST_F(LearnedStoreTest, ClearRemovesTheEntriesAndTheFile) {
   }
   LearnedStore store(path_);
   EXPECT_TRUE(store.GetSnapshot().entries.empty());
+}
+
+std::vector<uint32_t> Counts(const LearnedEntry& entry) {
+  std::vector<uint32_t> counts;
+  for (const LearnedContext& c : entry.contexts) counts.push_back(c.count);
+  return counts;
+}
+
+TEST_F(LearnedStoreTest, ARepeatedCorrectionCountsUpToTheCap) {
+  LearnedStore store("");
+  // Once: 1.
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  EXPECT_EQ(Counts(store.GetSnapshot().entries[0]), std::vector<uint32_t>({1}));
+  // The same key and context again (the output was still wrong): n + 1, up
+  // to kMaxCount.
+  for (uint32_t n = 2; n <= 14; ++n) {
+    store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+    EXPECT_EQ(Counts(store.GetSnapshot().entries[0]),
+              std::vector<uint32_t>({std::min(n, LearnedStore::kMaxCount)}));
+  }
+}
+
+TEST_F(LearnedStoreTest, AnotherContextIsAnotherCount) {
+  LearnedStore store("");
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  store.Record(Fix("いま", "今", "いま", "b"), kHomophone);
+  const LearnedEntry entry = store.GetSnapshot().entries[0];
+  ASSERT_EQ(entry.contexts.size(), 2);
+  EXPECT_EQ(entry.contexts[0].left, "a");
+  EXPECT_EQ(entry.contexts[0].count, 2);
+  EXPECT_EQ(entry.contexts[1].left, "b");
+  EXPECT_EQ(entry.contexts[1].count, 1);
+}
+
+TEST_F(LearnedStoreTest, TheOppositeCorrectionInTheSameContextStartsAtOne) {
+  LearnedStore store("");
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  // The new correction wins where it was made: the old one goes, the new
+  // one starts at 1.
+  store.Record(Fix("いま", "いま", "今", "a"), kHomophone);
+  const std::vector<LearnedEntry> entries = store.GetSnapshot().entries;
+  ASSERT_EQ(entries.size(), 1);
+  EXPECT_EQ(entries[0].surface, "今");
+  EXPECT_EQ(Counts(entries[0]), std::vector<uint32_t>({1}));
+}
+
+TEST_F(LearnedStoreTest, TheCountIsKeptInTheFile) {
+  {
+    LearnedStore store(path_);
+    for (int i = 0; i < 3; ++i) {
+      store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+    }
+  }
+  LearnedStore store(path_);
+  EXPECT_EQ(Counts(store.GetSnapshot().entries[0]), std::vector<uint32_t>({3}));
+}
+
+TEST_F(LearnedStoreTest, AFileWrittenBeforeHasNoCountAndReadsAsOne) {
+  {
+    LearnedStoreData data;
+    data.set_version(LearnedStore::kVersion);
+    LearnedRecord& record = *data.add_records();
+    record.set_reading("いま");
+    record.set_original("今");
+    record.set_surface("いま");
+    record.set_kind(LearnedRecord::HOMOPHONE);
+    record.add_contexts()->set_left("a");  // no count
+    ASSERT_TRUE(FileUtil::SetContents(path_, data.SerializeAsString()).ok());
+  }
+  LearnedStore store(path_);
+  EXPECT_EQ(Counts(store.GetSnapshot().entries[0]), std::vector<uint32_t>({1}));
 }
 
 TEST_F(LearnedStoreTest, PersistenceRoundTrip) {

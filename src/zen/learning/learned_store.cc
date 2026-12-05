@@ -149,7 +149,9 @@ void LearnedStore::LoadLocked() const {
     for (const LearnedRecord::Context& context : record.contexts()) {
       entry.contexts.push_back(
           {context.left(), context.left2(), context.right(),
-           context.right_end()});
+           context.right_end(),
+           std::clamp<uint32_t>(context.has_count() ? context.count() : 1, 1,
+                                kMaxCount)});
     }
     if (entry.contexts.size() > kMaxContexts) {
       entry.contexts.erase(
@@ -211,10 +213,17 @@ void LearnedStore::Record(const Correction& correction,
   LearnedEntry& entry = stored.entry;
   entry.kind = classified.kind;
   entry.triggered = classified.triggered;
+  // The same correction in the same context again: the output was still
+  // wrong, which counts (§5); a new context starts at 1 and never touches
+  // another's count.
+  LearnedContext recorded = correction.context;
+  recorded.count = 1;
   std::erase_if(entry.contexts, [&](const LearnedContext& context) {
-    return SameContext(context, correction.context);
+    if (!SameContext(context, correction.context)) return false;
+    recorded.count = std::min(context.count + 1, kMaxCount);
+    return true;
   });
-  entry.contexts.push_back(correction.context);
+  entry.contexts.push_back(std::move(recorded));
   if (entry.contexts.size() > kMaxContexts) {
     entry.contexts.erase(entry.contexts.begin());
   }
@@ -276,6 +285,7 @@ std::string LearnedStore::SerializeLocked() const {
       c.set_left2(context.left2);
       c.set_right(context.right);
       if (context.right_end) c.set_right_end(true);
+      if (context.count > 1) c.set_count(context.count);
     }
     record.set_last_used_us(absl::ToUnixMicros(stored.last_used));
   }

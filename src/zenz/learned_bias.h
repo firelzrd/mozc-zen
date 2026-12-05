@@ -31,6 +31,7 @@
 #define MOZC_ZENZ_LEARNED_BIAS_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -66,6 +67,10 @@ struct LearnedContext {
   // The correction was made at the end of the text (nothing followed): a
   // context of its own, matching only an end (ctx-learn: conflicts).
   bool right_end = false;
+  // How many times this correction was recorded in this context (the same
+  // reading, original, surface and context again: the output was still
+  // wrong); StrengthPolicy turns it into a strength, logarithmically.
+  uint32_t count = 1;
 };
 
 // ctx-learn (conflicting corrections): how a conflicted entry's contexts

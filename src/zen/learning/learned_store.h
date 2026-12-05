@@ -89,6 +89,8 @@ class LearnedStore {
   static constexpr uint32_t kVersion = 1;
   static constexpr size_t kMaxEntries = 10000;
   static constexpr size_t kMaxContexts = 8;
+  // The most a correction repeated in one context counts (§5).
+  static constexpr uint32_t kMaxCount = 10;
 
   // `path`: the file; empty: kept in memory only.
   explicit LearnedStore(std::string path);

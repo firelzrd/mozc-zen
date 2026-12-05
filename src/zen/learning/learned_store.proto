@@ -55,6 +55,10 @@ message LearnedRecord {
     // The correction was made at the end of the text (right is empty);
     // not set in a file written before (ctx-learn).
     optional bool right_end = 4;
+    // How many times the same correction was recorded again in this
+    // context, the output being still wrong (1 when not set: a file written
+    // before). At most LearnedStore::kMaxCount.
+    optional uint32 count = 5;
   }
 
   // The key.

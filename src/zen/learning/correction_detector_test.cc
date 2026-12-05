@@ -293,4 +293,13 @@ TEST(CorrectionDetectorTest, AWordCorrectedBeforeAnotherOfKanjiIsFound) {
   EXPECT_TRUE(Texts(unknown).empty());
 }
 
+TEST(CorrectionDetectorTest, AnAcceptedOutputIsNoCorrectionAndSoNeverCounts) {
+  // What was shown and committed unchanged is no error: nothing is recorded
+  // (so no count goes up either, §5).
+  CommitRecord record;
+  record.shown = {Shown("いま", "いま"), Shown("やってます", "やってます")};
+  record.committed = {Committed("いま", "いま"), Committed("やってます", "やってます")};
+  EXPECT_TRUE(Texts(record).empty());
+}
+
 }  // namespace mozc::zen
