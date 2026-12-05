@@ -60,6 +60,8 @@ const FakeUserDictionary& Dictionary() {
              {"いただき", "頂き"},
              {"すべ", "全"},
              {"すべて", "全て"},
+             {"いま", "今"},
+             {"なんじ", "何時"},
          }) {
       words.push_back(FakeUserDictionary::Word(key, value, 1));
     }
@@ -269,4 +271,26 @@ TEST(CorrectionDetectorTest, EverySpanThatDiffers) {
 }
 
 }  // namespace
+
+TEST(CorrectionDetectorTest, AWordCorrectedBeforeAnotherOfKanjiIsFound) {
+  // 今何時 shown as one span: the alignment cannot place the cut inside the
+  // run of kanji, the words of the dictionary can (いま 今 | なんじ 何時).
+  CommitRecord record;
+  record.shown = {Shown("いまなんじ？", "今何時？")};
+  record.committed = {Committed("いま", "いま"),
+                      Committed("なんじ？", "何時？", false)};
+  EXPECT_EQ(Texts(record), Texts_({"いま 今>いま ||なんじ？"}));
+
+  // Both corrected: both found.
+  record.committed = {Committed("いま", "いま"), Committed("なんじ？", "なにじ？")};
+  EXPECT_EQ(Texts(record).size(), 2);
+
+  // Not where the words do not say where the cut is (no word of the
+  // dictionary at it): nothing is learned.
+  CommitRecord unknown;
+  unknown.shown = {Shown("あおぞら", "青空")};
+  unknown.committed = {Committed("あお", "蒼"), Committed("ぞら", "ぞら", false)};
+  EXPECT_TRUE(Texts(unknown).empty());
+}
+
 }  // namespace mozc::zen

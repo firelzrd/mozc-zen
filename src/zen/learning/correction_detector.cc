@@ -53,6 +53,9 @@ namespace {
 // How much of the reading after a correction is kept as its right context.
 constexpr size_t kMaxRightChars = 12;
 
+// The punctuation that ends a shown span without being a part of a word.
+constexpr absl::string_view kEndPunctuation = "？！。、，．…」?!,.";
+
 using ::mozc::engine::CommitRecord;
 
 // A part of what was shown, over the characters [begin, end) of its
@@ -77,11 +80,81 @@ bool ByModel(const CommitRecord::Shown& shown, size_t surface_chars,
   return true;
 }
 
+std::string Join(const std::vector<std::string>& chars) {
+  std::string out;
+  for (const std::string& c : chars) out += c;
+  return out;
+}
+
+// The surface of a shown span split at the cuts where the alignment of the
+// surface to the reading cannot (it merges the spans at a boundary inside a
+// run of kanji: 今何時 of いま|なんじ): `keys`, the reading cut, each of them
+// is a surface of the same reading in `dictionary` (or the kana of it). Only
+// where there is exactly one such split.
+std::optional<std::vector<std::string>> SplitByDictionary(
+    const std::vector<std::string>& keys, const std::string& surface,
+    const dictionary::DictionaryInterface& dictionary) {
+  const std::vector<std::string> chars = Util::SplitStringToUtf8Chars(surface);
+  auto word = [&](size_t k, size_t from, size_t to) {
+    std::string piece;
+    for (size_t i = from; i < to; ++i) piece += chars[i];
+    if (piece == keys[k]) return true;
+    // The punctuation both end with is not a part of the word (何時？).
+    std::string key = keys[k];
+    for (;;) {
+      std::vector<std::string> kc = Util::SplitStringToUtf8Chars(key);
+      std::vector<std::string> pc = Util::SplitStringToUtf8Chars(piece);
+      if (kc.size() < 2 || pc.size() < 2 || kc.back() != pc.back() ||
+          kEndPunctuation.find(kc.back()) == absl::string_view::npos) {
+        break;
+      }
+      kc.pop_back();
+      pc.pop_back();
+      key = Join(kc);
+      piece = Join(pc);
+    }
+    return LookupLid(dictionary, key, piece).has_value();
+  };
+  std::vector<std::vector<size_t>> splits;  // the ends of the pieces
+  std::vector<size_t> ends;
+  auto search = [&](auto&& self, size_t k, size_t from) -> void {
+    if (splits.size() > 1) return;
+    if (k + 1 == keys.size()) {
+      if (from < chars.size() && word(k, from, chars.size())) {
+        splits.push_back(ends);
+      }
+      return;
+    }
+    for (size_t to = from + 1; to + (keys.size() - k - 1) <= chars.size();
+         ++to) {
+      if (!word(k, from, to)) continue;
+      ends.push_back(to);
+      self(self, k + 1, to);
+      ends.pop_back();
+    }
+  };
+  search(search, 0, 0);
+  if (splits.size() != 1) return std::nullopt;
+  std::vector<std::string> pieces;
+  size_t from = 0;
+  for (const size_t to : splits[0]) {
+    std::string piece;
+    for (size_t i = from; i < to; ++i) piece += chars[i];
+    pieces.push_back(std::move(piece));
+    from = to;
+  }
+  std::string last;
+  for (size_t i = from; i < chars.size(); ++i) last += chars[i];
+  pieces.push_back(std::move(last));
+  return pieces;
+}
+
 // What was shown, its spans cut at `cuts` (ascending positions in
 // characters of its reading) where they fall inside them, as far as the
 // alignment of the surface to the reading can cut them.
 std::vector<Piece> CutShown(const CommitRecord& record,
-                            const std::vector<size_t>& cuts) {
+                            const std::vector<size_t>& cuts,
+                            const dictionary::DictionaryInterface& dictionary) {
   std::vector<Piece> pieces;
   size_t pos = 0;
   for (const CommitRecord::Shown& shown : record.shown) {
@@ -101,6 +174,18 @@ std::vector<Piece> CutShown(const CommitRecord& record,
     std::optional<std::vector<zenz::AlignedSpan>> aligned;
     if (keys.size() > 1) {
       aligned = zenz::AlignToSpans(shown.reading, shown.surface, keys);
+    }
+    if (aligned.has_value() && aligned->size() < keys.size()) {
+      // Merged at a boundary the alignment cannot place: by the words.
+      aligned.reset();
+      if (const auto split =
+              SplitByDictionary(keys, shown.surface, dictionary)) {
+        std::vector<zenz::AlignedSpan> spans;
+        for (size_t i = 0; i < keys.size(); ++i) {
+          spans.push_back({keys[i], (*split)[i], {}, false});
+        }
+        aligned = std::move(spans);
+      }
     }
     if (aligned.has_value()) {
       // The surface's characters, one for one (only their widths may
@@ -133,12 +218,6 @@ std::vector<Piece> CutShown(const CommitRecord& record,
     pos = end;
   }
   return pieces;
-}
-
-std::string Join(const std::vector<std::string>& chars) {
-  std::string out;
-  for (const std::string& c : chars) out += c;
-  return out;
 }
 
 // The characters of the longest run of function words (zenz::
@@ -192,7 +271,7 @@ std::vector<Correction> DetectCorrections(
     pos += Util::CharsLen(c.reading);
     cuts.push_back(pos);
   }
-  const std::vector<Piece> pieces = CutShown(record, cuts);
+  const std::vector<Piece> pieces = CutShown(record, cuts, dictionary);
 
   // The surfaces committed before, for the left context: the history where
   // the text before the input still ends with it.
