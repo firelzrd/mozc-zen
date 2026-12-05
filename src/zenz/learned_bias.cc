@@ -30,6 +30,7 @@
 #include "zenz/learned_bias.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -176,6 +177,57 @@ double StrengthPolicy(const LearnedEntry& entry,
   return kBonus * std::max(none, matched);
 }
 
+namespace {
+std::atomic<double> g_right_weight{1.5};
+std::atomic<double> g_left_weight{1.0};
+
+bool IsEndPunctuation(char32_t c) {
+  switch (c) {
+    case U'、': case U'。': case U'，': case U'．': case U'！': case U'？':
+    case U'!': case U'?': case U',': case U'.': case U'…': case U'」':
+      return true;
+    default:
+      return false;
+  }
+}
+
+// The score of `entry`'s best context where it ends at the reading's `rest`
+// (hiragana code points after it) and `text` is the text before.
+double ConflictScore(const LearnedEntry& entry, absl::string_view text,
+                     const std::vector<char32_t>& rest) {
+  const double wr = g_right_weight.load();
+  const double wl = g_left_weight.load();
+  const bool at_end = std::all_of(rest.begin(), rest.end(), IsEndPunctuation);
+  double best = 0.0;
+  for (const LearnedContext& c : entry.contexts) {
+    double right = 0.0;
+    if (c.right_end) {
+      right = at_end ? 1.0 : 0.0;
+    } else if (!c.right.empty()) {
+      const std::vector<char32_t> r = HiraganaCodepoints(c.right);
+      size_t n = 0;
+      while (n < r.size() && n < rest.size() && r[n] == rest[n]) ++n;
+      right = static_cast<double>(n);
+    }
+    double left = 0.0;
+    if (!c.left.empty() && EndsWith(text, c.left)) {
+      left = static_cast<double>(Util::CharsLen(c.left));
+      if (!c.left2.empty() &&
+          EndsWith(text.substr(0, text.size() - c.left.size()), c.left2)) {
+        left += static_cast<double>(Util::CharsLen(c.left2));
+      }
+    }
+    best = std::max(best, wr * right + wl * left);
+  }
+  return best;
+}
+}  // namespace
+
+void SetConflictScoring(const ConflictScoring& s) {
+  g_right_weight = s.right_weight;
+  g_left_weight = s.left_weight;
+}
+
 LearnedBias::LearnedBias(std::vector<LearnedEntry> entries)
     : entries_(std::move(entries)) {
   readings_.reserve(entries_.size());
@@ -183,6 +235,20 @@ LearnedBias::LearnedBias(std::vector<LearnedEntry> entries)
     readings_.push_back(HiraganaCodepoints(entries_[e].reading));
     if (readings_.back().empty() || entries_[e].surface.empty()) continue;
     by_first_[readings_.back()[0]].push_back(static_cast<int>(e));
+  }
+  conflicts_.resize(entries_.size());
+  for (size_t e = 0; e < entries_.size(); ++e) {
+    if (entries_[e].original.empty()) continue;
+    for (size_t f = e + 1; f < entries_.size(); ++f) {
+      if (entries_[f].original.empty() || readings_[f] != readings_[e]) {
+        continue;
+      }
+      if (entries_[f].surface == entries_[e].original ||
+          entries_[f].original == entries_[e].surface) {
+        conflicts_[e].push_back(static_cast<int>(f));
+        conflicts_[f].push_back(static_cast<int>(e));
+      }
+    }
   }
   // Forced entries that share their reading would each be "always": none
   // of them is forced, all are pushed (§7.5).
@@ -285,6 +351,21 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
       for (const Match& m : out) known |= m.entry == s.entry && m.written == 0;
       if (known) continue;
       const LearnedEntry& e = bias_->entries_[s.entry];
+      // A conflicted entry applies only where its contexts match longer
+      // than its rivals' (ties: the newer); else the model decides.
+      if (!bias_->conflicts_[s.entry].empty()) {
+        const size_t q = p + bias_->readings_[s.entry].size();
+        const std::vector<char32_t> rest = HiraganaCodepoints(
+            absl::string_view(plan_->hiragana).substr(plan_->offsets[q]));
+        const double mine = ConflictScore(e, text, rest);
+        bool wins = mine > 0.0;
+        for (const int r : bias_->conflicts_[s.entry]) {
+          const double theirs =
+              ConflictScore(bias_->entries_[r], text, rest);
+          if (theirs > mine || (theirs == mine && r > s.entry)) wins = false;
+        }
+        if (!wins) continue;
+      }
       // The trigger: such a correction applies only where zenz would write
       // what it corrected (its most probable token begins the original).
       if (e.triggered &&

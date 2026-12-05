@@ -193,6 +193,73 @@ TEST(LearnedBiasTest, StartsWhereTheReadingStartsAndFollowsTheSurface) {
   EXPECT_EQ(Targets(t), Strings{});
 }
 
+// Conflicting corrections (ctx-learn): 今 -> いま at the end of a text, and
+// いま -> 今 before やってます.
+LearnedContext EndContext(std::string left = "") {
+  LearnedContext c;
+  c.left = std::move(left);
+  c.right_end = true;
+  return c;
+}
+
+std::shared_ptr<const LearnedBias> Conflict(LearnedContext a,
+                                            LearnedContext b) {
+  return Bias({Entry("いま", "いま", LearnedKind::kOrthographic, {a}, "今"),
+               Entry("いま", "今", LearnedKind::kOrthographic, {b}, "いま")});
+}
+
+TEST(ConflictTest, TheRightContextDecides) {
+  const auto bias = Conflict(EndContext(), Context("", "やってます"));
+  // At the end: 今 -> いま (the model wrote 今).
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いま"), "今"),
+            Strings{"いま:300"});
+  // Before やってます: 今 is the entry's and the model writes いま: it
+  // applies where the model wrote いま; the older entry gives no bias.
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いまやってます"), "今"),
+            Strings{});
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いまやってます"), "い"),
+            Strings{"今:300"});
+  // Another right context: neither matches, the model decides.
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いまから"), "今"), Strings{});
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いまが"), "い"), Strings{});
+  // A punctuation mark ends a text too.
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いま。"), "今"),
+            Strings{"いま:300"});
+}
+
+TEST(ConflictTest, ARightContextBeingTypedMatchesByPrefix) {
+  const auto bias = Conflict(EndContext(), Context("", "やってます"));
+  // いまや: the end context no longer matches, やってます's prefix does.
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いまや"), "今"), Strings{});
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いまや"), "い"),
+            Strings{"今:300"});
+}
+
+TEST(ConflictTest, TheLeftContextDecidesWhenTheRightDoesNot) {
+  const auto bias = Conflict(EndContext("もう"), EndContext("ただ"));
+  const auto at = [&](absl::string_view left, absl::string_view top) {
+    return Targets(LearnedBias::Tracker(bias, "いま", left), top);
+  };
+  EXPECT_EQ(at("もう", "今"), Strings{"いま:300"});
+  EXPECT_EQ(at("ただ", "い"), Strings{"今:300"});
+  EXPECT_EQ(at("昨日", "今"), Strings{});  // neither: the model decides
+}
+
+TEST(ConflictTest, TheNewerEntryWinsATie) {
+  const auto bias = Conflict(EndContext(), EndContext());
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いま"), "今"), Strings{});
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "いま"), "い"),
+            Strings{"今:300"});
+}
+
+TEST(ConflictTest, ANonConflictedEntryIsAsBefore) {
+  // Two homophones of one reading that are not each other's correction.
+  const auto bias =
+      Bias({Entry("きかい", "機会", LearnedKind::kOrthographic, {}, "器械"),
+            Entry("きかい", "機械", LearnedKind::kOrthographic, {}, "器械")});
+  EXPECT_EQ(Targets(LearnedBias::Tracker(bias, "きかい"), "器").size(), 2u);
+}
+
 TEST(LearnedBiasTest, DropsASurfaceTheOutputLeaves) {
   LearnedBias::Tracker t(Bias({Name("きかい", "機会")}), "きかい");
   t.Append("機", "");

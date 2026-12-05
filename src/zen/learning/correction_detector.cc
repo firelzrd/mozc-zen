@@ -50,6 +50,9 @@
 namespace mozc::zen {
 namespace {
 
+// How much of the reading after a correction is kept as its right context.
+constexpr size_t kMaxRightChars = 12;
+
 using ::mozc::engine::CommitRecord;
 
 // A part of what was shown, over the characters [begin, end) of its
@@ -260,6 +263,17 @@ std::vector<Correction> DetectCorrections(
           tail + (i + 1 < record.committed.size()
                       ? record.committed[i + 1].reading
                       : record.following);
+      // Up to kMaxRightChars characters of what followed; nothing: the end
+      // of the text (ctx-learn).
+      {
+        std::vector<std::string> rc =
+            Util::SplitStringToUtf8Chars(correction.context.right);
+        if (rc.size() > kMaxRightChars) {
+          rc.resize(kMaxRightChars);
+          correction.context.right = Join(rc);
+        }
+        correction.context.right_end = correction.context.right.empty();
+      }
       correction.source = record.source;
       corrections.push_back(std::move(correction));
     }

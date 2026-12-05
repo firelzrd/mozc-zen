@@ -305,4 +305,31 @@ TEST(MayLearnTest, AsMozcsOwnLearning) {
 }
 
 }  // namespace
+TEST_F(LearnedStoreTest, AnOppositeCorrectionInAnotherContextKeepsBoth) {
+  LearnedStore store("");
+  Correction a;
+  a.reading = "いま";
+  a.original = "今";
+  a.chosen = "いま";
+  a.context.right_end = true;
+  store.Record(a, {LearnedKind::kOrthographic, true});
+  Correction b = a;
+  b.original = "いま";
+  b.chosen = "今";
+  b.context.right_end = false;
+  b.context.right = "やってます";
+  store.Record(b, {LearnedKind::kOrthographic, true});
+  EXPECT_EQ(store.GetSnapshot().entries.size(), 2u);
+  // The same context again, the other way: the older entry loses it and,
+  // without context, goes.
+  Correction c = a;
+  c.original = "いま";
+  c.chosen = "今";
+  store.Record(c, {LearnedKind::kOrthographic, true});
+  const auto entries = store.GetSnapshot().entries;
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries[0].surface, "今");
+  EXPECT_EQ(entries[0].contexts.size(), 2u);
+}
+
 }  // namespace mozc::zen

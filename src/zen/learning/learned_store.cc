@@ -62,7 +62,8 @@ using zenz::LearnedEntry;
 using zenz::LearnedKind;
 
 bool SameContext(const LearnedContext& a, const LearnedContext& b) {
-  return a.left == b.left && a.left2 == b.left2 && a.right == b.right;
+  return a.left == b.left && a.left2 == b.left2 && a.right == b.right &&
+         a.right_end == b.right_end;
 }
 
 LearnedRecord::Kind ToProto(LearnedKind kind) {
@@ -147,7 +148,8 @@ void LearnedStore::LoadLocked() const {
     entry.triggered = record.triggered();
     for (const LearnedRecord::Context& context : record.contexts()) {
       entry.contexts.push_back(
-          {context.left(), context.left2(), context.right()});
+          {context.left(), context.left2(), context.right(),
+           context.right_end()});
     }
     if (entry.contexts.size() > kMaxContexts) {
       entry.contexts.erase(
@@ -183,11 +185,18 @@ void LearnedStore::Record(const Correction& correction,
   const absl::Time now = Clock::GetAbslTime();
   std::lock_guard<std::mutex> lock(mutex_);
   LoadLocked();
-  // The newest correction wins: X -> Y removes Y -> X.
+  // The newest correction wins where it was made: X -> Y removes from
+  // Y -> X the contexts that are the same (an opposite correction in
+  // another context is kept: ctx-learn, LearnedBias resolves the conflict
+  // by the context); an entry left without context goes.
   if (const auto it = index_.find(
           Key{correction.reading, correction.chosen, correction.original});
       it != index_.end()) {
-    Erase(it->second);
+    std::erase_if(it->second->entry.contexts,
+                  [&](const LearnedContext& context) {
+                    return SameContext(context, correction.context);
+                  });
+    if (it->second->entry.contexts.empty()) Erase(it->second);
   }
   Stored stored;
   if (const auto it = index_.find(
@@ -266,6 +275,7 @@ std::string LearnedStore::SerializeLocked() const {
       c.set_left(context.left);
       c.set_left2(context.left2);
       c.set_right(context.right);
+      if (context.right_end) c.set_right_end(true);
     }
     record.set_last_used_us(absl::ToUnixMicros(stored.last_used));
   }

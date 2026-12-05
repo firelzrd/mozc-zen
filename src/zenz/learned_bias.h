@@ -63,7 +63,21 @@ struct LearnedContext {
   std::string left;   // the previous segment's surface, as committed
   std::string left2;  // the surface of the segment before that
   std::string right;  // the reading that followed (hiragana)
+  // The correction was made at the end of the text (nothing followed): a
+  // context of its own, matching only an end (ctx-learn: conflicts).
+  bool right_end = false;
 };
+
+// ctx-learn (conflicting corrections): how a conflicted entry's contexts
+// are scored. score = right_weight * (chars of the common prefix of the
+// recorded right reading and the reading after the entry; an end context
+// matches an end only, as 1 char) + left_weight * (chars of the left
+// surfaces that end the text before the entry).
+struct ConflictScoring {
+  double right_weight = 1.5;
+  double left_weight = 1.0;
+};
+void SetConflictScoring(const ConflictScoring& scoring);
 
 struct LearnedEntry {
   std::string reading;  // hiragana (katakana is taken as hiragana)
@@ -211,6 +225,9 @@ class LearnedBias {
 
  private:
   std::vector<LearnedEntry> entries_;
+  // Per entry: the entries it conflicts with (same reading, one's surface
+  // is the other's original: opposite or chained corrections).
+  std::vector<std::vector<int>> conflicts_;
   // Per entry: its reading in hiragana code points.
   std::vector<std::vector<char32_t>> readings_;
   // The entries by the first character of their reading.
