@@ -715,6 +715,12 @@ void UserSegmentHistoryRewriter::Finish(const ConversionRequest& request,
     if (IsNumberSegment(segment)) {
       continue;
     }
+    // Mozc Zen: what the model showed and the user committed unchanged is
+    // not learned (ConversionRequest::IsModelOutputAsShown()).
+    if (request.IsModelOutputAsShown(segment.candidate(0).key,
+                                     segment.candidate(0).value)) {
+      continue;
+    }
     InsertTriggerKey(request, segment);
     RememberFirstCandidate(request, target_segments, i, revert_entries);
   }

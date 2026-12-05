@@ -267,6 +267,50 @@ std::vector<CommitRecord::Shown> CandidateSpans(
   return spans;
 }
 
+// Mozc Zen (zenz_learning.md §2): the spans of `record.committed` (reading,
+// surface) that are what the model showed (`record.shown`, S0) over the same
+// reading, committed unchanged, the model having written at least one of
+// their characters. The user did not choose them, so the user history does
+// not learn their content words from the commit (ConversionRequest::
+// IsModelOutputAsShown()). Spans over pieces of S0 that they cut into, and
+// spans of what Mozc alone showed, are not among them.
+std::vector<std::pair<std::string, std::string>> ModelOutputAsShown(
+    const CommitRecord& record) {
+  std::vector<std::pair<std::string, std::string>> spans;
+  size_t at = record.shown_offset;  // in characters of the reading shown
+  for (const CommitRecord::Committed& committed : record.committed) {
+    const size_t length = Util::CharsLen(committed.reading);
+    // The pieces of S0 over exactly [at, at + length).
+    std::string surface;
+    bool written = false;
+    bool aligned = false;
+    size_t begin = 0;
+    for (const CommitRecord::Shown& shown : record.shown) {
+      const size_t end = begin + Util::CharsLen(shown.reading);
+      if (begin >= at && end <= at + length && end > begin) {
+        surface += shown.surface;
+        if (shown.writer.size() == Util::CharsLen(shown.surface) &&
+            std::find(shown.writer.begin(), shown.writer.end(),
+                      live::Writer::kModel) != shown.writer.end()) {
+          written = true;
+        }
+        if (end == at + length) {
+          aligned = true;
+          break;
+        }
+      } else if (begin < at + length && end > at) {
+        break;  // a piece cut into by the span
+      }
+      begin = end;
+    }
+    if (aligned && written && surface == committed.surface) {
+      spans.emplace_back(committed.reading, committed.surface);
+    }
+    at += length;
+  }
+  return spans;
+}
+
 }  // namespace
 
 EngineConverter::EngineConverter(
@@ -353,6 +397,7 @@ bool EngineConverter::Convert(const composer::Composer& composer,
 void EngineConverter::SaveShown() {
   shown_.clear();
   shown_committed_ = 0;
+  model_output_as_shown_.clear();
   for (size_t i = 0; i < segments_.conversion_segments_size();) {
     const Segment& segment = segments_.conversion_segment(i);
     if (segment.candidates_size() == 0) {
@@ -1136,7 +1181,24 @@ void EngineConverter::Commit(const composer::Composer& composer,
                                                    .SetContextView(context)
                                                    .SetConfigView(*config_)
                                                    .Build();
-  if (!record.committed.empty()) Learn(conversion_request, std::move(record));
+  if (!record.committed.empty()) {
+    // What the model showed and the user committed unchanged: not learned as
+    // a choice (also of the segments committed before, one by one).
+    std::vector<std::pair<std::string, std::string>> as_shown =
+        std::move(model_output_as_shown_);
+    for (auto& span : ModelOutputAsShown(record)) {
+      as_shown.push_back(std::move(span));
+    }
+    Learn(conversion_request, std::move(record));
+    const ConversionRequest finish_request =
+        ConversionRequestBuilder()
+            .SetConversionRequestView(conversion_request)
+            .SetModelOutputAsShown(std::move(as_shown))
+            .Build();
+    converter_->FinishConversion(finish_request, &segments_);
+    ResetState();
+    return;
+  }
   converter_->FinishConversion(conversion_request, &segments_);
   ResetState();
 }
@@ -1197,12 +1259,14 @@ bool EngineConverter::CommitSuggestionInternal(
     }
     CommitSegmentsSize(EngineConverterInterface::SUGGESTION, context);
     DCHECK(config_);
-    const ConversionRequest conversion_request = ConversionRequestBuilder()
-                                                     .SetComposer(composer)
-                                                     .SetRequestView(*request_)
-                                                     .SetContextView(context)
-                                                     .SetConfigView(*config_)
-                                                     .Build();
+    const ConversionRequest conversion_request =
+        ConversionRequestBuilder()
+            .SetComposer(composer)
+            .SetRequestView(*request_)
+            .SetContextView(context)
+            .SetConfigView(*config_)
+            .SetModelOutputAsShown(std::move(model_output_as_shown_))
+            .Build();
     converter_->FinishConversion(conversion_request, &segments_);
     DCHECK_EQ(0, segments_.conversion_segments_size());
     ResetState();
@@ -1300,6 +1364,9 @@ void EngineConverter::CommitSegmentsInternal(const composer::Composer& composer,
     record.shown_offset = shown_committed_;
     record.committed = CommittedSpans(0, segments_to_commit);
     record.following = segments_.conversion_segment(segments_to_commit).key();
+    for (auto& span : ModelOutputAsShown(record)) {
+      model_output_as_shown_.push_back(std::move(span));
+    }
     for (size_t i = 0; i < segments_to_commit; ++i) {
       shown_committed_ += segments_.conversion_segment(i).key_len();
     }
@@ -1355,9 +1422,17 @@ void EngineConverter::CommitPreeditInternal(const composer::Composer& composer,
       use_live_conversion ? GetLiveCandidate(composer, &pending) : nullptr;
   if (live != nullptr && pending.empty()) {
     size_t consumed_key_size = 0;
+    // What live conversion shows is what the model wrote, committed as it
+    // is (ConversionRequest::IsModelOutputAsShown()).
+    const std::vector<live::Writer> writer = Writers(*live);
+    if (std::find(writer.begin(), writer.end(), live::Writer::kModel) !=
+        writer.end()) {
+      model_output_as_shown_.emplace_back(live->key, live->value);
+    }
     if (CommitSuggestionByIndex(0, composer, context, &consumed_key_size)) {
       return;
     }
+    model_output_as_shown_.clear();
     LOG(WARNING) << "Failed to commit the live conversion candidate";
   }
   const std::string key = composer.GetQueryForConversion();
@@ -1823,8 +1898,15 @@ void EngineConverter::CommitLiveBlocks(const composer::Composer& composer,
           .SetConfigView(*config_)
           .SetOptions(std::move(options))
           .Build();
+  // What the model showed and the user committed unchanged is not learned as
+  // a choice (ConversionRequest::IsModelOutputAsShown()).
+  const ConversionRequest finish_request =
+      ConversionRequestBuilder()
+          .SetConversionRequestView(conversion_request)
+          .SetModelOutputAsShown(ModelOutputAsShown(record))
+          .Build();
   Learn(conversion_request, std::move(record));
-  converter_->FinishConversion(conversion_request, &segments_);
+  converter_->FinishConversion(finish_request, &segments_);
   // FinishConversion leaves the history only: no conversion segments any
   // more, so a state that shows them (the suggestion before the commit)
   // would index past them in FillOutput (a crash of the server, seen by the
@@ -2211,6 +2293,7 @@ void EngineConverter::ResetState() {
   segment_index_ = 0;
   shown_.clear();
   shown_committed_ = 0;
+  model_output_as_shown_.clear();
   previous_suggestions_.clear();
   candidate_list_visible_ = false;
   candidate_list_.Clear();

@@ -39,6 +39,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
+#include <chrono>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -235,6 +237,10 @@ class CommitLearningTest : public testing::TestWithTempUserProfile {
     Key("ON");
   }
 
+  // The config is global: a test's incognito mode must not stay for the
+  // next ones.
+  void TearDown() override { SetConfig(config::Config()); }
+
   void SetConfig(const config::Config& config) {
     commands::Command command;
     command.mutable_input()->set_id(id_);
@@ -369,15 +375,13 @@ TEST_F(CommitLearningTest, NothingInAPasswordField) {
 // The principle of zenz_learning.md §0: what the user did not correct is
 // never learned. A correction (今 -> いま) is word-bound, so いまから is
 // still 今から; committing that as shown corrects nothing, and must not
-// bring 今 back for いま. It does: Mozc's UserHistoryPredictor learns the
-// content word of every committed segment, as shown or not
-// (InsertHistoryForConversionSegments: いま -> 今 from 今から), and its
-// results come before zenz's (and so before the learned correction) in
-// MergePredictionResults. Clearing only the predictor (CLEAR_USER_PREDICTION)
-// brings いま back; zenz's own store is untouched (one entry, no record for
-// the Enter). Disabled until that is fixed (run with
-// --gtest_also_run_disabled_tests to see it fail).
-TEST_F(CommitLearningTest, DISABLED_AnUncorrectedCommitDoesNotUndoACorrection) {
+// bring 今 back for いま. Mozc's UserHistoryPredictor learns the content
+// word of every committed segment (InsertHistoryForConversionSegments: いま
+// -> 今 from 今から) and its results come before zenz's (and so before the
+// learned correction); it does not learn the content word of what zenz
+// showed and the user committed unchanged (ConversionRequest::
+// IsModelOutputAsShown(), made by EngineConverter).
+TEST_F(CommitLearningTest, AnUncorrectedCommitDoesNotUndoACorrection) {
   model_->apply_learned_ = true;
   // いま is shown as 今; the user corrects it to いま.
   ASSERT_EQ(Preedit(Type("ima")), "今");

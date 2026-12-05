@@ -188,6 +188,24 @@ class ConversionRequest {
 
   bool IsZeroQuerySuggestion() const { return key().empty(); }
 
+  // Mozc Zen (docs/design_doc/zenz_learning.md §0, §2): the committed spans
+  // (reading, surface) that are what the supplemental model (zenz) showed,
+  // committed unchanged. What the user did not correct is not learned: the
+  // learning of Mozc (user history, segment history, boundary history)
+  // treats such a segment as an incognito commit. A segment is one when it
+  // is a part of such a span (a segment of an inner segment of the span).
+  bool IsModelOutputAsShown(absl::string_view key,
+                            absl::string_view value) const {
+    if (key.empty() || value.empty()) return false;
+    for (const auto& [k, v] : model_output_as_shown_) {
+      if (k.find(key) != std::string::npos &&
+          v.find(value) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Clients needs to check ConversionRequest::incognito_mode() instead
   // of Config::incognito_mode() or Request::is_incognito_mode(), as the
   // incognito mode can also set via Options.
@@ -264,6 +282,11 @@ class ConversionRequest {
   // Options for conversion request.
   Options options_;
 
+  // The committed (reading, surface) spans the model showed, unchanged;
+  // see IsModelOutputAsShown(). Usually empty. Not in `options_`, which is
+  // trivially copyable.
+  std::vector<std::pair<std::string, std::string>> model_output_as_shown_;
+
   // Key used for conversion.
   // This is typically a Hiragana text to be converted to Kanji words.
   std::string key_;
@@ -326,6 +349,7 @@ class ConversionRequestBuilder {
     request_.config_ = base_convreq.config_;
     request_.history_result_ = base_convreq.history_result_;
     request_.options_ = base_convreq.options_;
+    request_.model_output_as_shown_ = base_convreq.model_output_as_shown_;
     request_.key_ = base_convreq.key_;
     return *this;
   }
@@ -339,6 +363,7 @@ class ConversionRequestBuilder {
     request_.context_.set_view(*base_convreq.context_);
     request_.config_.set_view(*base_convreq.config_);
     request_.options_ = base_convreq.options_;
+    request_.model_output_as_shown_ = base_convreq.model_output_as_shown_;
     request_.key_ = base_convreq.key_;
     request_.history_result_.set_view(*base_convreq.history_result_);
     return *this;
@@ -411,6 +436,15 @@ class ConversionRequestBuilder {
   }
   ConversionRequestBuilder& SetEmptyHistoryResult() {
     return SetHistoryResultView(prediction::Result::DefaultResult());
+  }
+  // The committed (reading, surface) spans the supplemental model showed,
+  // committed unchanged (ConversionRequest::IsModelOutputAsShown()).
+  ConversionRequestBuilder& SetModelOutputAsShown(
+      std::vector<std::pair<std::string, std::string>> spans) {
+    DCHECK_LE(stage_, 2);
+    stage_ = 2;
+    request_.model_output_as_shown_ = std::move(spans);
+    return *this;
   }
   ConversionRequestBuilder& SetOptions(ConversionRequest::Options options) {
     DCHECK_LE(stage_, 2);

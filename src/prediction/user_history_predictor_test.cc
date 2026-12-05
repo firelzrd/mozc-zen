@@ -4358,6 +4358,53 @@ TEST_F(UserHistoryPredictorTest, ContentWordLearningFromInnerSegmentBoundary) {
   EXPECT_TRUE(FindCandidateByValue("行きたい", results));
 }
 
+// Mozc Zen: what the supplemental model showed and the user committed
+// unchanged is not a choice of the user: nothing of it is learned (neither
+// the content word 今 of 今から nor the whole segment), as an incognito
+// commit; what the user chose is.
+TEST_F(UserHistoryPredictorTest, ModelOutputAsShownIsNotLearned) {
+  request_.set_mixed_conversion(true);
+  constexpr absl::string_view kKey = "いまから";
+  constexpr absl::string_view kValue = "今から";
+
+  for (const bool as_shown : {false, true}) {
+    UserHistoryPredictor* predictor =
+        GetUserHistoryPredictorWithClearedHistory();
+    SegmentsProxy segments_proxy;
+    {
+      const ConversionRequest base =
+          SetUpInputForPrediction(kKey, &composer_, &segments_proxy);
+      segments_proxy.AddCandidate(0, kValue);
+      segments_proxy.PushBackInnerSegmentBoundary(0, 0, 12, 9, 6, 3);
+      std::vector<std::pair<std::string, std::string>> spans;
+      if (as_shown) spans.emplace_back(std::string(kKey), std::string(kValue));
+      const ConversionRequest convreq = ConversionRequestBuilder()
+                                            .SetConversionRequestView(base)
+                                            .SetModelOutputAsShown(spans)
+                                            .Build();
+      EXPECT_EQ(convreq.IsModelOutputAsShown(kKey, kValue), as_shown);
+      EXPECT_FALSE(convreq.IsModelOutputAsShown(kKey, "今から "));
+      predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                        kRevertId);
+    }
+
+    // The content word and the whole segment: only when the user chose it.
+    segments_proxy.Clear();
+    const ConversionRequest convreq2 =
+        SetUpInputForPrediction("い", &composer_, &segments_proxy);
+    const std::vector<Result> results = predictor->Predict(convreq2);
+    EXPECT_EQ(FindCandidateByValue("今", results).has_value(), !as_shown)
+        << "as_shown=" << as_shown;
+    segments_proxy.Clear();
+    const ConversionRequest convreq3 =
+        SetUpInputForPrediction("いまか", &composer_, &segments_proxy);
+    EXPECT_EQ(FindCandidateByValue("今から", predictor->Predict(convreq3))
+                  .has_value(),
+              !as_shown)
+        << "as_shown=" << as_shown;
+  }
+}
+
 TEST_F(UserHistoryPredictorTest, JoinedSegmentsTestMobile) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   request_test_util::FillMobileRequest(&request_);

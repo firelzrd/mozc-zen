@@ -2147,6 +2147,25 @@ void UserHistoryPredictor::MaybeRemoveUnselectedHistory(
   }
 }
 
+namespace {
+template <typename Learning>
+bool AnyModelOutputAsShown(const ConversionRequest& request,
+                           const Learning& learning_segments) {
+  for (const auto& segment : learning_segments.conversion_segments) {
+    if (request.IsModelOutputAsShown(segment.key, segment.value)) return true;
+  }
+  return false;
+}
+template <typename Learning>
+bool AllModelOutputAsShown(const ConversionRequest& request,
+                           const Learning& learning_segments) {
+  for (const auto& segment : learning_segments.conversion_segments) {
+    if (!request.IsModelOutputAsShown(segment.key, segment.value)) return false;
+  }
+  return true;
+}
+}  // namespace
+
 void UserHistoryPredictor::Finish(const ConversionRequest& request,
                                   absl::Span<const Result> results,
                                   uint32_t revert_id) {
@@ -2189,6 +2208,13 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
 
   const SegmentsForLearning learning_segments =
       MakeLearningSegments(request, results);
+
+  // What the model showed and the user committed unchanged: nothing changes
+  // (an incognito commit), see ConversionRequest::IsModelOutputAsShown().
+  if (!learning_segments.conversion_segments.empty() &&
+      AllModelOutputAsShown(request, learning_segments)) {
+    return;
+  }
 
   InsertHistory(request, learning_segments, revert_entries);
 
@@ -2393,7 +2419,8 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
     UserHistoryPredictor::RevertEntries& revert_entries) {
   // Inserts all_key/all_value.
   // We don't insert it for mobile.
-  if (learning_segments.conversion_segments.size() > 1) {
+  if (learning_segments.conversion_segments.size() > 1 &&
+      !AnyModelOutputAsShown(request, learning_segments)) {
     Insert(request, 0, 0, learning_segments.conversion_segments_key,
            learning_segments.conversion_segments_value, "",
            learning_segments.inner_segment_boundary, {},
@@ -2433,6 +2460,15 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
       this_was_seen = true;
     } else {
       this_was_seen = false;
+    }
+
+    // Mozc Zen: what the model showed and the user committed unchanged is
+    // not a choice of the user: nothing of it is learned (§0 of
+    // zenz_learning.md), as it would put back what a correction took away
+    // (今 of 今から for いま).
+    if (request.IsModelOutputAsShown(segment.key, segment.value)) {
+      prev_value = segment.value;
+      continue;
     }
 
     const bool has_content_kv = segment.content_key != segment.key &&

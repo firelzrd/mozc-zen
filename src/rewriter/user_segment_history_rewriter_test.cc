@@ -268,6 +268,36 @@ TEST_F(UserSegmentHistoryRewriterTest, IncognitoModeTest) {
   }
 }
 
+// Mozc Zen: what the model showed and the user committed unchanged is not
+// learned (ConversionRequest::IsModelOutputAsShown()); what the user chose is.
+TEST_F(UserSegmentHistoryRewriterTest, ModelOutputAsShownIsNotLearned) {
+  Segments segments;
+  std::unique_ptr<UserSegmentHistoryRewriter> rewriter(
+      CreateUserSegmentHistoryRewriter());
+  for (const bool as_shown : {true, false}) {
+    rewriter->Clear();
+    InitSegments(&segments, 1);
+    segments.mutable_segment(0)->move_candidate(2, 0);
+    converter::Candidate* c = segments.mutable_segment(0)->mutable_candidate(0);
+    c->attributes |= converter::Attribute::RERANKED;
+    c->key = "segment0";
+    segments.mutable_segment(0)->set_segment_type(Segment::FIXED_VALUE);
+    std::vector<std::pair<std::string, std::string>> spans;
+    if (as_shown) spans.emplace_back("segment0", c->value);
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetConfig(*config_)
+                                          .SetRequest(*request_)
+                                          .SetModelOutputAsShown(spans)
+                                          .Build();
+    rewriter->Finish(convreq, segments);
+    InitSegments(&segments, 1);
+    rewriter->Rewrite(CreateConversionRequest(), &segments);
+    EXPECT_EQ(segments.segment(0).candidate(0).value,
+              as_shown ? "candidate0" : "candidate2")
+        << "as_shown=" << as_shown;
+  }
+}
+
 TEST_F(UserSegmentHistoryRewriterTest, ConfigTest) {
   Segments segments;
   std::unique_ptr<UserSegmentHistoryRewriter> rewriter(

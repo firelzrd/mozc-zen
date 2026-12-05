@@ -189,6 +189,18 @@ void UserBoundaryHistoryRewriter::Finish(const ConversionRequest& request,
   }
 
   if (segments.resized()) {
+    // Mozc Zen: what the model showed and the user committed unchanged is
+    // not learned (ConversionRequest::IsModelOutputAsShown()).
+    bool all_as_shown = segments.conversion_segments_size() > 0;
+    for (const Segment& segment : segments.conversion_segments()) {
+      if (segment.candidates_size() == 0 ||
+          !request.IsModelOutputAsShown(segment.candidate(0).key,
+                                        segment.candidate(0).value)) {
+        all_as_shown = false;
+        break;
+      }
+    }
+    if (all_as_shown) return;
     Insert(request, segments);
   }
 }

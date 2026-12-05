@@ -40,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/string_view.h"
@@ -515,6 +516,10 @@ class EngineConverter : public EngineConverterInterface,
   // (CommitFirstSegment and the like); empty when not converting.
   std::vector<CommitRecord::Shown> shown_;
   size_t shown_committed_ = 0;
+  // Of the segments committed one by one so far: the (reading, surface)
+  // spans the model showed and the user committed unchanged
+  // (ConversionRequest::IsModelOutputAsShown()).
+  std::vector<std::pair<std::string, std::string>> model_output_as_shown_;
 
   // Mutable values of |config_|.  These values may be changed temporarily per
   // session.
