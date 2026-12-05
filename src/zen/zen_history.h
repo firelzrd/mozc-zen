@@ -55,6 +55,14 @@ bool RequestClearHistory(const std::string& profile_dir);
 // Whether a request is waiting in `profile_dir`.
 bool ClearHistoryRequested(const std::string& profile_dir);
 
+// The same for Mozc's own history only (the user history, segment history
+// and boundary history): zenz's learning (zen_learning.db, the corrections
+// of the user) is kept. Used by the update that clears what 1.3.1 and older
+// learned wrongly (zen_migration.cc). A separate request, applied by
+// ApplyClearMozcHistoryRequest.
+bool RequestClearMozcHistory(const std::string& profile_dir);
+bool ClearMozcHistoryRequested(const std::string& profile_dir);
+
 // The engine: if a request is waiting in `profile_dir`, takes it, calls
 // `clear` and, when that returns true, drops the request; returns whether
 // the history was cleared. A request made while `clear` runs is kept for the
@@ -62,6 +70,9 @@ bool ClearHistoryRequested(const std::string& profile_dir);
 // tried again on the next call.
 bool ApplyClearHistoryRequest(const std::string& profile_dir,
                               const std::function<bool()>& clear);
+
+bool ApplyClearMozcHistoryRequest(const std::string& profile_dir,
+                                  const std::function<bool()>& clear);
 
 }  // namespace zen
 }  // namespace mozc

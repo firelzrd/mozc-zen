@@ -318,6 +318,11 @@ TEST_F(ZenzSwitcherTest, TheHooksGoToTheLearning) {
   switcher.ClearHistoryEntry("きかい", "機械");
   ASSERT_EQ(learning.store().GetSnapshot().entries.size(), 1);
   EXPECT_EQ(learning.store().GetSnapshot().entries[0].surface, "意志");
+  // Clearing Mozc's history only: zenz's learning is kept.
+  switcher.SetKeepLearningOnClear(true);
+  switcher.ClearUserHistory();
+  EXPECT_EQ(learning.store().GetSnapshot().entries.size(), 1);
+  switcher.SetKeepLearningOnClear(false);
   switcher.ClearUserHistory();
   EXPECT_TRUE(learning.store().GetSnapshot().entries.empty());
 

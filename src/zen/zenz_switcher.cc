@@ -192,7 +192,12 @@ void ZenzSwitcher::SetLearning(std::unique_ptr<ZenLearning> learning) {
 }
 
 void ZenzSwitcher::ClearUserHistory() {
+  if (keep_learning_on_clear_.load()) return;
   if (learning_ != nullptr) learning_->Clear();
+}
+
+void ZenzSwitcher::SetKeepLearningOnClear(bool keep) {
+  keep_learning_on_clear_.store(keep);
 }
 
 void ZenzSwitcher::ClearHistoryEntry(absl::string_view key,

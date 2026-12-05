@@ -44,6 +44,7 @@
 #include "absl/status/status.h"
 #include "base/file_util.h"
 #include "protocol/config.pb.h"
+#include "zen/zen_history.h"
 
 #ifdef _WIN32
 #include "base/win32/wide_char.h"
@@ -184,6 +185,36 @@ bool ResetOldAutoCommitChars(const MigrationContext& context) {
   return true;
 }
 
+// 1.3.1 and older learned, in Mozc's user history, the content word of
+// every committed segment, also of what zenz showed and the user did not
+// change (今 of 今から), which put back what a correction took away
+// (いま; zenz_learning.md §0). Mozc's history (the user history, segment
+// history and boundary history) is cleared once, and nothing else: zenz's
+// own learning (zen_learning.db, the corrections of the user), the user
+// dictionary and the settings are kept.
+//
+// On Linux the engine runs inside the input method, which keeps the history
+// in memory and alone writes its files (also in another session of the
+// user): the request is left for it (zen_history.h), applied when an input
+// field next gets the focus.
+bool ClearMozcHistoryRequestOf131(const MigrationContext& context) {
+  return RequestClearMozcHistory(context.zen_dir);
+}
+
+// The same on Windows: the server, which holds the process mutex, has not
+// loaded the history yet, so its files can go.
+bool ClearMozcHistoryFilesOf131(const MigrationContext& context) {
+  bool ok = true;
+  for (const char* name : {"history.db", "segment.db", "boundary.db"}) {
+    std::error_code ec;
+    sfs::remove(Utf8Path(context.zen_dir) / name, ec);  // not there: fine
+    if (ec) {
+      LOG(ERROR) << "cannot remove " << name << ": " << ec.message();
+      ok = false;
+    }
+  }
+  return ok;
+}
 }  // namespace
 
 int CompareVersions(std::string_view a, std::string_view b) {
@@ -203,6 +234,10 @@ std::span<const MigrationStep> MigrationSteps() {
            CopyLinkOf100},
           {"auto_commit_chars 80 of 1.1.0 and older", "1.2.0", kAllPlatforms,
            ResetOldAutoCommitChars},
+          {"Mozc history of 1.3.1 and older: request to clear it", "1.3.2",
+           kLinux, ClearMozcHistoryRequestOf131},
+          {"Mozc history of 1.3.1 and older: files cleared", "1.3.2",
+           kWindows, ClearMozcHistoryFilesOf131},
       };
   return *kSteps;
 }

@@ -312,19 +312,32 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
   return handler;
 }
 
+namespace {
+bool ClearMozcAndZenz(SessionHandler& handler) {
+  bool ok = true;
+  for (const commands::Input::CommandType type :
+       {commands::Input::CLEAR_USER_HISTORY,
+        commands::Input::CLEAR_USER_PREDICTION}) {
+    commands::Command command;
+    command.mutable_input()->set_type(type);
+    ok &= handler.EvalCommand(&command);
+  }
+  return ok;
+}
+}  // namespace
+
 bool ClearHistoryIfRequested(SessionHandler& handler) {
-  return ApplyClearHistoryRequest(
-      SystemUtil::GetUserProfileDirectory(), [&handler] {
-        bool ok = true;
-        for (const commands::Input::CommandType type :
-             {commands::Input::CLEAR_USER_HISTORY,
-              commands::Input::CLEAR_USER_PREDICTION}) {
-          commands::Command command;
-          command.mutable_input()->set_type(type);
-          ok &= handler.EvalCommand(&command);
-        }
-        return ok;
-      });
+  const std::string profile = SystemUtil::GetUserProfileDirectory();
+  const bool all = ApplyClearHistoryRequest(
+      profile, [&handler] { return ClearMozcAndZenz(handler); });
+  // Mozc's history only: zenz's learning is kept.
+  const bool mozc = ApplyClearMozcHistoryRequest(profile, [&handler] {
+    if (g_zenz != nullptr) g_zenz->SetKeepLearningOnClear(true);
+    const bool ok = ClearMozcAndZenz(handler);
+    if (g_zenz != nullptr) g_zenz->SetKeepLearningOnClear(false);
+    return ok;
+  });
+  return all || mozc;
 }
 
 ZenzSwitcher* Zenz() { return g_zenz; }

@@ -49,13 +49,15 @@ namespace sfs = std::filesystem;
 // and is applying.
 constexpr char kRequestFile[] = "clear_history_request";
 constexpr char kTakenFile[] = "clear_history_request.taken";
+// The same for Mozc's history only.
+constexpr char kMozcRequestFile[] = "clear_mozc_history_request";
+constexpr char kMozcTakenFile[] = "clear_mozc_history_request.taken";
 
-}  // namespace
-
-bool RequestClearHistory(const std::string& profile_dir) {
-  const sfs::path path = sfs::path(profile_dir) / kRequestFile;
+bool WriteRequest(const std::string& profile_dir, const char* name,
+                  const char* content) {
+  const sfs::path path = sfs::path(profile_dir) / name;
   std::ofstream out(path, std::ios::trunc);
-  out << "clear the conversion and prediction history\n";
+  out << content;
   out.close();
   if (!out) {
     LOG(ERROR) << "cannot write " << path;
@@ -64,16 +66,17 @@ bool RequestClearHistory(const std::string& profile_dir) {
   return true;
 }
 
-bool ClearHistoryRequested(const std::string& profile_dir) {
+bool Requested(const std::string& profile_dir, const char* request,
+               const char* taken) {
   std::error_code ec;
-  return sfs::exists(sfs::path(profile_dir) / kRequestFile, ec) ||
-         sfs::exists(sfs::path(profile_dir) / kTakenFile, ec);
+  return sfs::exists(sfs::path(profile_dir) / request, ec) ||
+         sfs::exists(sfs::path(profile_dir) / taken, ec);
 }
 
-bool ApplyClearHistoryRequest(const std::string& profile_dir,
-                              const std::function<bool()>& clear) {
-  const sfs::path request = sfs::path(profile_dir) / kRequestFile;
-  const sfs::path taken = sfs::path(profile_dir) / kTakenFile;
+bool Apply(const std::string& profile_dir, const char* request_name,
+           const char* taken_name, const std::function<bool()>& clear) {
+  const sfs::path request = sfs::path(profile_dir) / request_name;
+  const sfs::path taken = sfs::path(profile_dir) / taken_name;
   std::error_code ec;
   // Taken under another name first (atomically): a request written again
   // meanwhile is a new one, not removed with this one.
@@ -95,8 +98,38 @@ bool ApplyClearHistoryRequest(const std::string& profile_dir,
   if (ec) {
     LOG(ERROR) << "cannot remove " << taken << ": " << ec.message();
   }
-  LOG(INFO) << "history cleared as the settings tool asked";
+  LOG(INFO) << "history cleared as asked";
   return true;
+}
+
+}  // namespace
+
+bool RequestClearHistory(const std::string& profile_dir) {
+  return WriteRequest(profile_dir, kRequestFile,
+                      "clear the conversion and prediction history\n");
+}
+
+bool ClearHistoryRequested(const std::string& profile_dir) {
+  return Requested(profile_dir, kRequestFile, kTakenFile);
+}
+
+bool ApplyClearHistoryRequest(const std::string& profile_dir,
+                              const std::function<bool()>& clear) {
+  return Apply(profile_dir, kRequestFile, kTakenFile, clear);
+}
+
+bool RequestClearMozcHistory(const std::string& profile_dir) {
+  return WriteRequest(profile_dir, kMozcRequestFile,
+                      "clear Mozc's history, keep zenz's learning\n");
+}
+
+bool ClearMozcHistoryRequested(const std::string& profile_dir) {
+  return Requested(profile_dir, kMozcRequestFile, kMozcTakenFile);
+}
+
+bool ApplyClearMozcHistoryRequest(const std::string& profile_dir,
+                                  const std::function<bool()>& clear) {
+  return Apply(profile_dir, kMozcRequestFile, kMozcTakenFile, clear);
 }
 
 }  // namespace zen

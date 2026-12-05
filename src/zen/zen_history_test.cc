@@ -116,6 +116,31 @@ TEST_F(ZenHistoryTest, ARequestMadeWhileClearingIsKeptForTheNextCall) {
   EXPECT_FALSE(ClearHistoryRequested(dir()));
 }
 
+TEST_F(ZenHistoryTest, MozcHistoryOnlyIsARequestOfItsOwn) {
+  ASSERT_TRUE(RequestClearMozcHistory(dir()));
+  EXPECT_TRUE(ClearMozcHistoryRequested(dir()));
+  // Not the request that clears zenz's learning too.
+  EXPECT_FALSE(ClearHistoryRequested(dir()));
+  int all = 0;
+  EXPECT_FALSE(ApplyClearHistoryRequest(dir(), [&] {
+    ++all;
+    return true;
+  }));
+  EXPECT_EQ(all, 0);
+  int mozc = 0;
+  EXPECT_TRUE(ApplyClearMozcHistoryRequest(dir(), [&] {
+    ++mozc;
+    return true;
+  }));
+  EXPECT_EQ(mozc, 1);
+  EXPECT_FALSE(ClearMozcHistoryRequested(dir()));
+  EXPECT_TRUE(sfs::is_empty(dir()));
+  // And a failed one is tried again.
+  ASSERT_TRUE(RequestClearMozcHistory(dir()));
+  EXPECT_FALSE(ApplyClearMozcHistoryRequest(dir(), [] { return false; }));
+  EXPECT_TRUE(ClearMozcHistoryRequested(dir()));
+}
+
 TEST_F(ZenHistoryTest, NoRequestWithoutTheProfile) {
   EXPECT_FALSE(RequestClearHistory((sfs::path(dir()) / "missing").string()));
 }

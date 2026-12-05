@@ -125,6 +125,9 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   bool IsBackgroundBusy() const override;
   // The learning's (none: nothing).
   void ClearUserHistory() override;
+  // While set, ClearUserHistory() leaves zenz's own learning (the
+  // corrections of the user) alone: clearing Mozc's history only.
+  void SetKeepLearningOnClear(bool keep);
   void ClearHistoryEntry(absl::string_view key,
                          absl::string_view value) override;
   void UserDictionaryReloading() override;
@@ -147,6 +150,7 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   const dictionary::DictionaryInterface* dictionary_ = nullptr;
   std::shared_ptr<const zenz::LearnedBias> learned_bias_;
   std::atomic<uint64_t> installs_ = 0;
+  std::atomic<bool> keep_learning_on_clear_ = false;
   const ReleaseNpu release_npu_;
   EngineReloader<ZenzEngineSettings, Model> reloader_;
   // Last: its thread, which sets the learned bias, stops first.

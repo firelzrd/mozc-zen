@@ -28,6 +28,7 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
+#include "zen/zen_history.h"
 #include "zen/zen_migration.h"
 
 #include <filesystem>
@@ -86,11 +87,15 @@ TEST(AppliesTest, NeverAtTheRecordedVersion) {
 
 TEST(MigrationStepsTest, TheSteps) {
   const auto steps = MigrationSteps();
-  ASSERT_EQ(steps.size(), 2u);
+  ASSERT_EQ(steps.size(), 4u);
   EXPECT_EQ(steps[0].before, "1.1.0");  // the link of 1.0.0
   EXPECT_EQ(steps[0].platforms, kLinux);
   EXPECT_EQ(steps[1].before, "1.2.0");  // auto_commit_chars
   EXPECT_EQ(steps[1].platforms, kAllPlatforms);
+  EXPECT_EQ(steps[2].before, "1.3.2");  // the learning of 1.3.1 and older
+  EXPECT_EQ(steps[2].platforms, kLinux);
+  EXPECT_EQ(steps[3].before, "1.3.2");
+  EXPECT_EQ(steps[3].platforms, kWindows);
 }
 
 class ZenMigrationTest : public ::testing::Test {
@@ -308,6 +313,80 @@ TEST_F(WindowsMigrationTest, Utf8Paths) {
   std::ifstream in(dir / "config1.db", std::ios::binary);
   ASSERT_TRUE(config.ParseFromIstream(&in));
   EXPECT_FALSE(config.zen_config().has_auto_commit_chars());
+}
+
+
+// Mozc's history of 1.3.1 and older is cleared once (zen_migration.cc);
+// zenz's learning, the user dictionary and the settings are kept.
+class LearningResetTest : public ZenMigrationTest {
+ protected:
+  void Touch(const char* name) { std::ofstream(zen_dir() / name) << "x"; }
+  bool Exists(const char* name) const { return sfs::exists(zen_dir() / name); }
+  bool Run(Platforms platform, const std::string& version = "1.3.2") {
+    return RunMigrations(context(), version, MigrationSteps(), platform);
+  }
+  bool MozcRequested() const {
+    return ClearMozcHistoryRequested(zen_dir().string());
+  }
+};
+
+TEST_F(LearningResetTest, LinuxLeavesARequestForMozcHistoryOnly) {
+  SetLastVersion("1.3.1");
+  Touch("zen_learning.db");
+  EXPECT_TRUE(Run(kLinux));
+  EXPECT_TRUE(MozcRequested());
+  // Not the request that clears zenz's learning too.
+  EXPECT_FALSE(ClearHistoryRequested(zen_dir().string()));
+  EXPECT_TRUE(Exists("zen_learning.db"));
+  EXPECT_EQ(last_version(), "1.3.2");
+}
+
+TEST_F(LearningResetTest, LinuxOnlyOnce) {
+  SetLastVersion("1.3.1");
+  ASSERT_TRUE(Run(kLinux));
+  // The engine took it; the next start asks nothing.
+  sfs::remove(zen_dir() / "clear_mozc_history_request");
+  EXPECT_TRUE(Run(kLinux));
+  EXPECT_FALSE(MozcRequested());
+  // Also not for a later version.
+  EXPECT_TRUE(Run(kLinux, "1.4.0"));
+  EXPECT_FALSE(MozcRequested());
+}
+
+TEST_F(LearningResetTest, NotForAProfileAfterThat) {
+  SetLastVersion("1.3.2");
+  EXPECT_TRUE(Run(kLinux, "1.4.0"));
+  EXPECT_FALSE(MozcRequested());
+  EXPECT_TRUE(Run(kWindows, "1.4.0"));
+}
+
+TEST_F(LearningResetTest, WindowsRemovesMozcHistoryFilesOnly) {
+  SetLastVersion("1.3.0");
+  for (const char* name : {"history.db", "segment.db", "boundary.db",
+                           "zen_learning.db", "config1.db",
+                           "user_dictionary.db"}) {
+    Touch(name);
+  }
+  EXPECT_TRUE(Run(kWindows));
+  EXPECT_FALSE(Exists("history.db"));
+  EXPECT_FALSE(Exists("segment.db"));
+  EXPECT_FALSE(Exists("boundary.db"));
+  // zenz's learning, the settings and the user dictionary are kept.
+  EXPECT_TRUE(Exists("zen_learning.db"));
+  EXPECT_TRUE(Exists("config1.db"));
+  EXPECT_TRUE(Exists("user_dictionary.db"));
+  EXPECT_EQ(last_version(), "1.3.2");
+}
+
+TEST_F(LearningResetTest, WindowsOnlyOnceAndSafeWithoutFiles) {
+  // No record (1.0.0, 1.1.0): and no files yet.
+  EXPECT_TRUE(Run(kWindows));
+  // Learned since; the next start keeps it.
+  Touch("history.db");
+  Touch("zen_learning.db");
+  EXPECT_TRUE(Run(kWindows));
+  EXPECT_TRUE(Exists("history.db"));
+  EXPECT_TRUE(Exists("zen_learning.db"));
 }
 
 }  // namespace
