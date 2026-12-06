@@ -1905,11 +1905,6 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
   return spans;
 }
 
-bool EngineConverter::IsSingleBlock() const {
-  return CheckState(PREDICTION | CONVERSION) &&
-         segments_.conversion_segments_size() == 1;
-}
-
 std::string EngineConverter::GetPredictionReading() const {
   if (!CheckState(PREDICTION) || segments_.conversion_segments_size() != 1) {
     return "";

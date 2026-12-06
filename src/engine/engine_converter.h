@@ -232,7 +232,6 @@ class EngineConverter : public EngineConverterInterface,
       const composer::Composer& composer) const override;
   std::vector<live::Span> GetLiveShownFirst(
       const composer::Composer& composer) const override;
-  bool IsSingleBlock() const override;
   std::string GetPredictionReading() const override;
   void CommitLiveBlocks(const composer::Composer& composer,
                         const commands::Context& context,

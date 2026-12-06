@@ -2809,11 +2809,9 @@ bool Session::LiveStartCut(commands::Command* command, bool from_end,
 
 bool Session::SegmentFocusRight(commands::Command* command) {
   if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
-    // A whole-sentence candidate (Space) or a prediction (Tab) is one block:
-    // moving between the blocks has nowhere to go, so the cut starts, from
-    // what is chosen (docs/design_doc/live_editor.md).
-    const bool cut = context_->converter().IsSingleBlock();
-    return live().Enter(command, cut, +1);
+    // What is chosen (Space, Tab) is entered by its own blocks: the first
+    // (right) or the last (left) is focused (live_editor.md §9).
+    return live().Enter(command, /*cut=*/false, +1);
   }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
@@ -2839,11 +2837,9 @@ bool Session::SegmentFocusLast(commands::Command* command) {
 
 bool Session::SegmentFocusLeft(commands::Command* command) {
   if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
-    // A whole-sentence candidate (Space) or a prediction (Tab) is one block:
-    // moving between the blocks has nowhere to go, so the cut starts, from
-    // what is chosen (docs/design_doc/live_editor.md).
-    const bool cut = context_->converter().IsSingleBlock();
-    return live().Enter(command, cut, -1);
+    // What is chosen (Space, Tab) is entered by its own blocks: the first
+    // (right) or the last (left) is focused (live_editor.md §9).
+    return live().Enter(command, /*cut=*/false, -1);
   }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
