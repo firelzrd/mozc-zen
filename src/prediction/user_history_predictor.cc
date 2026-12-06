@@ -2187,14 +2187,6 @@ void UserHistoryPredictor::MaybeRemoveUnselectedHistory(
 
 namespace {
 template <typename Learning>
-bool AnyModelOutputAsShown(const ConversionRequest& request,
-                           const Learning& learning_segments) {
-  for (const auto& segment : learning_segments.conversion_segments) {
-    if (request.IsModelOutputAsShown(segment.key, segment.value)) return true;
-  }
-  return false;
-}
-template <typename Learning>
 bool AllModelOutputAsShown(const ConversionRequest& request,
                            const Learning& learning_segments) {
   for (const auto& segment : learning_segments.conversion_segments) {
@@ -2523,17 +2515,11 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
     const ConversionRequest& request, uint64_t last_access_time,
     const SegmentsForLearning& learning_segments,
     UserHistoryPredictor::RevertEntries& revert_entries) {
-  // Inserts all_key/all_value.
-  // We don't insert it for mobile.
-  if (learning_segments.conversion_segments.size() > 1 &&
-      !AnyModelOutputAsShown(request, learning_segments)) {
-    Insert(request, 0, 0, learning_segments.conversion_segments_key,
-           learning_segments.conversion_segments_value, "",
-           learning_segments.inner_segment_boundary, {},
-           learning_segments.allow_partial_match, /* allow_partial_match */
-           last_access_time, revert_entries);
-  }
-
+  // Mozc Zen: the sentence (all_key/all_value) is not an entry of its own, for
+  // what the user chose as for what the model wrote. A sentence in the Tab
+  // list fills the screen and shows to anyone who looks what the user
+  // usually types; the segments, linked one to the next, are what is
+  // predicted (prediction_history.md section 2.3).
   absl::flat_hash_set<std::vector<uint64_t>> seen;
   bool this_was_seen = false;
   absl::string_view prev_value =
