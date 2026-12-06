@@ -151,6 +151,21 @@ TEST_F(LearnedStoreTest, TheLeastRecentlyRecordedGoPastTheCap) {
   EXPECT_EQ(entries.back().reading, "あたらしい");
 }
 
+TEST_F(LearnedStoreTest, ACorrectionOfAReadingTheGateLeftIsNotTriggered) {
+  // The trigger waits for the model to write the original; where the
+  // original was only the reading the confidence gate left, it did not.
+  LearnedStore store("");
+  constexpr Classified kOrthographic = {LearnedKind::kOrthographic, true};
+  store.Record(Fix("かんじ", "かんじ", "漢字"), kOrthographic);
+  Correction gated = Fix("きかい", "きかい", "機械");
+  gated.unconverted = true;
+  store.Record(gated, kOrthographic);
+  const std::vector<LearnedEntry> entries = store.GetSnapshot().entries;
+  ASSERT_EQ(entries.size(), 2);
+  EXPECT_TRUE(entries[0].triggered);
+  EXPECT_FALSE(entries[1].triggered);
+}
+
 TEST_F(LearnedStoreTest, DeleteSurface) {
   LearnedStore store("");
   store.Record(Fix("きかい", "機会", "機械"), kHomophone);

@@ -229,7 +229,10 @@ void LearnedStore::Record(const Correction& correction,
   }
   LearnedEntry& entry = stored.entry;
   entry.kind = classified.kind;
-  entry.triggered = classified.triggered;
+  // The trigger asks whether the model would write the original; a reading
+  // the gate left in kana is not what it would write (感じ or かんじ, and the
+  // user's 漢字), so there is nothing to wait for.
+  entry.triggered = classified.triggered && !correction.unconverted;
   // The same correction in the same context again: the output was still
   // wrong, which counts (§5); a new context starts at 1 and never touches
   // another's count.

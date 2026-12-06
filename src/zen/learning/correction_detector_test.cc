@@ -205,7 +205,8 @@ TEST(CorrectionDetectorTest, NothingWhereACharacterIsNotTheModels) {
   EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 
   // Not the model's next to it: only the span that touches it is left out.
-  record.shown = {Shown("きかいを", "機会を"), Shown("とめる", "とめる", false)};
+  record.shown = {Shown("きかいを", "機会を"),
+                  Shown("とめる", "トメル", /*model=*/false)};
   record.committed = {Committed("きかいを", "機械を"),
                       Committed("とめる", "止める")};
   EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 ||をとめる"}));
@@ -308,6 +309,64 @@ TEST(CorrectionDetectorTest, AWordCorrectedBeforeAnotherOfKanjiIsFound) {
   unknown.shown = {Shown("あおぞら", "青空")};
   unknown.committed = {Committed("あお", "蒼"), Committed("ぞら", "ぞら", false)};
   EXPECT_TRUE(Texts(unknown).empty());
+}
+
+TEST(CorrectionDetectorTest, AReadingTheGateLeftInKanaIsCorrected) {
+  // XSmall: かな漢字 shown as かなかんじ (the confidence gate: the beam did
+  // not agree), the rest the model's; the user commits the whole as the
+  // candidate かな漢字変換. What he corrects is the model's hesitation: the
+  // correction is there, and the model never wrote the original.
+  CommitRecord record;
+  record.shown = {Shown("らいぶ", "ライブ"),
+                  Shown("かなかんじ", "かなかんじ", /*model=*/false),
+                  Shown("へんかん", "変換")};
+  record.committed = {Committed("らいぶ", "ライブ"),
+                      Committed("かなかんじへんかん", "かな漢字変換")};
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1);
+  EXPECT_EQ(Text(corrections[0]), "かなかんじへんかん かなかんじ変換>かな漢字変換 |ライブ|");
+  EXPECT_TRUE(corrections[0].unconverted);
+
+  // The same span written by the model in kana is the model's own: no flag.
+  record.shown[1] = Shown("かなかんじ", "かなかんじ");
+  const std::vector<Correction> written =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(written.size(), 1);
+  EXPECT_FALSE(written[0].unconverted);
+
+  // Not a reading left as it is: kanji of another's (Mozc's, a user
+  // dictionary word's) are not the model's to be corrected.
+  record.shown[1] = Shown("かなかんじ", "仮名漢字", /*model=*/false);
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
+}
+
+TEST(CorrectionDetectorTest, ACandidateOfTheWholeAcrossAWordShownAsOne) {
+  // Small: 自動化な漢字変換 shown as one span (the alignment cannot cut the
+  // run of kanji), the candidate chosen from the list of the whole is cut
+  // by Mozc's segments じどう|かなかんじ|へんかん. The spans that end the
+  // same as what was shown are context, the rest is the correction.
+  CommitRecord record;
+  record.shown = {Shown("AIに", "AIに"), Shown("よる", "よる"),
+                  Shown("じどうかなかんじへんかん", "自動化な漢字変換")};
+  record.committed = {Committed("AIに", "AIに"), Committed("よる", "よる"),
+                      Committed("じどう", "自動"),
+                      Committed("かなかんじ", "かな漢字"),
+                      Committed("へんかん", "変換")};
+  EXPECT_EQ(Texts(record), Texts_({"かなかんじ 化な漢字>かな漢字 よる|自動|へんかん"}));
+
+  // One of them not chosen (the editor's kana of a cut inside a run of
+  // kanji): nothing of it.
+  record.committed[3].chosen = false;
+  EXPECT_TRUE(Texts(record).empty());
+
+  // Nothing the same at the ends: all of it.
+  record.committed = {Committed("AIに", "AIに"), Committed("よる", "よる"),
+                      Committed("じどう", "事同"),
+                      Committed("かなかんじ", "かな漢字"),
+                      Committed("へんかん", "返還")};
+  EXPECT_EQ(Texts(record),
+            Texts_({"じどうかなかんじへんかん 自動化な漢字変換>事同かな漢字返還 AIに|よる|"}));
 }
 
 TEST(CorrectionDetectorTest, AnAcceptedOutputIsNoCorrectionAndSoNeverCounts) {

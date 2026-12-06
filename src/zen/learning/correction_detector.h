@@ -46,7 +46,14 @@ namespace mozc::zen {
 // compared with the part of what was shown over the same reading (S0 cut
 // at the committed spans' boundaries by reading_alignment's AlignToSpans):
 //  - nothing where it cannot be cut there (a character of S0 across a
-//    boundary), nor where a character of that part is not the model's;
+//    boundary), nor where a character of that part is not the model's.
+//    But where several characters of S0 (自動化な漢字変換 of じどう|
+//    かなかんじ|へんかん) have the boundaries of spans the user chose
+//    (all of them) inside, the spans are one: the part of them that is the
+//    same as S0 at the start and the end (自動, 変換) is left out for the
+//    context, the rest (化な漢字 > かな漢字) is the correction. A reading
+//    the confidence gate left as it is (shown = reading) is the model's
+//    (Correction::unconverted);
 //  - a correction where the surfaces differ: the longest run of function
 //    words (zenz::IsFunctionWordsOnly) both end with that the reading ends
 //    with too is dropped (機会を / 機械を: きかい, 機会 -> 機械) where a

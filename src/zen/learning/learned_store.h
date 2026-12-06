@@ -76,6 +76,10 @@ struct Correction {
   std::string reading;   // hiragana
   std::string original;  // what zenz wrote (S0's span)
   std::string chosen;    // what was committed
+  // The original is a reading the confidence gate left in kana (not what
+  // the model would write there: it was not sure): the entry does not wait
+  // for the model to write it (not triggered).
+  bool unconverted = false;
   zenz::LearnedContext context;
   // The POS of (reading, chosen) in the dictionaries (LookupLid); nullopt:
   // in none.
