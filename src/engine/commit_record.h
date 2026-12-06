@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "live/live_editor.h"
+#include "zenz/applied_unit.h"
 
 namespace mozc::engine {
 
@@ -58,6 +59,9 @@ struct CommitRecord {
     // One per character of `surface`. Of another length (e.g. empty): none
     // was the model's (live::Writer::kOther).
     std::vector<live::Writer> writer;
+    // What a learned surface wrote each character of `surface` by (null:
+    // none did; zenz::AppliedUnit). Of another length (e.g. empty): none.
+    std::vector<zenz::AppliedRef> applied;
   };
   // A span of what was committed: a segment or a block.
   struct Committed {

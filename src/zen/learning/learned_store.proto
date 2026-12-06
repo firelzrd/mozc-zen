@@ -65,6 +65,11 @@ message LearnedRecord {
     // measured (a file written before), the bonus is the least one.
     optional double gap = 6;
     optional uint64 gap_model = 7;
+    // How many times the output of this entry came out where this context
+    // matched and the user committed something else for it (the evidence
+    // against it; zenz::LearnedContext::losses). At most
+    // LearnedStore::kMaxCount.
+    optional uint32 losses = 8;
   }
 
   // The key.

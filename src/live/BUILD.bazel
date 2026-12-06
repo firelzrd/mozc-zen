@@ -38,6 +38,7 @@ mozc_cc_library(
     hdrs = ["live_editor.h"],
     deps = [
         "//base:util",
+        "//zenz:applied_unit",
         "@com_google_absl//absl/strings",
     ],
 )

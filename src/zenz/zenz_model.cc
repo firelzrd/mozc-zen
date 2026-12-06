@@ -1268,10 +1268,11 @@ std::vector<ZenzModel::Candidate> ZenzModel::Impl::BeamResults(
     if (value.empty()) continue;
     Candidate c{std::move(value), b.lp};
     if (b.tracker) {
-      const std::vector<bool>& learned = b.tracker->LearnedChars();
-      if (learned.size() == Util::CharsLen(c.value) &&
-          std::find(learned.begin(), learned.end(), true) != learned.end()) {
-        c.learned = learned;
+      const std::vector<AppliedRef>& applied = b.tracker->Applied();
+      if (applied.size() == Util::CharsLen(c.value) &&
+          std::any_of(applied.begin(), applied.end(),
+                      [](const AppliedRef& a) { return a != nullptr; })) {
+        c.applied = applied;
       }
     }
     results.push_back(std::move(c));
@@ -1668,10 +1669,11 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   // same for this input every time, as an input that is too long.
   if (result.value.empty()) result.refused = true;
   if (tracker) {
-    const std::vector<bool>& learned = tracker->LearnedChars();
-    if (learned.size() == result.char_probs.size() &&
-        std::find(learned.begin(), learned.end(), true) != learned.end()) {
-      result.learned = learned;
+    const std::vector<AppliedRef>& applied = tracker->Applied();
+    if (applied.size() == result.char_probs.size() &&
+        std::any_of(applied.begin(), applied.end(),
+                    [](const AppliedRef& a) { return a != nullptr; })) {
+      result.applied = applied;
     }
   }
   m.last_result = result;

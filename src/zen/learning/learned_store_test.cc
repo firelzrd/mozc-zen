@@ -319,6 +319,91 @@ TEST_F(LearnedStoreTest, PersistenceRoundTrip) {
   EXPECT_EQ(store.GetSnapshot().entries.front().surface, "こと");
 }
 
+TEST_F(LearnedStoreTest, TheLossesAreKeptInTheFile) {
+  {
+    LearnedStoreData data;
+    data.set_version(LearnedStore::kVersion);
+    LearnedRecord& record = *data.add_records();
+    record.set_reading("いま");
+    record.set_original("今");
+    record.set_surface("いま");
+    record.set_kind(LearnedRecord::HOMOPHONE);
+    LearnedRecord::Context& context = *record.add_contexts();
+    context.set_left("a");
+    context.set_losses(2);
+    ASSERT_OK(FileUtil::SetContents(path_, data.SerializeAsString()));
+  }
+  {
+    LearnedStore store(path_);
+    ASSERT_EQ(store.GetSnapshot().entries.size(), 1);
+    EXPECT_EQ(store.GetSnapshot().entries[0].contexts[0].losses, 2);
+    // Written again with a correction in another context.
+    store.Record(Fix("いま", "今", "いま", "b"), kHomophone);
+  }
+  LearnedStore store(path_);
+  const std::vector<LearnedEntry> entries = store.GetSnapshot().entries;
+  ASSERT_EQ(entries.size(), 1);
+  ASSERT_EQ(entries[0].contexts.size(), 2);
+  EXPECT_EQ(entries[0].contexts[0].losses, 2);
+  EXPECT_EQ(entries[0].contexts[1].losses, 0);
+}
+
+TEST_F(LearnedStoreTest, ALossIsCountedInItsContextOnly) {
+  std::vector<LearnedEntry> entries;
+  {
+  LearnedStore store(path_);
+  Correction c = Fix("ほんこん", "ホンコン", "香港", "");
+  c.context.right = "はいいまち";
+  store.Record(c, {LearnedKind::kOrthographic, true});
+  const zenz::AppliedUnit unit{"ほんこん", "ホンコン", "香港"};
+  zenz::LearnedContext other;
+  other.right = "はいいげいにん";
+  EXPECT_TRUE(store.RecordLoss(unit, other));
+  EXPECT_TRUE(store.RecordLoss(unit, other));
+  entries = store.GetSnapshot().entries;
+  ASSERT_EQ(entries.size(), 1);
+  ASSERT_EQ(entries[0].contexts.size(), 2);
+  // The context of the correction is as it was.
+  EXPECT_EQ(entries[0].contexts[0].right, "はいいまち");
+  EXPECT_EQ(entries[0].contexts[0].count, 1);
+  EXPECT_EQ(entries[0].contexts[0].losses, 0);
+  // The other is known by its losses: it claims nothing.
+  EXPECT_EQ(entries[0].contexts[1].right, "はいいげいにん");
+  EXPECT_EQ(entries[0].contexts[1].count, 0);
+  EXPECT_EQ(entries[0].contexts[1].losses, 2);
+  // A correction made there later counts a win beside its losses.
+  Correction again = Fix("ほんこん", "ホンコン", "香港", "");
+  again.context.right = "はいいげいにん";
+  store.Record(again, {LearnedKind::kOrthographic, true});
+  entries = store.GetSnapshot().entries;
+  ASSERT_EQ(entries[0].contexts.size(), 2);
+  EXPECT_EQ(entries[0].contexts[1].count, 1);
+  EXPECT_EQ(entries[0].contexts[1].losses, 2);
+  // An entry that is not there: nothing.
+  EXPECT_FALSE(store.RecordLoss({"ほんこん", "ホンコン", "本こん"}, other));
+  }
+  // Kept in the file.
+  LearnedStore reread(path_);
+  entries = reread.GetSnapshot().entries;
+  ASSERT_EQ(entries.size(), 1);
+  EXPECT_EQ(entries[0].contexts[1].losses, 2);
+}
+
+TEST_F(LearnedStoreTest, AFileOfTheFormatBefore140IsNotRead) {
+  // The 1.3.x file (version 1) is never read: the learning is reset once
+  // when Mozc Zen is updated (ZenMigration), whatever was left.
+  LearnedStoreData data;
+  data.set_version(1);
+  LearnedRecord& record = *data.add_records();
+  record.set_reading("きかい");
+  record.set_original("機会");
+  record.set_surface("機械");
+  record.add_contexts()->set_left("a");
+  ASSERT_OK(FileUtil::SetContents(path_, data.SerializeAsString()));
+  LearnedStore store(path_);
+  EXPECT_TRUE(store.GetSnapshot().entries.empty());
+}
+
 TEST_F(LearnedStoreTest, AFileOfAnotherVersionIsNotRead) {
   LearnedStoreData data;
   data.set_version(LearnedStore::kVersion + 1);

@@ -92,17 +92,18 @@ bool Unwritten(const ZenzModel::GreedyResult& result, size_t i) {
   return i < result.unwritten.size() && result.unwritten[i];
 }
 
-// Whether a learned surface wrote character `i` of `result`.
-bool Learned(const ZenzModel::GreedyResult& result, size_t i) {
-  return i < result.learned.size() && result.learned[i];
+// What a learned surface wrote character `i` of `result` by (null: the
+// model did).
+AppliedRef AppliedAt(const ZenzModel::GreedyResult& result, size_t i) {
+  return i < result.applied.size() ? result.applied[i] : nullptr;
 }
 
-// `out.learned` as long as `out.value`, or none if none was.
-void FinishLearned(ZenzModel::GreedyResult& out) {
-  out.learned.resize(Util::CharsLen(out.value), false);
-  if (std::find(out.learned.begin(), out.learned.end(), true) ==
-      out.learned.end()) {
-    out.learned.clear();
+// `out.applied` as long as `out.value`, or none if none was.
+void FinishApplied(ZenzModel::GreedyResult& out) {
+  out.applied.resize(Util::CharsLen(out.value));
+  if (std::all_of(out.applied.begin(), out.applied.end(),
+                  [](const AppliedRef& a) { return a == nullptr; })) {
+    out.applied.clear();
   }
 }
 
@@ -136,7 +137,7 @@ std::optional<ZenzModel::GreedyResult> TruncateToReading(
                                    ? result.char_probs[value_chars + i]
                                    : 1.0);
       out.unwritten.push_back(Unwritten(result, value_chars + i));
-      out.learned.push_back(Learned(result, value_chars + i));
+      out.applied.push_back(AppliedAt(result, value_chars + i));
     }
     value_chars += n;
   }
@@ -144,7 +145,7 @@ std::optional<ZenzModel::GreedyResult> TruncateToReading(
   out.value.append(kana);
   out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
   out.unwritten.resize(Util::CharsLen(out.value), true);
-  FinishLearned(out);
+  FinishApplied(out);
   return out;
 }
 
@@ -183,7 +184,7 @@ ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
                                        ? result.char_probs[value_chars + i]
                                        : 1.0);
           out.unwritten.push_back(Unwritten(result, value_chars + i));
-          out.learned.push_back(Learned(result, value_chars + i));
+          out.applied.push_back(AppliedAt(result, value_chars + i));
         }
         key_bytes += p.key.size();
       }
@@ -199,7 +200,7 @@ ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
   out.value.append(kana);
   out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
   out.unwritten.resize(Util::CharsLen(out.value), true);
-  FinishLearned(out);
+  FinishApplied(out);
   return out;
 }
 
@@ -578,7 +579,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
                                       Util::CharsLen(added),
                                   1.0);
         interim.unwritten.resize(Util::CharsLen(interim.value), true);
-        FinishLearned(interim);
+        FinishApplied(interim);
         a.pending = std::move(job);
         a.cancel = true;  // the running decode is outdated
         return interim;
@@ -779,6 +780,21 @@ std::vector<bool> UnwrittenOf(const Aligned& a) {
   return unwritten;
 }
 
+// What wrote each character of `a`'s spans (empty: nothing but the model).
+std::vector<AppliedRef> AppliedOf(const Aligned& a) {
+  std::vector<AppliedRef> applied;
+  bool any = false;
+  for (const AlignedSpan& s : a.spans) {
+    const size_t length = Util::CharsLen(s.value);
+    for (size_t i = 0; i < length; ++i) {
+      applied.push_back(i < s.applied.size() ? s.applied[i] : nullptr);
+      any = any || applied.back() != nullptr;
+    }
+  }
+  if (!any) applied.clear();
+  return applied;
+}
+
 prediction::Result MakeResult(const prediction::Result& base,
                               const std::string& key, const Aligned& a) {
   converter::InnerSegmentBoundaryBuilder builder;
@@ -791,6 +807,7 @@ prediction::Result MakeResult(const prediction::Result& base,
   r.inner_segment_boundary = builder.Build(key, a.value);
   r.attributes |= converter::Attribute::SUPPLEMENTAL_MODEL;
   r.model_unwritten = UnwrittenOf(a);
+  r.applied = AppliedOf(a);
   r.post_correction_prob = a.prob;
   r.cost = base.cost - 1;
   return r;
@@ -1081,7 +1098,7 @@ bool ZenzSupplementalModel::AppendTypedPiece(
   const std::string stripped = StripAddedPunctuation(key, g.value);
   g.char_probs.resize(Util::CharsLen(stripped));
   if (!g.unwritten.empty()) g.unwritten.resize(Util::CharsLen(stripped));
-  if (!g.learned.empty()) g.learned.resize(Util::CharsLen(stripped));
+  if (!g.applied.empty()) g.applied.resize(Util::CharsLen(stripped));
   g.value = stripped;
   if (g.value.empty()) return false;
   std::optional<std::vector<AlignedSpan>> spans =
@@ -1099,8 +1116,10 @@ bool ZenzSupplementalModel::AppendTypedPiece(
       // What a learned surface wrote is the user's correction, not the
       // model's guess: its probability (with the bias off) does not count
       // against the span (§6); the score stays the model's own.
-      if (Learned(g, i)) {
+      if (AppliedAt(g, i) != nullptr) {
         s.learned = true;
+        s.applied.resize(len);
+        s.applied[i - pos] = g.applied[i];
       } else {
         span_conf *= g.char_probs[i];
       }
@@ -1748,8 +1767,11 @@ void ZenzSupplementalModel::PostCorrectPrediction(
     for (AlignedSpan& s : *spans) {
       // (The value's punctuation was stripped from its end only.)
       const size_t len = Util::CharsLen(s.value);
-      for (size_t i = at; i < at + len && i < c.learned.size(); ++i) {
-        if (c.learned[i]) s.learned = true;
+      for (size_t i = at; i < at + len && i < c.applied.size(); ++i) {
+        if (c.applied[i] == nullptr) continue;
+        s.learned = true;
+        s.applied.resize(len);
+        s.applied[i - at] = c.applied[i];
       }
       at += len;
       s.value = MatchSymbolForms(s.value, preedit);

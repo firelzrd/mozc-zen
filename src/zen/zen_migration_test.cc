@@ -87,7 +87,7 @@ TEST(AppliesTest, NeverAtTheRecordedVersion) {
 
 TEST(MigrationStepsTest, TheSteps) {
   const auto steps = MigrationSteps();
-  ASSERT_EQ(steps.size(), 4u);
+  ASSERT_EQ(steps.size(), 5u);
   EXPECT_EQ(steps[0].before, "1.1.0");  // the link of 1.0.0
   EXPECT_EQ(steps[0].platforms, kLinux);
   EXPECT_EQ(steps[1].before, "1.2.0");  // auto_commit_chars
@@ -96,6 +96,8 @@ TEST(MigrationStepsTest, TheSteps) {
   EXPECT_EQ(steps[2].platforms, kLinux);
   EXPECT_EQ(steps[3].before, "1.4.0");
   EXPECT_EQ(steps[3].platforms, kWindows);
+  EXPECT_EQ(steps[4].before, "1.4.0");  // zenz's learning before 1.4.0
+  EXPECT_EQ(steps[4].platforms, kAllPlatforms);
 }
 
 class ZenMigrationTest : public ::testing::Test {
@@ -316,8 +318,9 @@ TEST_F(WindowsMigrationTest, Utf8Paths) {
 }
 
 
-// Mozc's history before 1.4.0 is cleared once (zen_migration.cc);
-// zenz's learning, the user dictionary and the settings are kept.
+// Mozc's history before 1.4.0 is cleared once (zen_migration.cc), and
+// zenz's learning is moved aside once (its format changed in 1.4.0, not
+// converted); the user dictionary and the settings are kept.
 class LearningResetTest : public ZenMigrationTest {
  protected:
   void Touch(const char* name) { std::ofstream(zen_dir() / name) << "x"; }
@@ -337,7 +340,9 @@ TEST_F(LearningResetTest, LinuxLeavesARequestForMozcHistoryOnly) {
   EXPECT_TRUE(MozcRequested());
   // Not the request that clears zenz's learning too.
   EXPECT_FALSE(ClearHistoryRequested(zen_dir().string()));
-  EXPECT_TRUE(Exists("zen_learning.db"));
+  // zenz's learning of 1.3.x is kept beside, not read any more.
+  EXPECT_FALSE(Exists("zen_learning.db"));
+  EXPECT_TRUE(Exists("zen_learning.db.pre-1.4.0"));
   EXPECT_EQ(last_version(), "1.4.0");
 }
 
@@ -379,8 +384,10 @@ TEST_F(LearningResetTest, WindowsRemovesMozcHistoryFilesOnly) {
   EXPECT_FALSE(Exists("history.db"));
   EXPECT_FALSE(Exists("segment.db"));
   EXPECT_FALSE(Exists("boundary.db"));
-  // zenz's learning, the settings and the user dictionary are kept.
-  EXPECT_TRUE(Exists("zen_learning.db"));
+  // zenz's learning is moved aside; the settings and the user dictionary
+  // are kept.
+  EXPECT_FALSE(Exists("zen_learning.db"));
+  EXPECT_TRUE(Exists("zen_learning.db.pre-1.4.0"));
   EXPECT_TRUE(Exists("config1.db"));
   EXPECT_TRUE(Exists("user_dictionary.db"));
   EXPECT_EQ(last_version(), "1.4.0");
@@ -394,7 +401,7 @@ TEST_F(LearningResetTest, WindowsOnlyOnceAndSafeWithoutFiles) {
   Touch("zen_learning.db");
   EXPECT_TRUE(Run(kWindows));
   EXPECT_TRUE(Exists("history.db"));
-  EXPECT_TRUE(Exists("zen_learning.db"));
+  EXPECT_TRUE(Exists("zen_learning.db"));  // of 1.4.0: kept
 }
 
 }  // namespace

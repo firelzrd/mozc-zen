@@ -82,8 +82,8 @@ class ZenzModel {
     std::string value;
     // Log probability of the whole output including </s>.
     double log_prob = 0.0;
-    // As GreedyResult::learned, per character of `value` (or empty).
-    std::vector<bool> learned;
+    // As GreedyResult::applied, per character of `value` (or empty).
+    std::vector<AppliedRef> applied;
   };
 
   // Returns an error if MOZC_HAVE_LLAMA is not defined or loading fails.
@@ -106,9 +106,10 @@ class ZenzModel {
     // one per character, or empty: none.
     std::vector<bool> unwritten;
     // Of a result decoded with a learned bias, per character of `value`
-    // (or empty: none): whether a learned surface the bias started wrote it
-    // (LearnedBias::Tracker::LearnedChars). char_probs stay the model's own.
-    std::vector<bool> learned;
+    // (or empty: none): what a learned surface the bias started wrote it by,
+    // null where the model did (LearnedBias::Tracker::Applied). char_probs
+    // stay the model's own.
+    std::vector<AppliedRef> applied;
     // The input is too long for zenz (zenz_limits.h), or zenz writes
     // nothing for it that aligns to the reading: no result, and none will
     // come for this input (empty otherwise means stopped or failed).

@@ -145,6 +145,14 @@ std::vector<live::Writer> Writers(const converter::Candidate& candidate) {
 }
 
 // The part of `writer` for the characters [begin, begin + length).
+std::vector<zenz::AppliedRef> AppliedSlice(
+    const std::vector<zenz::AppliedRef>& applied, size_t begin,
+    size_t length) {
+  if (begin + length > applied.size()) return {};
+  return std::vector<zenz::AppliedRef>(applied.begin() + begin,
+                                       applied.begin() + begin + length);
+}
+
 std::vector<live::Writer> WriterSlice(const std::vector<live::Writer>& writer,
                                       size_t begin, size_t length) {
   if (begin + length > writer.size()) return {};
@@ -258,13 +266,15 @@ std::vector<CommitRecord::Shown> CandidateSpans(
         const size_t length = Util::CharsLen(segment.GetValue());
         spans.push_back({std::string(segment.GetKey()),
                          std::string(segment.GetValue()),
-                         WriterSlice(writer, pos, length)});
+                         WriterSlice(writer, pos, length),
+                         AppliedSlice(candidate.applied, pos, length)});
         pos += length;
       }
       return spans;
     }
   }
-  spans.push_back({std::string(key), candidate.value, std::move(writer)});
+  spans.push_back({std::string(key), candidate.value, std::move(writer),
+                   candidate.applied});
   return spans;
 }
 
@@ -1797,7 +1807,9 @@ std::optional<std::vector<live::Span>> EngineConverter::LiveSpans(
     spans.push_back({std::string(Util::Utf8SubString(reading, pos, length)),
                      std::string(segment.GetValue()), live::Origin::kMachine,
                      /*interim=*/false,
-                     WriterSlice(writer, value_pos, value_length)});
+                     WriterSlice(writer, value_pos, value_length),
+                     /*asr=*/"",
+                     AppliedSlice(result.applied, value_pos, value_length)});
     pos += length;
     value_pos += value_length;
   }
@@ -1835,7 +1847,9 @@ bool AppendInnerSpans(const converter::Candidate& candidate,
     out.push_back({std::string(Util::Utf8SubString(preedit, key_pos, key_length)),
                    std::string(segment.GetValue()), live::Origin::kUser,
                    /*interim=*/false,
-                   WriterSlice(writer, value_pos, value_length)});
+                   WriterSlice(writer, value_pos, value_length),
+                   /*asr=*/"",
+                   AppliedSlice(candidate.applied, value_pos, value_length)});
     key_pos += key_length;
     value_pos += value_length;
   }
@@ -1872,7 +1886,8 @@ bool AppendAlignedSpans(const converter::Candidate& candidate,
     const size_t value_length = Util::CharsLen(piece.value);
     out.push_back({std::string(Util::Utf8SubString(reading, key_pos, key_length)),
                    piece.value, live::Origin::kUser, /*interim=*/false,
-                   WriterSlice(writer, value_pos, value_length)});
+                   WriterSlice(writer, value_pos, value_length), /*asr=*/"",
+                   AppliedSlice(candidate.applied, value_pos, value_length)});
     key_pos += key_length;
     value_pos += value_length;
   }
@@ -1951,7 +1966,8 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        candidate.value,
                        single ? live::Origin::kUser : live::Origin::kMachine,
-                       /*interim=*/false, Writers(candidate)});
+                       /*interim=*/false, Writers(candidate), /*asr=*/"",
+                       candidate.applied});
       pos += length;
     }
   } else if (const converter::Candidate* live =
@@ -1964,7 +1980,9 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        std::string(segment.GetValue()),
                        live::Origin::kMachine, /*interim=*/false,
-                       WriterSlice(writer, value_pos, value_length)});
+                       WriterSlice(writer, value_pos, value_length),
+                       /*asr=*/"",
+                       AppliedSlice(live->applied, value_pos, value_length)});
       pos += length;
       value_pos += value_length;
     }
@@ -2005,7 +2023,8 @@ std::vector<live::Span> EngineConverter::GetLiveShownFirst(
     const std::string reading(Util::Utf8SubString(preedit, pos, part));
     if (part == length) {
       spans.push_back({reading, shown.surface, live::Origin::kMachine,
-                       /*interim=*/false, shown.writer});
+                       /*interim=*/false, shown.writer, /*asr=*/"",
+                       shown.applied});
     } else {
       spans.push_back({reading, reading, live::Origin::kMachine});
     }

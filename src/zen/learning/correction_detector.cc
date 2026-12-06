@@ -70,6 +70,9 @@ struct Piece {
   // by the model, but not another's either): the model did not say what it
   // would have written there.
   bool gated = false;
+  // What wrote each character of `surface` (null: the model), as
+  // CommitRecord::Shown::applied; empty: none of it.
+  std::vector<zenz::AppliedRef> applied;
 };
 
 // A committed span, as DetectCorrections goes through them (merged where
@@ -172,6 +175,54 @@ std::optional<std::vector<std::string>> SplitByDictionary(
   return pieces;
 }
 
+// What wrote the characters [begin, begin + length) of the surface of
+// `shown` (empty: the model, all of them, or not known).
+std::vector<zenz::AppliedRef> AppliedOver(const CommitRecord::Shown& shown,
+                                          size_t begin, size_t length) {
+  if (shown.applied.size() != Util::CharsLen(shown.surface) ||
+      begin + length > shown.applied.size()) {
+    return {};
+  }
+  return std::vector<zenz::AppliedRef>(shown.applied.begin() + begin,
+                                       shown.applied.begin() + begin + length);
+}
+
+// The entries of `applied` (per character of `original`) that a correction
+// of `original` into `chosen` did not keep: those with a character in what
+// differs, that is, after the characters the two start with and end with.
+std::vector<zenz::AppliedRef> LostBy(
+    const std::vector<std::string>& original,
+    const std::vector<std::string>& chosen,
+    const std::vector<zenz::AppliedRef>& applied) {
+  std::vector<zenz::AppliedRef> lost;
+  if (applied.size() < original.size()) return lost;
+  size_t head = 0;
+  while (head < original.size() && head < chosen.size() &&
+         original[head] == chosen[head]) {
+    ++head;
+  }
+  size_t tail = 0;
+  while (tail < original.size() - head && tail < chosen.size() - head &&
+         original[original.size() - 1 - tail] ==
+             chosen[chosen.size() - 1 - tail]) {
+    ++tail;
+  }
+  const size_t end = original.size() - tail;  // [head, end) was changed
+  for (size_t i = 0; i < original.size(); ++i) {
+    const zenz::AppliedRef& unit = applied[i];
+    if (unit == nullptr) continue;
+    // Changed: inside the part that differs; where only something was
+    // inserted (head == end), inside a unit's characters.
+    const bool changed =
+        head < end ? i >= head && i < end
+                   : i > 0 && i == head && applied[i - 1] == unit;
+    if (changed && std::find(lost.begin(), lost.end(), unit) == lost.end()) {
+      lost.push_back(unit);
+    }
+  }
+  return lost;
+}
+
 // What was shown, its spans cut at `cuts` (ascending positions in
 // characters of its reading) where they fall inside them, as far as the
 // alignment of the surface to the reading can cut them.
@@ -224,8 +275,8 @@ std::vector<Piece> CutShown(const CommitRecord& record,
       const bool by_model =
           ByModel(shown, surface_chars, 0, surface_chars,
                   shown.surface == shown.reading, &gated);
-      pieces.push_back(
-          {pos, end, shown.reading, shown.surface, by_model, by_model && gated});
+      pieces.push_back({pos, end, shown.reading, shown.surface, by_model,
+                        by_model && gated, AppliedOver(shown, 0, surface_chars)});
     } else {
       size_t r = pos;  // in the reading
       size_t v = 0;    // in the surface
@@ -239,8 +290,8 @@ std::vector<Piece> CutShown(const CommitRecord& record,
         bool gated = false;
         const bool by_model = ByModel(shown, surface_chars, v, value_chars,
                                       value == key, &gated);
-        pieces.push_back(
-            {r, r + key_chars, key, value, by_model, by_model && gated});
+        pieces.push_back({r, r + key_chars, key, value, by_model,
+                          by_model && gated, AppliedOver(shown, v, value_chars)});
         r += key_chars;
         v += value_chars;
       }
@@ -544,11 +595,13 @@ std::vector<Correction> DetectCorrections(
     const size_t begin = committed.begin;
     const size_t end = committed.end;
     std::optional<std::string> original;
+    std::vector<zenz::AppliedRef> original_applied;
     bool gated = false;
     if (committed.chosen && begin < end) {
       // What was shown over the same reading: whole pieces, all the
       // model's.
       std::string reading, surface;
+      std::vector<zenz::AppliedRef> applied;  // per character of `surface`
       bool by_model = true;
       size_t at = begin;
       for (const Piece& piece : pieces) {
@@ -556,6 +609,9 @@ std::vector<Correction> DetectCorrections(
         if (piece.begin != at || piece.end > end) break;
         reading += piece.reading;
         surface += piece.surface;
+        applied.resize(Util::CharsLen(surface));
+        std::copy(piece.applied.begin(), piece.applied.end(),
+                  applied.end() - piece.applied.size());
         by_model = by_model && piece.by_model;
         gated = gated || piece.gated;
         at = piece.end;
@@ -563,6 +619,7 @@ std::vector<Correction> DetectCorrections(
       }
       if (at == end && by_model && reading == committed.reading) {
         original = std::move(surface);
+        original_applied = std::move(applied);
       }
     }
     if (original.has_value() && *original != committed.surface) {
@@ -587,6 +644,7 @@ std::vector<Correction> DetectCorrections(
       correction.original = Join(o);
       correction.chosen = Join(c);
       correction.unconverted = gated;
+      correction.lost = LostBy(o, c, original_applied);
       if (!before.empty()) correction.context.left = before.back();
       if (before.size() >= 2) {
         correction.context.left2 = before[before.size() - 2];

@@ -52,6 +52,8 @@
 #include <string>
 #include <vector>
 
+#include "zenz/applied_unit.h"
+
 namespace mozc {
 namespace live {
 
@@ -86,6 +88,10 @@ struct Span {
   // text as recognized, the candidate after what is shown (kept when the
   // user chooses another, for going back to it).
   std::string asr;
+  // What a learned surface of zenz wrote each character of `display` by
+  // (null where it did not; zenz_learning.md §5.2), as `writer`: carried to
+  // the commit; empty: none.
+  std::vector<zenz::AppliedRef> applied;
 };
 
 // Spoken and user dictionary word blocks: shown as they are, never

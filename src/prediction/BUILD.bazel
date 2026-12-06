@@ -290,6 +290,7 @@ mozc_cc_library(
         "//composer:query",
         "//converter:attribute",
         "//converter:inner_segment",
+        "//zenz:applied_unit",
         "//dictionary:dictionary_token",
         "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/base:nullability",

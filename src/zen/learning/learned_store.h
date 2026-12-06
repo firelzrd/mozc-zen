@@ -94,11 +94,15 @@ struct Correction {
   std::string sentence_original;
   std::string sentence_corrected;
   std::string sentence_left;
+  // The entries of the learned bias that wrote parts of `original` this
+  // correction did not keep (zenz_learning.md §5.2): a loss for each of
+  // them in `context` (LearnedStore::RecordLoss).
+  std::vector<zenz::AppliedRef> lost;
 };
 
 class LearnedStore {
  public:
-  static constexpr uint32_t kVersion = 1;
+  static constexpr uint32_t kVersion = 2;
   static constexpr size_t kMaxEntries = 10000;
   static constexpr size_t kMaxContexts = 8;
   // The most a correction repeated in one context counts (§5).
@@ -110,6 +114,13 @@ class LearnedStore {
   LearnedStore& operator=(const LearnedStore&) = delete;
   // Finishes writing the changes made.
   ~LearnedStore();
+
+  // The output of the entry `unit` (its key) was committed as something
+  // else in `context`: counts a loss for it there (a context only known by
+  // its losses is added if the entry has none like it). False: the entry is
+  // not in the store (it was deleted, or cleared since).
+  bool RecordLoss(const zenz::AppliedUnit& unit,
+                  const zenz::LearnedContext& context);
 
   // Records `correction`, learned as `classified` (Classifier::Classify),
   // now (Clock): the entry (reading, original, chosen) takes the kind and

@@ -268,7 +268,8 @@ engine::CommitRecord RecordOf(const live::LiveEditor::Committed& committed) {
   engine::CommitRecord record;
   record.source = engine::CommitRecord::Source::kLiveEditor;
   for (const live::Span& span : committed.original) {
-    record.shown.push_back({span.reading, span.display, span.writer});
+    record.shown.push_back(
+        {span.reading, span.display, span.writer, span.applied});
   }
   record.shown_offset = committed.original_offset;
   for (const live::Span& block : committed.blocks) {

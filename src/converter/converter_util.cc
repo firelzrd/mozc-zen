@@ -154,6 +154,7 @@ prediction::Result CandidateToResult(const Candidate& candidate) {
   result.consumed_key_size = candidate.consumed_key_size;
   result.inner_segment_boundary = candidate.inner_segment_boundary;
   result.model_unwritten = candidate.model_unwritten;
+  result.applied = candidate.applied;
   if (result.inner_segment_boundary.empty()) {
     result.inner_segment_boundary = BuildInnerSegmentBoundary(
         {{candidate.key.size(), candidate.value.size(),
@@ -182,6 +183,7 @@ void PopulateCandidateFromResult(prediction::Result result,
   candidate->consumed_key_size = result.consumed_key_size;
   candidate->inner_segment_boundary = std::move(result.inner_segment_boundary);
   candidate->model_unwritten = std::move(result.model_unwritten);
+  candidate->applied = std::move(result.applied);
 #ifndef NDEBUG
   absl::StrAppend(&candidate->log, "\n", result.log);
 #endif  // NDEBUG

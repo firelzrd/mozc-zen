@@ -46,6 +46,7 @@
 #include "converter/attribute.h"
 #include "converter/inner_segment.h"
 #include "dictionary/dictionary_token.h"
+#include "zenz/applied_unit.h"
 
 namespace mozc {
 namespace prediction {
@@ -170,6 +171,9 @@ struct Result {
   // itself (docs/design_doc/zenz_learning.md §2), one per character; empty:
   // none.
   std::vector<bool> model_unwritten;
+  // Of the same, per character of `value` what a learned surface wrote it by
+  // (zenz::AppliedUnit; null where the model did); empty: none.
+  std::vector<zenz::AppliedRef> applied;
 
   // Unified attributes field.
   uint32_t attributes = ::mozc::converter::Attribute::DEFAULT_ATTRIBUTE;

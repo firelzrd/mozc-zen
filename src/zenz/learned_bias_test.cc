@@ -28,6 +28,7 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "zenz/learned_bias.h"
+#include "zenz/learning_policy.h"
 
 #include <cmath>
 #include <memory>
@@ -146,7 +147,7 @@ TEST(StrengthPolicyTest, Table) {
        {right, left}, 3 * 1.0},
       {"homophone after two left contexts: promoted",
        Entry("", "", kHomophone, {Context("a"), Context("b")}), {none, none},
-       3 * 0.33},
+       3 * 0.33 * learning_policy::Support({2, 0})},
       {"promoted, a right-only match weighs more",
        Entry("", "", kHomophone,
              {Context("a", "があれば"), Context("b")}),
@@ -166,8 +167,9 @@ TEST(StrengthPolicyTest, Table) {
   }
 }
 
-TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensLogarithmically) {
-  // The least bonus plus 3 ln n: 1 -> 3, 10 -> about 9.9; monotonic in n.
+TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensWithDiminishingReturns) {
+  // The least bonus times the support of n wins (learning_policy.h):
+  // 1 -> 3, 10 -> about 8.3; monotonic in n.
   const ContextMatch left{.left = true};
   double last = 0.0;
   for (uint32_t n = 1; n <= 10; ++n) {
@@ -175,11 +177,11 @@ TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensLogarithmically) {
         Entry("", "", LearnedKind::kHomophone, {Context("a")});
     entry.contexts[0].count = n;
     const double bonus = StrengthPolicy(entry, {left});
-    EXPECT_NEAR(bonus, 3.0 * 1.0 + 3.0 * std::log(n), 1e-9) << n;
+    EXPECT_NEAR(bonus, 3.0 * learning_policy::Support({n, 0}), 1e-9) << n;
     EXPECT_GT(bonus, last) << n;
     last = bonus;
   }
-  EXPECT_NEAR(last, 3.0 + 3.0 * std::log(10.0), 1e-9);
+  EXPECT_NEAR(last, 3.0 * learning_policy::MaxSupport(), 1e-9);
 
   // The count of the context that matches counts: not another's.
   LearnedEntry entry = Entry("", "", LearnedKind::kHomophone,
@@ -192,7 +194,7 @@ TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensLogarithmically) {
   LearnedEntry name = Entry("", "", LearnedKind::kName, {Context("a")});
   name.contexts[0].count = 10;
   EXPECT_NEAR(StrengthPolicy(name, {ContextMatch()}),
-              3.0 * (1.0 + std::log(10.0)), 1e-9);
+              3.0 * learning_policy::MaxSupport(), 1e-9);
 }
 
 // The bonus is what the gap measured takes: the gap and a margin of 0.5,
@@ -220,9 +222,9 @@ TEST(StrengthPolicyTest, TheGapMeasuredSizesTheBonus) {
               1e-9);
   EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel), {left}, 0), 3.0, 1e-9);
   EXPECT_NEAR(StrengthPolicy(entry(5.0, 0), {left}, kModel), 3.0, 1e-9);
-  // A repetition adds 3 ln n to it.
+  // A repetition multiplies it by the support of n wins.
   EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel, 3), {left}, kModel),
-              5.5 + 3.0 * std::log(3.0), 1e-9);
+              5.5 * learning_policy::Support({3, 0}), 1e-9);
   // The weight of the match does not lessen it (the gap was measured where
   // the correction was made): a right context alone, 0.67 of the least.
   EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel), {right}, kModel), 5.5, 1e-9);
@@ -287,6 +289,13 @@ TEST(LearnedBiasTest, TheKanaAfterASurfaceArePushedOnlyAfterANameOrAWord) {
   EXPECT_EQ(Targets(spelling), Strings{});
 }
 
+// Per character of the output so far: whether the bias wrote it.
+std::vector<bool> LearnedChars(const LearnedBias::Tracker& t) {
+  std::vector<bool> out;
+  for (const AppliedRef& a : t.Applied()) out.push_back(a != nullptr);
+  return out;
+}
+
 TEST(LearnedBiasTest, CharactersTheBiasWroteAreMarked) {
   LearnedBias::Tracker t(
       Bias({Entry("いま", "いま", LearnedKind::kOrthographic, {}, "今")}),
@@ -295,13 +304,83 @@ TEST(LearnedBiasTest, CharactersTheBiasWroteAreMarked) {
   t.Append("ま", "");
   t.Append("何", "何");  // the model's own
   t.Append("時", "");
-  EXPECT_EQ(t.LearnedChars(), std::vector<bool>({true, true, false, false}));
+  EXPECT_EQ(LearnedChars(t), std::vector<bool>({true, true, false, false}));
   // The model's own choice, where it is what the entry says: not marked.
   LearnedBias::Tracker own(
       Bias({Entry("いま", "いま", LearnedKind::kOrthographic, {}, "今")}),
       "いま");
   own.Append("いま", "いま");
-  EXPECT_EQ(own.LearnedChars(), std::vector<bool>({false, false}));
+  EXPECT_EQ(LearnedChars(own), std::vector<bool>({false, false}));
+}
+
+TEST(LearnedBiasTest, TheCharactersCarryTheEntryAndTheContextThatWroteThem) {
+  // The entry and the context its evidence was read from (the one that
+  // matched: the left 今日の, not the one that did not).
+  LearnedEntry entry = Entry("いま", "いま", LearnedKind::kOrthographic,
+                             {Context("きょうの"), Context("ほかの")}, "今");
+  LearnedBias::Tracker t(Bias({entry}), "いまなんじ", "きょうの");
+  t.Append("い", "今");
+  t.Append("ま", "");
+  t.Append("何", "何");
+  ASSERT_EQ(t.Applied().size(), 3u);
+  ASSERT_NE(t.Applied()[0], nullptr);
+  EXPECT_EQ(t.Applied()[0], t.Applied()[1]);  // one unit for the surface
+  EXPECT_EQ(t.Applied()[0]->reading, "いま");
+  EXPECT_EQ(t.Applied()[0]->original, "今");
+  EXPECT_EQ(t.Applied()[0]->surface, "いま");
+  EXPECT_EQ(t.Applied()[2], nullptr);
+}
+
+// ホンコン -> 香港 was made before はいいまち, and the output 香港 was
+// committed as ホンコン before はいいげいにん (a loss there): the entry
+// pushes in the first context, not in the second (the evidence of each
+// context is its own).
+TEST(LearnedBiasTest, ALossInAContextSwitchesTheEntryOffThereOnly) {
+  LearnedContext machi = Context("", "はいいまち");
+  LearnedContext geinin = Context("", "はいいげいにん");
+  geinin.count = 0;
+  geinin.losses = 1;
+  const std::shared_ptr<const LearnedBias> bias = Bias(
+      {Entry("ほんこん", "香港", LearnedKind::kOrthographic, {machi, geinin},
+             "ホンコン")});
+  const LearnedBias::Tracker in_machi(bias, "ほんこんはいいまち");
+  EXPECT_EQ(Targets(in_machi, "ホ"), Strings({"香港:300"}));
+  const LearnedBias::Tracker in_geinin(bias, "ほんこんはいいげいにん");
+  EXPECT_TRUE(Targets(in_geinin, "ホ").empty());
+  // As many wins as losses push nothing either; one more win pushes again.
+  geinin.count = 1;
+  const LearnedBias::Tracker even(
+      Bias({Entry("ほんこん", "香港", LearnedKind::kOrthographic,
+                  {machi, geinin}, "ホンコン")}),
+      "ほんこんはいいげいにん");
+  EXPECT_TRUE(Targets(even, "ホ").empty());
+  geinin.count = 2;
+  const LearnedBias::Tracker ahead(
+      Bias({Entry("ほんこん", "香港", LearnedKind::kOrthographic,
+                  {machi, geinin}, "ホンコン")}),
+      "ほんこんはいいげいにん");
+  EXPECT_FALSE(Targets(ahead, "ホ").empty());
+}
+
+// あず -> アズ was learned before にゃんぺろぺろ and the output アズ was
+// committed as あず there (a loss): where no context matches, the entry has
+// as many losses as wins and pushes nothing (the model decides: あずにゃん).
+TEST(LearnedBiasTest, AnEntryThatLostAsOftenAsItWonPushesNowhere) {
+  LearnedContext context = Context("", "にゃんぺろぺろ");
+  context.losses = 1;
+  const std::shared_ptr<const LearnedBias> bias = Bias(
+      {Entry("あず", "アズ", LearnedKind::kOrthographic, {context}, "あず")});
+  const LearnedBias::Tracker elsewhere(bias, "あずにゃんは");
+  EXPECT_TRUE(Targets(elsewhere, "あ").empty());
+  const LearnedBias::Tracker there(bias, "あずにゃんぺろぺろ");
+  EXPECT_TRUE(Targets(there, "あ").empty());
+  // Never lost: it holds anywhere, as before.
+  context.losses = 0;
+  const LearnedBias::Tracker kept(
+      Bias({Entry("あず", "アズ", LearnedKind::kOrthographic, {context},
+                  "あず")}),
+      "あずにゃんは");
+  EXPECT_FALSE(Targets(kept, "あ").empty());
 }
 
 TEST(LearnedBiasTest, ACharacterTheBiasChangedFurtherInIsMarkedToo) {
@@ -317,7 +396,7 @@ TEST(LearnedBiasTest, ACharacterTheBiasChangedFurtherInIsMarkedToo) {
   t.Append("な", "な");
   t.Append("漢", "感");
   t.Append("字", "字");
-  EXPECT_EQ(t.LearnedChars(), std::vector<bool>({false, false, true, false}));
+  EXPECT_EQ(LearnedChars(t), std::vector<bool>({false, false, true, false}));
 }
 
 // Conflicting corrections (ctx-learn): 今 -> いま at the end of a text, and
@@ -523,7 +602,8 @@ TEST(LearnedBiasTest, HomophonePromotedByTwoLeftContexts) {
   const LearnedEntry twice = Entry("きかい", "機会", LearnedKind::kHomophone,
                                    {Context("いい"), Context("よい")});
   LearnedBias::Tracker u(Bias({twice}), "きかいを");
-  EXPECT_EQ(Targets(u), Strings{"機会:99"});
+  // Two corrections in two contexts: 3 x 0.33 x the support of two wins.
+  EXPECT_EQ(Targets(u), Strings{"機会:145"});
 }
 
 TEST(LearnedBiasTest, PinsTheReadingAfterTheSurface) {

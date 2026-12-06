@@ -191,10 +191,27 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "learning_policy",
+    srcs = ["learning_policy.cc"],
+    hdrs = ["learning_policy.h"],
+)
+
+mozc_cc_test(
+    name = "learning_policy_test",
+    srcs = ["learning_policy_test.cc"],
+    deps = [
+        ":learning_policy",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "learned_bias",
     srcs = ["learned_bias.cc"],
     hdrs = ["learned_bias.h"],
     deps = [
+        ":applied_unit",
+        ":learning_policy",
         ":reading_alignment",
         "//base:util",
         "@com_google_absl//absl/strings",
@@ -207,6 +224,7 @@ mozc_cc_test(
     srcs = ["learned_bias_test.cc"],
     deps = [
         ":learned_bias",
+        ":learning_policy",
         "//testing:gunit_main",
         "@com_google_absl//absl/strings",
     ],
@@ -236,10 +254,16 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "applied_unit",
+    hdrs = ["applied_unit.h"],
+)
+
+mozc_cc_library(
     name = "reading_alignment",
     srcs = ["reading_alignment.cc"],
     hdrs = ["reading_alignment.h"],
     deps = [
+        ":applied_unit",
         "//base:util",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/types:span",

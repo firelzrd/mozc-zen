@@ -30,6 +30,7 @@
 #include "zen/learning/correction_detector.h"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -377,6 +378,56 @@ TEST(CorrectionDetectorTest, AnAcceptedOutputIsNoCorrectionAndSoNeverCounts) {
   record.shown = {Shown("いま", "いま"), Shown("やってます", "やってます")};
   record.committed = {Committed("いま", "いま"), Committed("やってます", "やってます")};
   EXPECT_TRUE(Texts(record).empty());
+}
+
+// What wrote part of a span shown (the learning's own output) and the
+// user did not keep is a loss for it (§5.2).
+CommitRecord::Shown AppliedShown(const char* reading, const char* surface,
+                                 size_t begin, size_t length,
+                                 const zenz::AppliedRef& unit) {
+  CommitRecord::Shown shown = Shown(reading, surface);
+  shown.applied.assign(Util::CharsLen(surface), nullptr);
+  for (size_t i = begin; i < begin + length; ++i) shown.applied[i] = unit;
+  return shown;
+}
+
+zenz::AppliedRef HongKong() {
+  return std::make_shared<zenz::AppliedUnit>(
+      zenz::AppliedUnit{"ほんこん", "ホンコン", "香港"});
+}
+
+TEST(CorrectionDetectorTest, WhatTheLearningWroteAndTheUserChangedIsALoss) {
+  const zenz::AppliedRef unit = HongKong();
+  CommitRecord record;
+  record.shown = {AppliedShown("ほんこんはいいげいにん", "香港はいい芸人", 0, 2,
+                               unit)};
+  record.committed = {Committed("ほんこんはいいげいにん", "ホンコンはいい芸人")};
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1);
+  ASSERT_EQ(corrections[0].lost.size(), 1);
+  EXPECT_EQ(corrections[0].lost[0], unit);
+}
+
+TEST(CorrectionDetectorTest, WhatTheLearningWroteAndTheUserKeptIsNotLost) {
+  const zenz::AppliedRef unit = HongKong();
+  CommitRecord record;
+  record.shown = {AppliedShown("ほんこんはいいげいにん", "香港はいい芸人", 0, 2,
+                               unit)};
+  // Another part of the span is corrected; 香港 stays.
+  record.committed = {Committed("ほんこんはいいげいにん", "香港はいい芸に")};
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1);
+  EXPECT_TRUE(corrections[0].lost.empty());
+}
+
+TEST(CorrectionDetectorTest, NoLossWhereNothingWasCorrected) {
+  CommitRecord record;
+  record.shown = {
+      AppliedShown("ほんこんはいいまち", "香港はいい街", 0, 2, HongKong())};
+  record.committed = {Committed("ほんこんはいいまち", "香港はいい街")};
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
 }
 
 }  // namespace mozc::zen

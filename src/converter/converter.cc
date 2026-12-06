@@ -53,6 +53,7 @@
 #include "base/vlog.h"
 #include "composer/composer.h"
 #include "converter/attribute.h"
+#include "zenz/applied_unit.h"
 #include "converter/candidate.h"
 #include "converter/converter_util.h"
 #include "converter/history_reconstructor.h"
@@ -91,6 +92,20 @@ std::vector<bool> UnwrittenSlice(const std::vector<bool>& unwritten,
   return slice;
 }
 
+// The same for `applied` (Result::applied).
+std::vector<zenz::AppliedRef> AppliedSlice(
+    const std::vector<zenz::AppliedRef>& applied, size_t begin,
+    size_t length) {
+  std::vector<zenz::AppliedRef> slice;
+  bool any = false;
+  for (size_t i = begin; i < begin + length; ++i) {
+    slice.push_back(i < applied.size() ? applied[i] : nullptr);
+    any = any || slice.back() != nullptr;
+  }
+  if (!any) slice.clear();
+  return slice;
+}
+
 // Mozc Zen: the top candidates of the conversion segments are a
 // supplemental model's conversion `result` (one inner segment each): marked
 // as such, with the characters the model did not write
@@ -113,6 +128,7 @@ void MarkModelConversion(const prediction::Result& result,
       candidate->attributes |= Attribute::SUPPLEMENTAL_MODEL;
       candidate->model_unwritten =
           UnwrittenSlice(result.model_unwritten, value_chars, length);
+      candidate->applied = AppliedSlice(result.applied, value_chars, length);
     }
     value_chars += length;
   }
@@ -647,6 +663,8 @@ void Converter::ApplyResultToSegments(const prediction::Result& result,
     const size_t value_length = Util::CharsLen(inner_seg.GetValue());
     const std::vector<bool> unwritten =
         UnwrittenSlice(result.model_unwritten, value_chars, value_length);
+    const std::vector<zenz::AppliedRef> applied =
+        AppliedSlice(result.applied, value_chars, value_length);
     value_chars += value_length;
 
     // Find existing candidate with matching value.
@@ -668,6 +686,7 @@ void Converter::ApplyResultToSegments(const prediction::Result& result,
       cand->attributes |= (result.attributes | additional_attributes);
       if (result.attributes & Attribute::SUPPLEMENTAL_MODEL) {
         cand->model_unwritten = unwritten;
+        cand->applied = applied;
       }
       if (current_seg_idx < result.inner_segment_boundary.size()) {
         cand->inner_segment_boundary = {
@@ -686,6 +705,7 @@ void Converter::ApplyResultToSegments(const prediction::Result& result,
       cand->cost = result.cost;
       cand->attributes = (result.attributes | additional_attributes);
       cand->model_unwritten = unwritten;
+      cand->applied = applied;
       cand->consumed_key_size = result.consumed_key_size;
       if (current_seg_idx < result.inner_segment_boundary.size()) {
         cand->inner_segment_boundary = {

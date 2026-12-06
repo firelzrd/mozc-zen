@@ -43,6 +43,7 @@
 #include "base/number_util.h"
 #include "converter/attribute.h"
 #include "converter/inner_segment.h"
+#include "zenz/applied_unit.h"
 
 #ifndef NDEBUG
 #define MOZC_CANDIDATE_DEBUG
@@ -163,6 +164,9 @@ class Candidate {
   // itself (docs/design_doc/zenz_learning.md §2), one per character; empty:
   // none.
   std::vector<bool> model_unwritten;
+  // Of the same, per character of `value` what a learned surface wrote it by
+  // (zenz::AppliedUnit; null where the model did); empty: none.
+  std::vector<zenz::AppliedRef> applied;
   // LINT.ThenChange(//converter/segments_matchers.h)
 #ifdef MOZC_CANDIDATE_DEBUG
   void Dlog(absl::string_view filename, int line,

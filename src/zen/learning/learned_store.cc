@@ -150,8 +150,9 @@ void LearnedStore::LoadLocked() const {
       entry.contexts.push_back(
           {context.left(), context.left2(), context.right(),
            context.right_end(),
-           std::clamp<uint32_t>(context.has_count() ? context.count() : 1, 1,
-                                kMaxCount),
+           std::min<uint32_t>(context.has_count() ? context.count() : 1,
+                              kMaxCount),
+           std::min<uint32_t>(context.losses(), kMaxCount),
            std::max(context.gap(), 0.0), context.gap_model()});
     }
     if (entry.contexts.size() > kMaxContexts) {
@@ -241,6 +242,8 @@ void LearnedStore::Record(const Correction& correction,
   std::erase_if(entry.contexts, [&](const LearnedContext& context) {
     if (!SameContext(context, correction.context)) return false;
     recorded.count = std::min(context.count + 1, kMaxCount);
+    // The losses seen there stay (a context known by them first).
+    recorded.losses = context.losses;
     // The gap measured before holds until the new one is (SetGap).
     recorded.gap = context.gap;
     recorded.gap_model = context.gap_model;
@@ -254,6 +257,35 @@ void LearnedStore::Record(const Correction& correction,
   Insert(std::move(stored));  // the most recently recorded
   while (entries_.size() > kMaxEntries) Erase(entries_.begin());
   ChangedLocked();
+}
+
+bool LearnedStore::RecordLoss(const zenz::AppliedUnit& unit,
+                              const zenz::LearnedContext& context) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  LoadLocked();
+  const auto it = index_.find(Key{unit.reading, unit.original, unit.surface});
+  if (it == index_.end()) return false;
+  LearnedEntry& entry = it->second->entry;
+  LearnedContext* found = nullptr;
+  for (LearnedContext& c : entry.contexts) {
+    if (SameContext(c, context)) found = &c;
+  }
+  if (found == nullptr) {
+    // Known by its losses only: it claims nothing (count 0).
+    LearnedContext added = context;
+    added.count = 0;
+    added.losses = 0;
+    added.gap = 0.0;
+    added.gap_model = 0;
+    entry.contexts.push_back(std::move(added));
+    if (entry.contexts.size() > kMaxContexts) {
+      entry.contexts.erase(entry.contexts.begin());
+    }
+    found = &entry.contexts.back();
+  }
+  found->losses = std::min(found->losses + 1, kMaxCount);
+  ChangedLocked();
+  return true;
 }
 
 bool LearnedStore::SetGap(const Correction& correction, double gap,
@@ -325,7 +357,8 @@ std::string LearnedStore::SerializeLocked() const {
       c.set_left2(context.left2);
       c.set_right(context.right);
       if (context.right_end) c.set_right_end(true);
-      if (context.count > 1) c.set_count(context.count);
+      if (context.count != 1) c.set_count(context.count);
+      if (context.losses > 0) c.set_losses(context.losses);
       if (context.gap_model != 0) {
         c.set_gap(context.gap);
         c.set_gap_model(context.gap_model);

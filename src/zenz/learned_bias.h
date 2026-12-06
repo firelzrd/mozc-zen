@@ -40,6 +40,7 @@
 
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "zenz/applied_unit.h"
 #include "zenz/reading_alignment.h"
 
 namespace mozc::zenz {
@@ -69,8 +70,15 @@ struct LearnedContext {
   bool right_end = false;
   // How many times this correction was recorded in this context (the same
   // reading, original, surface and context again: the output was still
-  // wrong); StrengthPolicy turns it into a strength, logarithmically.
+  // wrong); StrengthPolicy turns it into a strength. 0: the context is only
+  // known by the losses below (the output of this entry was committed as
+  // something else there; it claims nothing).
   uint32_t count = 1;
+  // How many times the output of this entry came out where the context
+  // matched and the user then committed something else for it (the
+  // evidence against it: LearningPolicy turns the wins, `count`, and these
+  // losses into a strength; as many as wins push nothing).
+  uint32_t losses = 0;
   // How much more probable zenz found its own output than the corrected one
   // when the correction was made (the log probability of the whole
   // sentence shown minus that of the sentence corrected, the model's own,
@@ -141,6 +149,7 @@ double StrengthPolicy(const LearnedEntry& entry,
                       absl::Span<const ContextMatch> matches,
                       uint64_t model = 0);
 
+
 // Whether `reading` (hiragana) is made of function words only (the closed
 // list in learned_bias.cc): a right context that is does not count as a
 // match (StrengthPolicy), and a correction leaves out such a run its two
@@ -199,13 +208,13 @@ class LearnedBias {
     // is allowed); else any.
     bool Fits(absl::string_view piece) const;
     bool pinned() const { return pinned_; }
-    // Per character of the output so far: whether the bias wrote it, in a
-    // learned surface (the model's most probable token, before any bonus,
+    // Per character of the output so far: what the bias wrote it by (null:
+    // the model's), in a learned surface (the model's most probable token, before any bonus,
     // was another than the one written: at the start of the surface or
     // further in; or it is a forced entry's), where the entry applied (its
     // context matched; a conflicted entry won). The confidence of such a
     // span is not the model's to judge (§6).
-    const std::vector<bool>& LearnedChars() const { return learned_chars_; }
+    const std::vector<AppliedRef>& Applied() const { return applied_chars_; }
     // The output's alignment to the reading, pinned (Fits is its CanAppend
     // after a pin).
     const ReadingPrefix& aligned() const { return aligned_; }
@@ -233,14 +242,18 @@ class LearnedBias {
     // Whether the output wrote the entry's surface: a forced entry's at
     // `start`, any other's anywhere (§6: until written; §7.5).
     bool Written(int entry, size_t start) const;
+    // The unit `m` applies, for the output's characters it writes.
+    AppliedRef AppliedOf(const Match& m) const;
+    // The units made, by entry.
+    mutable std::vector<std::pair<int, AppliedRef>> units_;
 
     struct Plan;  // per input: the entries starting at each reading position
     std::shared_ptr<const LearnedBias> bias_;
     std::shared_ptr<const Plan> plan_;
     ReadingPrefix aligned_;
     std::string partial_;  // bytes of a character not yet complete
-    bool partial_learned_ = false;  // of the tokens of partial_
-    std::vector<bool> learned_chars_;  // per character of the output
+    AppliedRef partial_applied_;  // what wrote the tokens of partial_
+    std::vector<AppliedRef> applied_chars_;  // per character of the output
     bool pinned_ = false;
     // After a pin: the bonus for the kana of the reading from kana_from_.
     double kana_bonus_ = 0.0;

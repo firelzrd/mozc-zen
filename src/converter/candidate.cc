@@ -73,6 +73,7 @@ void Candidate::Clear() {
   command = DEFAULT_COMMAND;
   inner_segment_boundary.clear();
   model_unwritten.clear();
+  applied.clear();
 #ifdef MOZC_CANDIDATE_DEBUG
   log.clear();
 #endif  // MOZC_CANDIDATE_DEBUG

@@ -216,6 +216,23 @@ bool ClearMozcHistoryFilesBefore140(const MigrationContext& context) {
   }
   return ok;
 }
+
+// The learning of zenz (zen_learning.db) of 1.3.x and older is of the format
+// before the evidence of corrections (version 1, learned_store.h), which is
+// not converted: it is kept beside as zen_learning.db.pre-1.4.0 and the
+// learning starts again, once. The user dictionary and the settings are
+// kept. (The store would not read it anyway: another version.)
+bool ResetZenzLearningBefore140(const MigrationContext& context) {
+  const sfs::path path = Utf8Path(context.zen_dir) / "zen_learning.db";
+  std::error_code ec;
+  if (!sfs::exists(path, ec)) return true;
+  sfs::rename(path, sfs::path(path).concat(".pre-1.4.0"), ec);
+  if (ec) {
+    LOG(ERROR) << "cannot move zen_learning.db: " << ec.message();
+    return false;
+  }
+  return true;
+}
 }  // namespace
 
 int CompareVersions(std::string_view a, std::string_view b) {
@@ -239,6 +256,8 @@ std::span<const MigrationStep> MigrationSteps() {
            kLinux, ClearMozcHistoryRequestBefore140},
           {"Mozc history before 1.4.0: files cleared", "1.4.0",
            kWindows, ClearMozcHistoryFilesBefore140},
+          {"zenz learning before 1.4.0: moved aside, started again", "1.4.0",
+           kAllPlatforms, ResetZenzLearningBefore140},
       };
   return *kSteps;
 }

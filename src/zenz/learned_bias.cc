@@ -42,6 +42,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "base/util.h"
+#include "zenz/learning_policy.h"
 #include "zenz/reading_alignment.h"
 
 namespace mozc::zenz {
@@ -111,23 +112,10 @@ bool IsFunctionWordsOnly(absl::string_view reading) {
 
 double StrengthPolicy(const LearnedEntry& entry,
                       absl::Span<const ContextMatch> matches, uint64_t model) {
-  // All the constants of the policy (zenz_learning.md §5); they change
-  // only with the evaluation (§8).
-  // The bonus of a correction made once in a context whose gap is not
-  // known (and the least of any): it is learned at once, as Mozc's
-  // learning.
-  constexpr double kBonus = 3.0;
-  // The strength per repetition: a correction made again in the same
-  // context (the output was still wrong) adds kLearn * ln n (n <= 10, the
-  // store's: 6.9 at most).
-  constexpr double kLearn = 3.0;
-  // The gap measured (LearnedContext::gap) sizes the bonus: gap plus this
-  // margin, the gap at most kGapCap, so that a word zenz almost never
-  // writes is not forced beyond reason.
-  constexpr double kMargin = 0.5;
-  constexpr double kGapCap = 8.0;
-  // The weight of the least bonus by the best match among the entry's
-  // contexts.
+  // How well a context matches sets the weight of the least push
+  // (learning_policy::Bonus), until the context tree reads the evidence by
+  // the longest match: both (or two to the left) > left > right only >
+  // none.
   constexpr double kBoth = 1.33;  // left and right, or two to the left
   constexpr double kLeft = 1.0;
   constexpr double kRightOnly = 0.67;
@@ -160,34 +148,42 @@ double StrengthPolicy(const LearnedEntry& entry,
   }
 
   // The best match: both (or two to the left) > left > right only > none.
-  // A right context of function words only does not count.
+  // A right context of function words only does not count. Of the contexts
+  // that match best, the one with the most wins (then the larger gap, with
+  // `model`) gives the evidence.
   enum Level { kNoMatch, kRight, kLeftMatch, kBothMatch };
   Level best = kNoMatch;
-  uint32_t best_count = 1;  // of the contexts that match best
-  double best_gap = 0.0;    // the largest gap measured of them, with `model`
-  uint32_t most_count = 1;  // of all of them
+  int best_context = -1;
+  auto gap_of = [&](const LearnedContext& c) {
+    return model != 0 && c.gap_model == model ? std::max(c.gap, 0.0) : 0.0;
+  };
+  Evidence none_evidence;  // the whole entry's: the sum of its contexts'
   for (size_t i = 0; i < matches.size() && i < entry.contexts.size(); ++i) {
+    const LearnedContext& c = entry.contexts[i];
+    none_evidence.wins += c.count;
+    none_evidence.losses += c.losses;
     const ContextMatch& m = matches[i];
-    const bool right =
-        m.right && !IsFunctionWordsOnly(entry.contexts[i].right);
+    const bool right = m.right && !IsFunctionWordsOnly(c.right);
     const Level level = (m.left && right) || m.left2 ? kBothMatch
                         : m.left                     ? kLeftMatch
                         : right                      ? kRight
                                                      : kNoMatch;
-    const uint32_t count = std::max<uint32_t>(entry.contexts[i].count, 1);
-    const double gap = model != 0 && entry.contexts[i].gap_model == model
-                           ? std::max(entry.contexts[i].gap, 0.0)
-                           : 0.0;
-    most_count = std::max(most_count, count);
+    if (level == kNoMatch) continue;
     if (level > best) {
       best = level;
-      best_count = count;
-      best_gap = gap;
+      best_context = static_cast<int>(i);
     } else if (level == best) {
-      best_count = std::max(best_count, count);
-      best_gap = std::max(best_gap, gap);
+      const LearnedContext& b = entry.contexts[best_context];
+      if (c.count > b.count || (c.count == b.count && gap_of(c) > gap_of(b))) {
+        best_context = static_cast<int>(i);
+      }
     }
   }
+  // An entry is a correction made at least once.
+  none_evidence.wins = std::clamp<uint32_t>(none_evidence.wins, 1,
+                                            learning_policy::kMaxCount);
+  none_evidence.losses =
+      std::min(none_evidence.losses, learning_policy::kMaxCount);
   double matched = 0.0;
   switch (best) {
     case kBothMatch:
@@ -202,23 +198,18 @@ double StrengthPolicy(const LearnedEntry& entry,
     case kNoMatch:
       break;
   }
-  // A matching context never weakens an entry. It is learned at once (as
-  // Mozc's learning), and its bonus is what the gap measured when it was
-  // made takes to put the corrected output above zenz's own (the gap, and
-  // a margin), never less than kBonus times the weight of the match; a
-  // correction recorded again in the same context (the output was still
-  // wrong) adds kLearn ln n. Where no context matches (an entry that holds
-  // in any context), the gap of the correction is of another context: the
-  // weight of the kind alone, with its repetitions (the most any context
-  // has) in proportion.
   const double weight = std::max(none, matched);
   if (best != kNoMatch) {
-    const double least = kBonus * weight;
-    const double sized = std::min(best_gap, kGapCap) + kMargin;
-    const double base = best_gap > 0.0 ? std::max(least, sized) : least;
-    return base + kLearn * std::log(static_cast<double>(best_count));
+    // A matching context never weakens an entry by its weight, and it is
+    // learned at once (as Mozc's learning): its evidence is its own.
+    const LearnedContext& c = entry.contexts[best_context];
+    return learning_policy::Bonus({c.count, c.losses}, gap_of(c), weight);
   }
-  return weight * (kBonus + kLearn * std::log(static_cast<double>(most_count)));
+  // No context matches (an entry that holds in any context): the gap of
+  // the correction is of another context, so none is used; the evidence is
+  // all the wins and losses of the entry's contexts (the whole of what is
+  // known of it, as the root of the contexts).
+  return learning_policy::Bonus(none_evidence, 0.0, weight);
 }
 
 namespace {
@@ -244,6 +235,7 @@ double ConflictScore(const LearnedEntry& entry, absl::string_view text,
   const bool at_end = std::all_of(rest.begin(), rest.end(), IsEndPunctuation);
   double best = 0.0;
   for (const LearnedContext& c : entry.contexts) {
+    if (c.count == 0) continue;  // only losses were seen there: no claim
     double right = 0.0;
     if (c.right_end) {
       right = at_end ? 1.0 : 0.0;
@@ -372,6 +364,19 @@ LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
   plan_ = std::move(plan);
 }
 
+AppliedRef LearnedBias::Tracker::AppliedOf(const Match& m) const {
+  for (const auto& [entry, unit] : units_) {
+    if (entry == m.entry) return unit;
+  }
+  const LearnedEntry& e = bias_->entries_[m.entry];
+  auto unit = std::make_shared<AppliedUnit>();
+  unit->reading = e.reading;
+  unit->original = e.original;
+  unit->surface = e.surface;
+  units_.emplace_back(m.entry, unit);
+  return unit;
+}
+
 bool LearnedBias::Tracker::Written(int entry, size_t start) const {
   // A forced entry is written at each of its starts, any other once.
   const bool forced = bias_->entries_[entry].forced;
@@ -461,7 +466,7 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
   std::vector<size_t> pins;  // the ends of the surfaces this piece completes
   double pin_bonus = 0.0;
   bool pin_kana = false;  // a name or a dictionary word completes here
-  bool piece_learned = false;
+  AppliedRef piece_applied;  // what wrote this piece, if the bias did
   for (Match m : Candidates(top)) {
     const absl::string_view rest =
         absl::string_view(bias_->entries_[m.entry].surface).substr(m.written);
@@ -475,7 +480,7 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
     // says (§6). Tokens the model would have written itself are not.
     if (m.forced || bias_->entries_[m.entry].forced || top.empty() ||
         rest.substr(0, top.size()) != top) {
-      piece_learned = true;
+      if (piece_applied == nullptr) piece_applied = AppliedOf(m);
     }
     if (piece.size() == rest.size()) {  // written to its end
       pins.push_back(m.end);
@@ -498,14 +503,14 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
   }
   matches_ = std::move(next);
   partial_.append(piece.data(), piece.size());
-  partial_learned_ = partial_learned_ || piece_learned;
+  if (partial_applied_ == nullptr) partial_applied_ = std::move(piece_applied);
   if (!Util::IsValidUtf8(partial_)) return;
   const std::string text = WithoutTags(partial_);
   partial_.clear();
-  const bool learned = partial_learned_;
-  partial_learned_ = false;
+  AppliedRef applied = std::move(partial_applied_);
+  partial_applied_ = nullptr;
   if (text.empty()) return;
-  learned_chars_.resize(learned_chars_.size() + Util::CharsLen(text), learned);
+  applied_chars_.resize(applied_chars_.size() + Util::CharsLen(text), applied);
   aligned_.Append(text);
   text_ += text;
   kana_bonus_ = 0.0;

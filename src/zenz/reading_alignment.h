@@ -31,12 +31,14 @@
 #define MOZC_ZENZ_READING_ALIGNMENT_H_
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "zenz/applied_unit.h"
 
 namespace mozc::zenz {
 
@@ -52,9 +54,13 @@ struct AlignedSpan {
   // user word put back, no suppression word dropped; voice_segments.md V6).
   bool fixed = false;
   // Written by a learned surface the bias started (LearnedBias::Tracker::
-  // LearnedChars): its confidence is not the model's to judge (§6).
+  // Applied): its confidence is not the model's to judge (§6).
   // AlignToSpans leaves it false.
   bool learned = false;
+  // What wrote each character of `value` where `learned` (null where the
+  // model did), one per character; empty: none. AlignToSpans leaves it
+  // empty.
+  std::vector<AppliedRef> applied;
 };
 
 // Splits `value`, a conversion of `reading`, into pieces corresponding to
