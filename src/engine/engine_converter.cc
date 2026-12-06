@@ -1816,6 +1816,38 @@ bool EngineConverter::IsBackgroundBusy() const {
   return model != nullptr && model->IsBackgroundBusy();
 }
 
+namespace {
+
+// The spans of `candidate`'s inner segments (the phrases a whole-sentence
+// candidate is made of) over the first `length` characters of `preedit`;
+// false (nothing appended) if it has none or they do not cover the key.
+bool AppendInnerSpans(const converter::Candidate& candidate,
+                      absl::string_view preedit, size_t length,
+                      std::vector<live::Span>* spans) {
+  std::vector<live::Span> out;
+  const std::vector<live::Writer> writer = Writers(candidate);
+  size_t key_pos = 0;
+  size_t value_pos = 0;
+  for (const auto& segment : candidate.inner_segments()) {
+    const size_t key_length = Util::CharsLen(segment.GetKey());
+    const size_t value_length = Util::CharsLen(segment.GetValue());
+    out.push_back({std::string(Util::Utf8SubString(preedit, key_pos, key_length)),
+                   std::string(segment.GetValue()), live::Origin::kUser,
+                   /*interim=*/false,
+                   WriterSlice(writer, value_pos, value_length)});
+    key_pos += key_length;
+    value_pos += value_length;
+  }
+  if (out.empty() || key_pos != length ||
+      value_pos != Util::CharsLen(candidate.value)) {
+    return false;
+  }
+  spans->insert(spans->end(), out.begin(), out.end());
+  return true;
+}
+
+}  // namespace
+
 std::vector<live::Span> EngineConverter::GetLiveSpans(
     const composer::Composer& composer) const {
   // Over the preedit's characters (the candidate's key is the query, whose
@@ -1824,13 +1856,30 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
   std::vector<live::Span> spans;
   std::string pending;
   size_t pos = 0;
-  if (CheckState(CONVERSION)) {
-    // The candidates chosen (e.g. a whole-sentence one, with Space).
+  if (CheckState(CONVERSION | PREDICTION)) {
+    // The candidates chosen (e.g. a whole-sentence one, with Space; the
+    // prediction chosen, with Tab).
     for (size_t i = 0; i < segments_.conversion_segments_size(); ++i) {
-      const size_t length = segments_.conversion_segment(i).key_len();
       const converter::Candidate& candidate = GetSelectedCandidate(i);
+      // A prediction goes on past the reading typed (taken in by the caller;
+      // never past the preedit).
+      size_t length = segments_.conversion_segment(i).key_len();
+      if (CheckState(PREDICTION)) {
+        length = std::min(std::max(length, Util::CharsLen(candidate.key)),
+                          Util::CharsLen(preedit) - pos);
+      }
+      // One block (a whole-sentence candidate, a prediction): in the phrases
+      // it is made of, so a cut keeps what is chosen after it.
+      // The candidate was chosen by the user (Space, Tab): the blocks made
+      // of it are fixed, not converted again behind the user's back.
+      const bool single = segments_.conversion_segments_size() == 1;
+      if (single && AppendInnerSpans(candidate, preedit, length, &spans)) {
+        pos += length;
+        continue;
+      }
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
-                       candidate.value, live::Origin::kMachine,
+                       candidate.value,
+                       single ? live::Origin::kUser : live::Origin::kMachine,
                        /*interim=*/false, Writers(candidate)});
       pos += length;
     }
@@ -1854,6 +1903,18 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
   // The blocks of voice results (voice_segments.md §5 ④).
   MarkSpoken(SpokenUnits(composer), spans);
   return spans;
+}
+
+bool EngineConverter::IsSingleBlock() const {
+  return CheckState(PREDICTION | CONVERSION) &&
+         segments_.conversion_segments_size() == 1;
+}
+
+std::string EngineConverter::GetPredictionReading() const {
+  if (!CheckState(PREDICTION) || segments_.conversion_segments_size() != 1) {
+    return "";
+  }
+  return GetSelectedCandidate(0).key;
 }
 
 std::vector<live::Span> EngineConverter::GetLiveShownFirst(

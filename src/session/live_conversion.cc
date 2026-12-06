@@ -40,6 +40,7 @@
 
 #include "absl/log/log.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
@@ -151,6 +152,17 @@ bool LiveConversion::FromComposing(commands::Command* command) {
   }
 }
 
+void LiveConversion::TakeInPrediction(EngineConverterInterface* converter) {
+  const std::string key = converter->GetPredictionReading();
+  composer::Composer* composer = context()->mutable_composer();
+  const std::string typed = composer->GetStringForPreedit();
+  // Only a prediction that goes on from the reading as typed (a romaji
+  // still pending, or another form, leaves it as it was).
+  if (key.size() <= typed.size() || !absl::StartsWith(key, typed)) return;
+  composer->MoveCursorToEnd();
+  composer->InsertCharacterPreedit(key.substr(typed.size()));
+}
+
 bool LiveConversion::Enter(commands::Command* command, const bool cut,
                               const int direction, const bool edge) {
   if (!session_->IsLiveConversion() || context()->composer().Empty() ||
@@ -160,8 +172,15 @@ bool LiveConversion::Enter(commands::Command* command, const bool cut,
   }
   EngineConverterInterface* converter = context()->mutable_converter();
   converter->SetLiveContext(context()->client_context());
+  // Predicting (Tab): the live editor starts from the prediction shown, as
+  // if its whole reading had been typed: the predicted part joins the
+  // composer (it stays there when the cut is undone, as typed text does).
+  if (context()->state() == ImeContext::CONVERSION) {
+    TakeInPrediction(converter);
+  }
   // What is shown (the live suggestion, or the whole-sentence candidate
-  // chosen with Space), before leaving the conversion.
+  // chosen with Space, or the prediction chosen with Tab), before leaving
+  // the conversion.
   std::vector<live::Span> shown = converter->GetLiveSpans(context()->composer());
   // What was shown before the user changed it (a candidate chosen with
   // Space since), for what the commits teach zenz.

@@ -277,6 +277,14 @@ class EngineConverterInterface {
   // candidates while converting.
   virtual std::vector<live::Span> GetLiveSpans(
       const composer::Composer& composer) const = 0;
+  // What is converted is one block: a whole-sentence candidate (Space) or a
+  // prediction (Tab). Moving between the blocks has nowhere to go then, so
+  // under live conversion it starts the cut (live_editor.md).
+  virtual bool IsSingleBlock() const { return false; }
+  // While predicting (Tab): the reading of the prediction chosen, the typed
+  // reading and the part predicted after it; else empty. Taking it in as
+  // typed is how the live editor starts from a prediction (live_editor.md).
+  virtual std::string GetPredictionReading() const { return ""; }
   // What was shown before the user changed it (zenz_learning.md §2: S0), as
   // spans over the preedit: while converting, what the conversion showed
   // first (under live conversion, what the live suggestion was); else what

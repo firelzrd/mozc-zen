@@ -570,6 +570,21 @@ TEST_F(LiveEditorTest, TheOriginalIsWhatWasShownBeforeAnyChange) {
   EXPECT_EQ(second.original_offset, 2);
 }
 
+// A cut through a candidate the user chose (Space): what is after the cut
+// is fixed, shown as the reading's kana inside a kanji run, and kept as
+// chosen where the cut falls between phrases (live_editor.md §9).
+TEST_F(LiveEditorTest, ACutThroughAChosenCandidateKeepsItsRestFixed) {
+  const std::vector<Span> shown = {
+      {"わたし", "私", Origin::kUser},
+      {"の", "の", Origin::kUser},
+      {"なまえ", "名前", Origin::kUser}};
+  editor_.Start(shown, "", 6);  // one character before the end
+  EXPECT_EQ(SpansText(editor_.blocks()), "わたしのなま:わたしのなま|え:え");
+  EXPECT_EQ(editor_.blocks().back().origin, Origin::kUser);
+  editor_.Start(shown, "", 4);  // between the phrases: the chosen text stays
+  EXPECT_EQ(SpansText(editor_.blocks()), "わたしの:わたしの|なまえ:名前");
+}
+
 TEST_F(LiveEditorTest, TheOriginalCanBeAnEarlierDisplay) {
   // A candidate chosen with Space before the editor started: what was shown
   // before that.

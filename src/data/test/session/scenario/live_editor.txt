@@ -268,12 +268,13 @@ SEND_KEY	ESC
 SEND_KEY	ESC
 SET_CONFIG	session_keymap	MSIME
 
-# From the whole-sentence candidates (Space), Shift+Left starts the cut.
+# From the whole-sentence candidates (Space), Shift+Left starts the cut; the
+# part after it, inside the kanji run of the candidate, is shown as kana.
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Space
 SEND_KEY	Shift Left
-EXPECT_PREEDIT_IN_DETAIL	わたしのなま	得
+EXPECT_PREEDIT_IN_DETAIL	わたしのなま	え
 SEND_KEY	ESC
 SEND_KEY	ESC
 

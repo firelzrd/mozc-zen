@@ -1,0 +1,114 @@
+# Copyright 2026, Masahito Suzuki.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of the copyright holder nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Live conversion from the whole-sentence candidates (Space) and from a
+# prediction (Tab): the key that moves between the blocks has nowhere to go
+# there (one block), so it starts the cut, from what is chosen
+# (docs/design_doc/live_editor.md). The test engine has no supplemental
+# model: the conversions are Mozc's.
+
+SET_CONFIG	preedit_method	ROMAN
+SET_CONFIG	session_keymap	MSIME
+SEND_KEY	ON
+RESET_CONTEXT
+SWITCH_COMPOSITION_MODE	HIRAGANA
+SET_REQUEST	enable_live_conversion	true
+SET_CONFIG	zen_config	enter_commits_to_block	true
+
+# Space shows one block; Left (MS-IME: move to the block before) starts the
+# cut one character before the end.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	わたしのなま	え
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# Right starts it before the first character: all is shown as chosen.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Space
+SEND_KEY	Right
+EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# The candidate chosen with a second Space is the one the cut starts from.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Space
+SEND_KEY	Space
+EXPECT_PREEDIT_IN_DETAIL	わたしのなまえ
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	わたしのなま	え
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# A prediction (Tab) goes on past the typed reading: moving between the
+# blocks takes the predicted part in as typed and starts the cut.
+CLEAR_USER_PREDICTION
+SEND_KEYS	yoroshi
+SEND_KEY	Tab
+EXPECT_PREEDIT_IN_DETAIL	宜しく
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	よろし	く
+# Esc places the cut back; the predicted part stays, as typed text does.
+SEND_KEY	ESC
+EXPECT_PREEDIT_IN_DETAIL	宜しく
+SEND_KEY	Backspace
+EXPECT_PREEDIT_IN_DETAIL	よろし
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# ATOK style: Shift+Left moves between the blocks.
+SET_CONFIG	session_keymap	ATOK
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Space
+SEND_KEY	Shift Left
+EXPECT_PREEDIT_IN_DETAIL	わたしのなま	え
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# With several blocks (not a whole-sentence candidate) the key still moves
+# between them.
+SET_CONFIG	session_keymap	MSIME
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Shift Left
+SEND_KEY	Space
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
+SEND_KEY	ESC
+SEND_KEY	ESC

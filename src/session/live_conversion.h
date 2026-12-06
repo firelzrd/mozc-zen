@@ -46,6 +46,10 @@
 #include "session/ime_context.h"
 
 namespace mozc {
+namespace engine {
+class EngineConverterInterface;
+}  // namespace engine
+
 namespace session {
 
 class Session;
@@ -73,6 +77,9 @@ class LiveConversion {
  private:
   ImeContext* context();
   const ImeContext* context() const;
+  // Takes the predicted part of the prediction shown (Tab) into the
+  // composer as typed.
+  void TakeInPrediction(engine::EngineConverterInterface* converter);
   // Ends it: back to composing with what is left, shown as usual.
   void End(commands::Command* command);
   // The output from the editor's view.

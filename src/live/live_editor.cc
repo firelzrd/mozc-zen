@@ -137,11 +137,24 @@ std::vector<Span> LiveEditor::SliceRest(const std::vector<Span>& old_rest,
   const size_t common = CommonSuffix(old_chars, new_chars);
   std::vector<Span> kept;
   size_t covered = 0;  // characters at the end covered by kept spans
-  for (auto it = old_rest.rbegin(); it != old_rest.rend(); ++it) {
+  auto it = old_rest.rbegin();
+  for (; it != old_rest.rend(); ++it) {
     const size_t length = Len(it->reading);
     if (covered + length > common) break;
     kept.push_back(*it);
     covered += length;
+  }
+  // A span the cut runs through, fixed by the user (a candidate chosen):
+  // its part after the cut stays fixed, as the reading's kana (the
+  // candidate's characters do not align with the reading inside a kanji
+  // run, so nothing else is shown there).
+  if (it != old_rest.rend() && it->origin == Origin::kUser) {
+    const size_t inside = common - covered;  // its characters in the rest
+    if (inside > 0) {
+      const std::string text = Sub(it->reading, Len(it->reading) - inside, inside);
+      kept.push_back({text, text, Origin::kUser});
+      covered += inside;
+    }
   }
   std::reverse(kept.begin(), kept.end());
   std::vector<Span> rest;
