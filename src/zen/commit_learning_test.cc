@@ -339,6 +339,19 @@ TEST_F(CommitLearningTest, TheLiveEditorsBlock) {
   EXPECT_EQ(model_->Learned().size(), 1);
 }
 
+// A prediction accepted (Tab, then the blocks entered with the block-move key
+// and Enter) is not a correction: the part taken in as typed counts as what
+// zenz wrote (live_editor.md §9).
+TEST_F(CommitLearningTest, AcceptingAPredictionTeachesNothing) {
+  ASSERT_EQ(Preedit(Type("kikaiwo")), "機会を");
+  const std::string predicted = Preedit(Key("Tab"));
+  ASSERT_FALSE(predicted.empty());
+  Key("Left");  // takes the prediction in, enters its blocks
+  Key("Enter");
+  EXPECT_FALSE(committed_.empty());
+  EXPECT_TRUE(model_->Learned().empty()) << committed_;
+}
+
 TEST_F(CommitLearningTest, NothingInIncognitoMode) {
   config::Config config;
   config.set_incognito_mode(true);

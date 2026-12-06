@@ -585,6 +585,29 @@ TEST_F(LiveEditorTest, ACutThroughAChosenCandidateKeepsItsRestFixed) {
   EXPECT_EQ(SpansText(editor_.blocks()), "わたしの:わたしの|なまえ:名前");
 }
 
+// The key enters the blocks of the candidate chosen (Space): Right the
+// first, Left the last, the others keep the candidate's text; a candidate of
+// one phrase is one block, all of it.
+TEST_F(LiveEditorTest, EnteringTheBlocksOfAChosenCandidate) {
+  const std::vector<Span> chosen = {{"わたし", "私", Origin::kUser},
+                                    {"の", "の", Origin::kUser},
+                                    {"なまえ", "名前", Origin::kUser}};
+  editor_.StartMoving(chosen, "", +1);
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), 0);
+  EXPECT_EQ(SpansText(editor_.blocks()), "わたし:私|の:の|なまえ:名前");
+  editor_.StartMoving(chosen, "", -1);
+  EXPECT_EQ(editor_.focus(), 2);
+  EXPECT_EQ(SpansText(editor_.blocks()), "わたし:私|の:の|なまえ:名前");
+
+  editor_.StartMoving({{"おはよう", "お早う", Origin::kUser}}, "", +1);
+  EXPECT_EQ(editor_.blocks().size(), 1);
+  EXPECT_EQ(editor_.focus(), 0);
+  EXPECT_EQ(editor_.blocks()[0].reading, "おはよう");
+  editor_.StartMoving({{"おはよう", "お早う", Origin::kUser}}, "", -1);
+  EXPECT_EQ(editor_.focus(), 0);
+}
+
 TEST_F(LiveEditorTest, TheOriginalCanBeAnEarlierDisplay) {
   // A candidate chosen with Space before the editor started: what was shown
   // before that.
@@ -782,7 +805,22 @@ void LiveEditorTest::RunRandomOperations(const bool to_block) {
     editor_.Cancel();
     const std::string reading = readings[round % readings.size()];
     const size_t length = Util::CharsLen(reading);
-    if (round % 2 == 1) {
+    if (round % 5 == 4) {
+      // From a candidate the user chose (Space, Tab): its phrases are fixed
+      // (kUser); the key enters its blocks (first or last focused) or the
+      // cut goes through one of them (live_editor.md §9).
+      std::vector<Span> chosen = provider_.Convert(reading);
+      for (Span& span : chosen) span.origin = Origin::kUser;
+      if (random() % 2 == 0) {
+        editor_.StartMoving(chosen, "", random() % 2 ? +1 : -1);
+        EXPECT_EQ(editor_.phase(), Phase::kMoving);
+      } else {
+        editor_.Start(chosen, "", random() % (length + 1));
+      }
+      driver_.Run(false);
+      reading_ = reading;
+      Check();
+    } else if (round % 2 == 1) {
       // After a voice result.
       provider_.keep_fixed = random() % 2 == 0;
       editor_.Start(WithVoice(provider_), "",
