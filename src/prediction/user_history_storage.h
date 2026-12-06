@@ -49,6 +49,7 @@
 #include "prediction/user_history_predictor.pb.h"
 #include "storage/encrypted_string_storage.h"
 #include "storage/kinded_lru_cache.h"
+#include "storage/lru_cache.h"
 
 // TODO(taku): Better to change the namespace instead of prediction.
 namespace mozc::prediction {
@@ -264,6 +265,42 @@ class UserHistoryStorage {
   // Learns `entry` as a normal entry. Updates the LRU order.
   void Learn(Entry entry) const;
 
+  // What Observe() did.
+  enum class Observed {
+    // The first sighting: only the fingerprint is remembered (the staging
+    // table); there is no entry.
+    kStaged,
+    // The second sighting: a prediction-only entry was made, to fill in.
+    kAdmitted,
+    // A prediction-only entry that exists, to update.
+    kRefreshed,
+    // A normal entry exists: nothing changes, there is no entry.
+    kIgnored,
+  };
+  struct ObserveResult {
+    Observed outcome;
+    // Null for kStaged and kIgnored.
+    EntrySnapshot entry;
+  };
+
+  // Observes the span `fp` that the model wrote and the user committed
+  // unchanged (not the user's choice): it is remembered for prediction only.
+  // A span seen once is only staged; it becomes a prediction-only entry at
+  // the second sighting. A normal entry is never touched, and never
+  // demoted. The prediction-only entries never push out a normal one (each
+  // kind has its own list).
+  ObserveResult Observe(uint64_t fp) const;
+
+  // Forgets that `fp` was staged (the commit that staged it was reverted).
+  void Unstage(uint64_t fp) const;
+
+  // A correction of `surface` (what the model wrote) for `reading`: the
+  // prediction-only entries whose reading contains `reading` and whose
+  // surface contains `surface` are erased, and so is the staged
+  // fingerprint of (reading, surface). Normal entries are not touched.
+  void PurgePredictionOnly(absl::string_view reading,
+                           absl::string_view surface) const;
+
   // Returns true if `fp` exists in the storage, in any kind.
   bool Contains(uint64_t fp) const;
 
@@ -313,6 +350,7 @@ class UserHistoryStorage {
       user_history_predictor::UserHistory* absl_nonnull proto);
 
   using DicCache = storage::KindedLruCache<uint64_t, Entry>;
+  using StagingTable = storage::LruCache<uint64_t, bool>;
 
   // The reads of the views. `normal_only` limits them to the normal entries.
   ConstEntrySnapshot LookupInternal(uint64_t fp, bool normal_only) const;
@@ -334,6 +372,7 @@ class UserHistoryStorage {
 
   mutable RecursiveMutex mutex_;
   mutable std::unique_ptr<DicCache> dic_;
+  mutable std::unique_ptr<StagingTable> staging_;
 
   const std::string filename_;
 };

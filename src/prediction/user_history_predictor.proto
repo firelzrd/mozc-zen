@@ -100,4 +100,11 @@ message UserHistory {
     optional uint32 last_number_style = 3;  // NumberUtil::NumberString::Style
   }
   optional CharacterFormHistory character_form_history = 7;
+
+  // Mozc Zen (prediction_history.md §2.3): fingerprints of the spans the
+  // model wrote and the user committed unchanged, seen once, oldest first.
+  // A second sighting makes a prediction-only entry. The prediction-only
+  // entries are in `entries`, marked by a bit of Entry.entry_flags that only
+  // UserHistoryStorage knows.
+  repeated fixed64 staging_fps = 8;
 }

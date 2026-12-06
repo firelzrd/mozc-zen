@@ -559,4 +559,247 @@ TEST_F(UserHistoryStorageTest, LoadClearsMemoryWhenFileRemovedTest) {
   EXPECT_OK(FileUtil::FileExists(file.path()));
 }
 
+// ---- Prediction-only entries (prediction_history.md) ----
+
+namespace {
+
+uint64_t FpOf(int i) {
+  return UserHistoryStorage::Fingerprint(absl::StrCat("key", i),
+                                         absl::StrCat("value", i));
+}
+
+// Observes the span i, filling the entry when one is made.
+UserHistoryStorage::Observed ObserveSpan(UserHistoryStorage& storage, int i) {
+  UserHistoryStorage::ObserveResult result = storage.Observe(FpOf(i));
+  if (result.entry) *result.entry = MakeEntry(i);
+  return result.outcome;
+}
+
+bool SeenByConversion(const UserHistoryStorage& storage, int i) {
+  return static_cast<bool>(storage.conversion_view().Lookup(FpOf(i)));
+}
+bool SeenByPrediction(const UserHistoryStorage& storage, int i) {
+  return static_cast<bool>(storage.prediction_view().Lookup(FpOf(i)));
+}
+
+}  // namespace
+
+TEST_F(UserHistoryStorageTest, ObserveAdmitsAtTheSecondSighting) {
+  UserHistoryStorage storage;
+  storage.Wait();
+
+  // The first sighting is only staged: no entry.
+  EXPECT_EQ(ObserveSpan(storage, 1), UserHistoryStorage::Observed::kStaged);
+  EXPECT_FALSE(SeenByPrediction(storage, 1));
+  EXPECT_TRUE(storage.IsEmpty());
+  // The second makes a prediction-only entry: seen by prediction only.
+  EXPECT_EQ(ObserveSpan(storage, 1), UserHistoryStorage::Observed::kAdmitted);
+  EXPECT_TRUE(SeenByPrediction(storage, 1));
+  EXPECT_FALSE(SeenByConversion(storage, 1));
+  EXPECT_FALSE(storage.conversion_view().Head());
+  EXPECT_FALSE(storage.conversion_view().FindIf(
+      [](uint64_t, const Entry&) { return true; }));
+  int conversion_count = 0;
+  storage.conversion_view().ForEach([&](uint64_t, const Entry&) {
+    ++conversion_count;
+    return true;
+  });
+  EXPECT_EQ(conversion_count, 0);
+  int prediction_count = 0;
+  storage.prediction_view().ForEach([&](uint64_t, const Entry&) {
+    ++prediction_count;
+    return true;
+  });
+  EXPECT_EQ(prediction_count, 1);
+  // The third refreshes it.
+  EXPECT_EQ(ObserveSpan(storage, 1), UserHistoryStorage::Observed::kRefreshed);
+}
+
+TEST_F(UserHistoryStorageTest, ObserveNeverTouchesANormalEntry) {
+  UserHistoryStorage storage;
+  storage.Wait();
+
+  storage.Learn(MakeEntry(1));
+  EXPECT_EQ(ObserveSpan(storage, 1), UserHistoryStorage::Observed::kIgnored);
+  EXPECT_EQ(ObserveSpan(storage, 1), UserHistoryStorage::Observed::kIgnored);
+  EXPECT_TRUE(SeenByConversion(storage, 1));
+}
+
+TEST_F(UserHistoryStorageTest, LearnPromotesAPredictionOnlyEntry) {
+  UserHistoryStorage storage;
+  storage.Wait();
+
+  ObserveSpan(storage, 1);
+  ASSERT_EQ(ObserveSpan(storage, 1), UserHistoryStorage::Observed::kAdmitted);
+  {
+    auto entry = storage.MutableLookup(FpOf(1));
+    ASSERT_TRUE(entry);
+    entry->set_suggestion_freq(7);
+  }
+  EXPECT_FALSE(SeenByConversion(storage, 1));
+  {
+    // The user's choice: the entry is kept, now a normal one.
+    auto entry = storage.Learn(FpOf(1));
+    ASSERT_TRUE(entry);
+    EXPECT_EQ(entry->suggestion_freq(), 7);
+  }
+  EXPECT_TRUE(SeenByConversion(storage, 1));
+  // No way back.
+  EXPECT_EQ(ObserveSpan(storage, 1), UserHistoryStorage::Observed::kIgnored);
+  EXPECT_TRUE(SeenByConversion(storage, 1));
+}
+
+TEST_F(UserHistoryStorageTest, PredictionOnlyEntriesNeverPushOutNormalOnes) {
+  UserHistoryStorage storage;
+  storage.Wait();
+
+  constexpr int kNormal = UserHistoryStorage::kNormalCacheSize;
+  for (int i = 0; i < kNormal; ++i) storage.Learn(MakeEntry(i));
+  // More prediction-only entries than their list holds.
+  constexpr int kObserved = UserHistoryStorage::kPredictionOnlyCacheSize + 100;
+  for (int i = 0; i < kObserved; ++i) {
+    const int id = kNormal + i;
+    ObserveSpan(storage, id);
+    ObserveSpan(storage, id);
+  }
+  for (int i = 0; i < kNormal; ++i) {
+    ASSERT_TRUE(SeenByConversion(storage, i)) << i;
+  }
+  // The oldest prediction-only ones were pushed out by newer ones.
+  EXPECT_FALSE(SeenByPrediction(storage, kNormal));
+  EXPECT_TRUE(SeenByPrediction(storage, kNormal + kObserved - 1));
+  // Normal entries push out normal ones only.
+  storage.Learn(MakeEntry(kNormal + kObserved));
+  EXPECT_FALSE(SeenByConversion(storage, 0));
+  EXPECT_TRUE(SeenByPrediction(storage, kNormal + kObserved - 1));
+}
+
+TEST_F(UserHistoryStorageTest, PurgePredictionOnly) {
+  UserHistoryStorage storage;
+  storage.Wait();
+
+  auto observe_twice = [&](absl::string_view key, absl::string_view value) {
+    for (int i = 0; i < 2; ++i) {
+      UserHistoryStorage::ObserveResult r =
+          storage.Observe(UserHistoryStorage::Fingerprint(key, value));
+      if (r.entry) {
+        r.entry->set_key(key);
+        r.entry->set_value(value);
+      }
+    }
+  };
+  auto seen = [&](absl::string_view key, absl::string_view value) {
+    return static_cast<bool>(storage.prediction_view().Lookup(key, value));
+  };
+  observe_twice("いまから", "今から");   // contains (いま, 今)
+  observe_twice("いま", "今");           // is (いま, 今)
+  observe_twice("あした", "明日");       // unrelated
+  storage.Learn(MakeEntry(1));
+  // A staged span: seen once.
+  storage.Observe(UserHistoryStorage::Fingerprint("いまは", "今は"));
+
+  storage.PurgePredictionOnly("いま", "今");
+  EXPECT_FALSE(seen("いまから", "今から"));
+  EXPECT_FALSE(seen("いま", "今"));
+  EXPECT_TRUE(seen("あした", "明日"));
+  // The staged span containing it stays: it is not (いま, 今) itself.
+  EXPECT_EQ(storage.Observe(UserHistoryStorage::Fingerprint("いまは", "今は"))
+                .outcome,
+            UserHistoryStorage::Observed::kAdmitted);
+  // The staged (いま, 今) is forgotten too.
+  storage.Observe(UserHistoryStorage::Fingerprint("いま", "今"));
+  storage.PurgePredictionOnly("いま", "今");
+  EXPECT_EQ(storage.Observe(UserHistoryStorage::Fingerprint("いま", "今"))
+                .outcome,
+            UserHistoryStorage::Observed::kStaged);
+  // Normal entries are not touched.
+  EXPECT_TRUE(SeenByConversion(storage, 1));
+  storage.Learn(UserHistoryStorage::Fingerprint("いまから", "今から"));
+  storage.PurgePredictionOnly("いま", "今");
+  EXPECT_TRUE(seen("いまから", "今から"));
+}
+
+TEST_F(UserHistoryStorageTest, PredictionOnlyEntriesAndStagingAreSaved) {
+  TempFile file(testing::MakeTempFileOrDie());
+  {
+    UserHistoryStorage storage(file.path());
+    storage.Wait();
+    storage.Learn(MakeEntry(1));
+    ObserveSpan(storage, 2);
+    ObserveSpan(storage, 2);   // prediction-only
+    ObserveSpan(storage, 3);   // staged
+    ASSERT_TRUE(storage.Save());
+  }
+
+  UserHistoryStorage storage(file.path());
+  storage.Wait();
+  EXPECT_TRUE(SeenByConversion(storage, 1));
+  EXPECT_TRUE(SeenByPrediction(storage, 2));
+  EXPECT_FALSE(SeenByConversion(storage, 2));
+  // The bit of the file is not in the memory.
+  EXPECT_EQ(storage.prediction_view().Lookup(FpOf(2))->entry_flags(), 0);
+  // The staged span is admitted at its second sighting.
+  EXPECT_EQ(ObserveSpan(storage, 3), UserHistoryStorage::Observed::kAdmitted);
+
+  // The order is kept: after a round trip the newest is still the newest.
+  TempFile file2(testing::MakeTempFileOrDie());
+  {
+    UserHistoryStorage ordered(file2.path());
+    ordered.Wait();
+    for (int i = 10; i < 15; ++i) {
+      ObserveSpan(ordered, i);
+      ObserveSpan(ordered, i);
+    }
+    ASSERT_TRUE(ordered.Save());
+  }
+  UserHistoryStorage reloaded(file2.path());
+  reloaded.Wait();
+  std::vector<uint64_t> order;
+  reloaded.prediction_view().ForEach([&](uint64_t fp, const Entry&) {
+    order.push_back(fp);
+    return true;
+  });
+  EXPECT_THAT(order, ::testing::ElementsAre(FpOf(14), FpOf(13), FpOf(12),
+                                          FpOf(11), FpOf(10)));
+}
+
+TEST_F(UserHistoryStorageTest, AFileOverTheCapacitiesKeepsTheNewest) {
+  user_history_predictor::UserHistory history;
+  constexpr int kNormal = UserHistoryStorage::kNormalCacheSize + 50;
+  constexpr int kPredictionOnly = UserHistoryStorage::kPredictionOnlyCacheSize + 50;
+  // Oldest first, normal and prediction-only mixed; the marker is the bit 1.
+  for (int i = 0; i < kNormal + kPredictionOnly; ++i) {
+    Entry* entry = history.add_entries();
+    *entry = MakeEntry(i);
+    if (i % 5 < 3) entry->set_entry_flags(1 << 1);
+  }
+  // 60% of them are prediction-only (more than their list holds). A key
+  // twice: the normal one wins when it comes second.
+  {
+    Entry* dup = history.add_entries();
+    *dup = MakeEntry(0);
+    dup->set_entry_flags(0);
+  }
+  TempFile file(testing::MakeTempFileOrDie());
+  storage::EncryptedStringStorage file_storage(file.path());
+  ASSERT_TRUE(file_storage.Save(history.SerializeAsString()));
+
+  UserHistoryStorage storage(file.path());
+  storage.Wait();
+  int normal = 0, all = 0;
+  storage.conversion_view().ForEach([&](uint64_t, const Entry&) {
+    ++normal;
+    return true;
+  });
+  storage.prediction_view().ForEach([&](uint64_t, const Entry&) {
+    ++all;
+    return true;
+  });
+  EXPECT_EQ(normal, UserHistoryStorage::kNormalCacheSize);
+  EXPECT_EQ(all - normal, UserHistoryStorage::kPredictionOnlyCacheSize);
+  // The duplicated key is one entry, a normal one.
+  EXPECT_TRUE(SeenByConversion(storage, 0));
+}
+
+
 }  // namespace mozc::prediction

@@ -34,8 +34,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
@@ -71,13 +73,20 @@ storage::KindedLruCache<uint64_t, user_history_predictor::UserHistory::Entry>::
           .prediction_only = UserHistoryStorage::kPredictionOnlyCacheSize};
 }
 
+// The bit of Entry.entry_flags that marks a prediction-only entry in the file.
+// Only Save and Load know it (it is not in the memory): the kind of an entry
+// is the list it is in. 1 << 0 is ENTRY_FLAG_LEFT_NUMBER of the predictor.
+constexpr uint32_t kFilePredictionOnlyFlag = 1u << 1;
+
 // File name for the history
 constexpr absl::string_view kFileName =
     port::IsWindows() ? "user://history.db" : "user://.history.db";
 }  // namespace
 
 UserHistoryStorage::UserHistoryStorage(absl::string_view filename)
-    : dic_(std::make_unique<DicCache>(CacheCapacities())), filename_(filename) {
+    : dic_(std::make_unique<DicCache>(CacheCapacities())),
+      staging_(std::make_unique<StagingTable>(kStagingTableSize)),
+      filename_(filename) {
   AsyncLoad();
 }
 
@@ -128,6 +137,7 @@ void UserHistoryStorage::Clear() {
   canceled_ = false;
   auto lock = AcquireUniqueLock();
   dic_ = std::make_unique<DicCache>(CacheCapacities());
+  staging_ = std::make_unique<StagingTable>(kStagingTableSize);
   config::CharacterFormManager::GetCharacterFormManager()->ClearHistory();
   needs_sync_ = true;
   Save();
@@ -140,6 +150,7 @@ bool UserHistoryStorage::Load() {
   if (!storage.Load(&input)) {
     auto lock = AcquireUniqueLock();
     dic_->Clear();
+    staging_->Clear();
     needs_sync_ = false;
     LOG(ERROR) << "Can't load user history data.";
     return false;
@@ -149,6 +160,7 @@ bool UserHistoryStorage::Load() {
   if (!proto.ParseFromString(input)) {
     auto lock = AcquireUniqueLock();
     dic_->Clear();
+    staging_->Clear();
     needs_sync_ = false;
     LOG(ERROR) << "ParseFromString failed. message looks broken";
     return false;
@@ -164,6 +176,7 @@ bool UserHistoryStorage::Load(user_history_predictor::UserHistory&& proto) {
   auto lock = AcquireUniqueLock();
 
   dic_->Clear();
+  staging_->Clear();
 
   // 1) After loading `dic_` no need to sync.
   // 2) When AsyncLoad is canceled, `dic_` has incomplete data,
@@ -193,7 +206,19 @@ bool UserHistoryStorage::Load(user_history_predictor::UserHistory&& proto) {
     // Avoid std::move() is called before Fingerprint.
 
     const uint64_t fp = Fingerprint(entry);
-    *dic_->Insert(fp, storage::EntryKind::kNormal) = std::move(entry);
+    const bool prediction_only =
+        (entry.entry_flags() & kFilePredictionOnlyFlag) != 0;
+    entry.set_entry_flags(entry.entry_flags() & ~kFilePredictionOnlyFlag);
+    // The lists have their own capacities: a file with more than they hold
+    // keeps the newest (the file is oldest first), whichever kind.
+    // A key twice in the file is one entry, the normal one if any.
+    const storage::EntryKind kind = prediction_only
+                                        ? storage::EntryKind::kPredictionOnly
+                                        : storage::EntryKind::kNormal;
+    if (Entry* slot = dic_->Insert(fp, kind)) *slot = std::move(entry);
+  }
+  for (const uint64_t fp : proto.staging_fps()) {
+    if (!dic_->Find(fp)) staging_->Insert(fp, true);
   }
 
   config::CharacterFormManager::GetCharacterFormManager()->LoadStorage(proto);
@@ -215,17 +240,31 @@ bool UserHistoryStorage::Save() {
 
     proto.mutable_entries()->Reserve(dic_->size());
 
+    // Newest first here; reversed below (oldest first in the file).
     dic_->ForEach(storage::EntryKind::kNormal,
                   [&](const uint64_t, const Entry& entry) {
                     *proto.add_entries() = entry;
                     return true;
                   });
+    dic_->ForEach(
+        storage::EntryKind::kPredictionOnly,
+        [&](const uint64_t, const Entry& entry) {
+          Entry* written = proto.add_entries();
+          *written = entry;
+          written->set_entry_flags(written->entry_flags() |
+                                   kFilePredictionOnlyFlag);
+          return true;
+        });
+    for (const auto& element : *staging_) {
+      proto.add_staging_fps(element.key);
+    }
 
     character_form_manager->SaveStorage(&proto);
   }
 
   // Reverse the contents to keep the LRU order when loading.
   absl::c_reverse(*proto.mutable_entries());
+  absl::c_reverse(*proto.mutable_staging_fps());
 
   std::string output;
   if (!proto.AppendToString(&output)) {
@@ -300,6 +339,51 @@ UserHistoryStorage::EntrySnapshot UserHistoryStorage::MutableLookup(
   auto lock = AcquireUniqueLock();
   needs_sync_ = true;
   return EntrySnapshot(dic_->MutableFind(fp), std::move(lock));
+}
+
+UserHistoryStorage::ObserveResult UserHistoryStorage::Observe(
+    uint64_t fp) const {
+  auto lock = AcquireUniqueLock();
+
+  const std::optional<storage::EntryKind> kind = dic_->KindOf(fp);
+  if (kind == storage::EntryKind::kNormal) {
+    return {Observed::kIgnored, EntrySnapshot(nullptr, std::move(lock))};
+  }
+  needs_sync_ = true;
+  if (kind == storage::EntryKind::kPredictionOnly) {
+    Entry* entry = dic_->Insert(fp, storage::EntryKind::kPredictionOnly);
+    return {Observed::kRefreshed, EntrySnapshot(entry, std::move(lock))};
+  }
+  if (staging_->Erase(fp)) {
+    Entry* entry = dic_->Insert(fp, storage::EntryKind::kPredictionOnly);
+    return {Observed::kAdmitted, EntrySnapshot(entry, std::move(lock))};
+  }
+  staging_->Insert(fp, true);
+  return {Observed::kStaged, EntrySnapshot(nullptr, std::move(lock))};
+}
+
+void UserHistoryStorage::Unstage(uint64_t fp) const {
+  auto lock = AcquireUniqueLock();
+  if (staging_->Erase(fp)) needs_sync_ = true;
+}
+
+void UserHistoryStorage::PurgePredictionOnly(
+    absl::string_view reading, absl::string_view surface) const {
+  if (reading.empty() || surface.empty()) return;
+  auto lock = AcquireUniqueLock();
+
+  std::vector<uint64_t> purge;
+  dic_->ForEach(storage::EntryKind::kPredictionOnly,
+                [&](const uint64_t fp, const Entry& entry) {
+                  if (entry.key().find(reading) != std::string::npos &&
+                      entry.value().find(surface) != std::string::npos) {
+                    purge.push_back(fp);
+                  }
+                  return true;
+                });
+  for (const uint64_t fp : purge) dic_->Erase(fp);
+  const bool unstaged = staging_->Erase(Fingerprint(reading, surface));
+  if (!purge.empty() || unstaged) needs_sync_ = true;
 }
 
 UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::LookupInternal(
