@@ -134,18 +134,6 @@ class ZenLearningTest : public ::testing::Test {
              Entries(*installed_.back()) == expected;
     });
   }
-  // Waits until the surfaces of the table installed last are `expected`.
-  bool WaitForSurfaces(const std::vector<std::string>& expected) {
-    std::unique_lock<std::mutex> lock(mutex_);
-    return changed_.wait_for(lock, std::chrono::seconds(10), [&] {
-      if (installed_.empty() || installed_.back() == nullptr) return false;
-      std::vector<std::string> surfaces;
-      for (const LearnedEntry& e : installed_.back()->entries()) {
-        surfaces.push_back(e.surface);
-      }
-      return surfaces == expected;
-    });
-  }
   size_t Installs() {
     std::lock_guard<std::mutex> lock(mutex_);
     return installed_.size();
@@ -298,21 +286,6 @@ TEST_F(ZenLearningTest, ASurfaceThatDoesNotReadAsItsReadingIsNotLearned) {
   overgrown_ok_ = true;
   EXPECT_TRUE(learning->Record(Request(config_),
                                Fix("こうこう", "高校", "高校高校")));
-}
-
-// One stored earlier stays in the store but is not in the table.
-TEST_F(ZenLearningTest, AStoredSurfaceThatDoesNotReadAsItsReadingIsNotUsed) {
-  auto learning = Make();
-  WaitForInstall(1);
-  overgrown_ok_ = true;
-  ASSERT_TRUE(learning->Record(Request(config_),
-                               Fix("こうこう", "高校", "高校高校")));
-  EXPECT_TRUE(WaitForSurfaces({"高校高校"}));
-  overgrown_ok_ = false;
-  ASSERT_TRUE(learning->Record(Request(config_),
-                               Fix("きかい", "機会", "機械")));
-  EXPECT_TRUE(WaitForSurfaces({"機械"}));
-  EXPECT_EQ(learning->store().GetSnapshot().entries.size(), 2);
 }
 
 TEST_F(ZenLearningTest, NothingRecordedWhereMozcLearnsNothing) {

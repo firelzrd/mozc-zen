@@ -264,12 +264,7 @@ std::unique_ptr<const zenz::LearnedBias> ZenLearning::Build(
     if (installed_ == of) return nullptr;
     built_ = of;
   }
-  // What was stored that does not read as its reading stays in the store,
-  // unused.
-  std::vector<zenz::LearnedEntry> entries;
-  for (zenz::LearnedEntry& e : snapshot.entries) {
-    if (Reads(e.reading, e.surface)) entries.push_back(std::move(e));
-  }
+  std::vector<zenz::LearnedEntry> entries = std::move(snapshot.entries);
   entries.insert(entries.end(), std::make_move_iterator(words.begin()),
                  std::make_move_iterator(words.end()));
   return std::make_unique<const zenz::LearnedBias>(std::move(entries));
