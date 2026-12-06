@@ -275,6 +275,16 @@ class Composer final {
   std::pair<std::string, absl::btree_set<std::string>> GetQueriesForPrediction()
       const;
 
+  // Makes the composition `reading` (hiragana) if what was typed can become
+  // it, as if it had been typed: the preedit is a prefix of `reading`, or the
+  // part converted so far is and the input still pending (a romaji or a key
+  // sequence of the table, "s", "sum", "n") can become what follows it,
+  // judged by the table in use (GetQueriesForPrediction's expansion of the
+  // pending input), not by any fixed rule. The pending input is replaced.
+  // Returns false and changes nothing if it cannot (or nothing is pending
+  // and the preedit is not a prefix of `reading`).
+  bool TakeInReading(absl::string_view reading);
+
   // Returns a string to be used for type correction.
   std::string GetStringForTypeCorrection() const;
 

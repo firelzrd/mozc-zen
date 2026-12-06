@@ -157,3 +157,58 @@ SEND_KEY	Space
 EXPECT_HAS_CANDIDATES
 SEND_KEY	ESC
 SEND_KEY	ESC
+
+# A romaji still pending when Tab is pressed: a prediction that goes on with
+# what it can become is taken in as typed, replacing it ("yoroshik" for
+# よろしく); another one (the pending "m") leaves the reading as it was. Esc keeps
+# the reading taken in; Backspace removes its last character.
+CLEAR_USER_PREDICTION
+SEND_KEYS	yoroshik
+SEND_KEY	Tab
+EXPECT_PREEDIT_IN_DETAIL	宜しく
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	宜しく
+SEND_KEY	ESC
+EXPECT_PREEDIT_IN_DETAIL	宜しく
+SEND_KEY	Backspace
+EXPECT_PREEDIT_IN_DETAIL	よろし
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+CLEAR_USER_PREDICTION
+SEND_KEYS	yoroshim
+SEND_KEY	Tab
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	ヨロし	ｍ
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+SET_CONFIG	session_keymap	ATOK
+CLEAR_USER_PREDICTION
+SEND_KEYS	yoroshik
+SEND_KEY	Tab
+SEND_KEY	Shift Right
+EXPECT_PREEDIT_IN_DETAIL	宜しく
+SEND_KEY	ESC
+SEND_KEY	ESC
+SET_CONFIG	session_keymap	MSIME
+
+# A whole-sentence candidate (Space) while the typing is not finished.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamaes
+SEND_KEY	Space
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	私の	名前	ｓ
+SEND_KEY	ESC
+SEND_KEY	ESC
+
+# The pending "x" is a small kana for the default table, so it cannot become the
+# く of the prediction: the reading stays as it was (a custom table, which
+# answers differently, is tested in composer_test).
+CLEAR_USER_PREDICTION
+SEND_KEYS	yoroshix
+SEND_KEY	Tab
+SEND_KEY	Left
+EXPECT_PREEDIT_IN_DETAIL	よろしゅう
+SEND_KEY	ESC
+SEND_KEY	ESC

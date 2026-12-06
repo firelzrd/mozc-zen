@@ -501,6 +501,95 @@ TEST_F(ComposerTest, GetQueriesForPredictionRoman) {
   }
 }
 
+// The reading a prediction goes on with is taken in over a pending input,
+// judged by the table in use.
+TEST_F(ComposerTest, TakeInReadingOverPendingRoman) {
+  table_->AddRule("su", "す", "");
+  table_->AddRule("sa", "さ", "");
+  table_->AddRule("mu", "む", "");
+  table_->AddRule("-", "ー", "");
+  table_->AddRule("ku", "く", "");
+  table_->AddRule("ka", "か", "");
+  {
+    composer_->EditErase();
+    composer_->InsertCharacter("s");  // pending
+    EXPECT_TRUE(composer_->TakeInReading("すむーず"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), "すむーず");
+  }
+  {
+    composer_->EditErase();
+    composer_->InsertCharacter("sumu-");
+    EXPECT_TRUE(composer_->TakeInReading("すむーず"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), "すむーず");
+  }
+  {
+    composer_->EditErase();
+    composer_->InsertCharacter("sum");  // す, then "m" pending
+    EXPECT_TRUE(composer_->TakeInReading("すむーず"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), "すむーず");
+  }
+  {
+    // Typed as kana: a prefix.
+    composer_->EditErase();
+    composer_->InsertCharacter("su");
+    EXPECT_TRUE(composer_->TakeInReading("すむーず"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), "すむーず");
+  }
+  {
+    // A reading the pending input cannot become: nothing changes.
+    composer_->EditErase();
+    composer_->InsertCharacter("k");
+    const std::string before = composer_->GetStringForPreedit();
+    EXPECT_FALSE(composer_->TakeInReading("すむーず"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), before);
+    composer_->EditErase();
+    composer_->InsertCharacter("su");
+    EXPECT_FALSE(composer_->TakeInReading("さむーず"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), "す");
+  }
+}
+
+// With a custom table (AZIK-like) the same question is answered by that
+// table: here "x" starts the ka row, "q" is ん, ";" is っ, "kk" is きん, "dn"
+// is でん; Hepburn would take "x" for a small kana.
+TEST_F(ComposerTest, TakeInReadingOverPendingCustomTable) {
+  table_->AddRule("yo", "よ", "");
+  table_->AddRule("ro", "ろ", "");
+  table_->AddRule("si", "し", "");
+  table_->AddRule("xa", "か", "");
+  table_->AddRule("xu", "く", "");
+  table_->AddRule("q", "ん", "");
+  table_->AddRule(";", "っ", "");
+  table_->AddRule("kk", "きん", "");
+  table_->AddRule("dn", "でん", "");
+  table_->AddRule("de", "で", "");
+  table_->AddRule("d", "", "d");
+  {
+    composer_->EditErase();
+    composer_->InsertCharacter("yorosix");
+    EXPECT_TRUE(composer_->TakeInReading("よろしく"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), "よろしく");
+  }
+  {
+    // A shortcut's output of several kana continues the reading.
+    composer_->EditErase();
+    composer_->InsertCharacter("yorosik");
+    EXPECT_FALSE(composer_->TakeInReading("よろしくん"));
+    composer_->EditErase();
+    composer_->InsertCharacter("yorosi");
+    EXPECT_TRUE(composer_->TakeInReading("よろしきん"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), "よろしきん");
+  }
+  {
+    // Inconsistent under this table: "x" is not こ-row of さ.
+    composer_->EditErase();
+    composer_->InsertCharacter("yorosix");
+    const std::string before = composer_->GetStringForPreedit();
+    EXPECT_FALSE(composer_->TakeInReading("よろしさ"));
+    EXPECT_EQ(composer_->GetStringForPreedit(), before);
+  }
+}
+
 TEST_F(ComposerTest, GetQueriesForPredictionMobile) {
   table_->AddRule("_", "", "い");
   table_->AddRule("い*", "", "ぃ");

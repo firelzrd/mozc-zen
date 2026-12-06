@@ -153,14 +153,9 @@ bool LiveConversion::FromComposing(commands::Command* command) {
 }
 
 void LiveConversion::TakeInPrediction(EngineConverterInterface* converter) {
+  // As typed, also over a pending romaji (the composer's table decides).
   const std::string key = converter->GetPredictionReading();
-  composer::Composer* composer = context()->mutable_composer();
-  const std::string typed = composer->GetStringForPreedit();
-  // Only a prediction that goes on from the reading as typed (a romaji
-  // still pending, or another form, leaves it as it was).
-  if (key.size() <= typed.size() || !absl::StartsWith(key, typed)) return;
-  composer->MoveCursorToEnd();
-  composer->InsertCharacterPreedit(key.substr(typed.size()));
+  if (!key.empty()) context()->mutable_composer()->TakeInReading(key);
 }
 
 bool LiveConversion::Enter(commands::Command* command, const bool cut,

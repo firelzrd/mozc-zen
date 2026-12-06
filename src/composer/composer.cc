@@ -32,6 +32,7 @@
 
 #include "composer/composer.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -1155,6 +1156,32 @@ std::string Composer::GetQueryForConversion() const {
 
 std::string Composer::GetQueryForPrediction() const {
   return common::GetQueryForPrediction(composition_, input_mode_);
+}
+
+bool Composer::TakeInReading(const absl::string_view reading) {
+  const std::string typed = GetStringForPreedit();
+  if (reading.size() > typed.size() && reading.starts_with(typed)) {
+    MoveCursorToEnd();
+    InsertCharacterPreedit(reading.substr(typed.size()));
+    return true;
+  }
+  const auto [base, expanded] = GetQueriesForPrediction();
+  if (base.size() >= reading.size() || !reading.starts_with(base) ||
+      !typed.starts_with(base) || typed.size() == base.size()) {
+    return false;
+  }
+  const absl::string_view rest = reading.substr(base.size());
+  if (!expanded.empty() &&
+      std::none_of(expanded.begin(), expanded.end(),
+                   [&](const std::string& e) { return rest.starts_with(e); })) {
+    return false;
+  }
+  MoveCursorToEnd();
+  for (size_t i = Util::CharsLen(typed) - Util::CharsLen(base); i > 0; --i) {
+    Backspace();
+  }
+  InsertCharacterPreedit(rest);
+  return true;
 }
 
 std::pair<std::string, absl::btree_set<std::string>>
