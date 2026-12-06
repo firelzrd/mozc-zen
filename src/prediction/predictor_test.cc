@@ -588,6 +588,54 @@ TEST_F(MixedDecodingPredictorTest, SameTextOfHistoryAndModelKeepsWhatWroteIt) {
                converter::Attribute::SUPPLEMENTAL_MODEL);
 }
 
+// Mozc Zen (zenz_learning.md §0): under live conversion with the model, the
+// user history's results are not mixed into what is shown and listed (the
+// request says so); Tab's prediction has them. Disabled until the predictor
+// reads the option (fails today: the history is asked and comes first).
+TEST_F(MixedDecodingPredictorTest,
+       DISABLED_UserHistoryResultsAreLeftOutWhenTheRequestSaysSo) {
+  auto predict = [&](bool exclude, ConversionRequest::RequestType type,
+                     int expected_history_calls) {
+    auto mock_dictionary_predictor = std::make_unique<MockPredictor>();
+    auto mock_history_predictor = std::make_unique<MockPredictor>();
+    Result history;
+    history.key = "あずにゃん";
+    history.value = "アズニャン";
+    Result model;
+    model.key = "あずにゃん";
+    model.value = "あずにゃん";
+    EXPECT_CALL(*mock_history_predictor, Predict(_))
+        .Times(expected_history_calls)
+        .WillRepeatedly(Return(std::vector<Result>{history}));
+    EXPECT_CALL(*mock_dictionary_predictor, Predict(_))
+        .WillOnce(Return(std::vector<Result>{model}));
+    const Predictor predictor(*modules_, std::move(mock_dictionary_predictor),
+                              std::move(mock_history_predictor));
+    ConversionRequest::Options options = {.request_type = type};
+    options.exclude_user_history_results = exclude;
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetComposer(*composer_)
+                                          .SetRequestView(*request_)
+                                          .SetContextView(context_)
+                                          .SetConfigView(*config_)
+                                          .SetOptions(std::move(options))
+                                          .Build();
+    std::vector<std::string> values;
+    for (const Result& result : predictor.Predict(convreq)) {
+      values.push_back(result.value);
+    }
+    return values;
+  };
+  // The display (SUGGESTION and, in mixed conversion, PREDICTION) and Space.
+  EXPECT_EQ(predict(true, ConversionRequest::SUGGESTION, 0),
+            std::vector<std::string>({"あずにゃん"}));
+  EXPECT_EQ(predict(true, ConversionRequest::PREDICTION, 0),
+            std::vector<std::string>({"あずにゃん"}));
+  // Tab's prediction: the history first, as before.
+  EXPECT_EQ(predict(false, ConversionRequest::PREDICTION, 1),
+            std::vector<std::string>({"アズニャン", "あずにゃん"}));
+}
+
 TEST_F(MixedDecodingPredictorTest, DemoteWeakUserHistoryTest) {
   const ConversionRequest convreq =
       CreateConversionRequest(ConversionRequest::SUGGESTION);

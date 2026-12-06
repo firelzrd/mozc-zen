@@ -85,6 +85,7 @@ using ::mozc::config::Config;
 using ::testing::_;
 using ::testing::DoAll;
 using ::testing::Eq;
+using ::testing::Invoke;
 using ::testing::Mock;
 using ::testing::Pointee;
 using ::testing::Property;
@@ -2321,6 +2322,100 @@ TEST_F(EngineConverterTest, LiveConversionShowsCandidateOfFullWidthKey) {
   converter.FillOutput(*composer_, &output);
   ASSERT_EQ(output.preedit().segment_size(), 1);
   EXPECT_EQ(output.preedit().segment(0).value(), "メニューカラ？");
+}
+
+// Mozc Zen (zenz_learning.md §0): with live conversion and the supplemental
+// model, what is shown (Suggest) and what Space lists
+// (PredictForLiveConversion) are asked without the user history's results;
+// Tab's prediction (Predict), live conversion off, and live conversion
+// without a usable model are asked as before (these pass today and stay so).
+// The first is disabled until the converter sets the option (fails today:
+// it is never set).
+class UserHistoryOptionTest : public EngineConverterTest {
+ protected:
+  static Segments OneSegment() {
+    Segments segments;
+    Segment* segment = segments.add_segment();
+    segment->set_key("あずにゃん");
+    converter::Candidate* candidate = segment->add_candidate();
+    candidate->key = "あずにゃん";
+    candidate->content_key = candidate->key;
+    candidate->value = "あずにゃん";
+    return segments;
+  }
+
+  enum class Action { kSuggest, kSpace, kTab };
+
+  // Whether the option was set in the request the action's prediction was
+  // asked with (a converter of its own for each).
+  bool Asked(bool live, bool model_loaded, Action action) {
+    request_->set_enable_live_conversion(live);
+    auto mock_converter = std::make_shared<MockConverter>();
+    engine::MockSupplementalModel model;
+    if (model_loaded) {
+      ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+          .WillByDefault(Return(&model));
+    }
+    EngineConverter converter(mock_converter, request_, config_);
+    std::vector<bool> asked;
+    const Segments segments = OneSegment();
+    auto answer = [&](const ConversionRequest& request, Segments* out) {
+      asked.push_back(request.options().exclude_user_history_results);
+      *out = segments;
+      return true;
+    };
+    auto answer_with_previous = [&](const ConversionRequest& request,
+                                    const Segment&, Segments* out) {
+      return answer(request, out);
+    };
+    EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+        .WillRepeatedly(Invoke(answer));
+    EXPECT_CALL(*mock_converter, StartPredictionWithPreviousSuggestion(_, _, _))
+        .WillRepeatedly(Invoke(answer_with_previous));
+    composer_->InsertCharacterPreedit("あずにゃん");
+    switch (action) {
+      case Action::kSuggest:
+        EXPECT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+        break;
+      case Action::kSpace:
+        EXPECT_TRUE(converter.PredictForLiveConversion(
+            *composer_, Context::default_instance()));
+        break;
+      case Action::kTab:
+        EXPECT_TRUE(converter.Predict(*composer_));
+        break;
+    }
+    EXPECT_FALSE(asked.empty());
+    return !asked.empty() && asked.back();
+  }
+
+  std::vector<bool> AskedAll(bool live, bool model_loaded) {
+    std::vector<bool> all;
+    for (const Action action :
+         {Action::kSuggest, Action::kSpace, Action::kTab}) {
+      SetUp();
+      all.push_back(Asked(live, model_loaded, action));
+    }
+    return all;
+  }
+};
+
+TEST_F(UserHistoryOptionTest,
+       DISABLED_LiveConversionWithTheModelAsksWithoutTheUserHistory) {
+  EXPECT_EQ(AskedAll(/*live=*/true, /*model_loaded=*/true),
+            std::vector<bool>({true, true, false}));
+}
+
+TEST_F(UserHistoryOptionTest, WithoutLiveConversionTheHistoryStays) {
+  EXPECT_EQ(AskedAll(/*live=*/false, /*model_loaded=*/true),
+            std::vector<bool>({false, false, false}));
+}
+
+// The history is the only learner then: classic behaviour (the user may
+// overrule this).
+TEST_F(UserHistoryOptionTest, WithoutTheModelTheHistoryStays) {
+  EXPECT_EQ(AskedAll(/*live=*/true, /*model_loaded=*/false),
+            std::vector<bool>({false, false, false}));
 }
 
 TEST_F(EngineConverterTest, SuggestAndPredict) {

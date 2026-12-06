@@ -109,6 +109,12 @@ struct ConversionOptions {
   // realtime conversion results only.
   bool exact_key_only = false;
 
+  // Mozc Zen: the user history's results are not mixed into the prediction.
+  // Live conversion with the supplemental model shows and lists what the
+  // model writes, and the model's learning is the only conversion learner
+  // (zenz_learning.md §0); Tab's prediction still has the history.
+  bool exclude_user_history_results = false;
+
   // If true, partial candidates are created on prediction/suggestion.
   // For example, "私の" is created from composition "わたしのなまえ".
   bool create_partial_candidates = false;
