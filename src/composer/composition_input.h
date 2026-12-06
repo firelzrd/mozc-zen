@@ -91,6 +91,8 @@ class CompositionInput final {
   bool is_new_input() const { return is_new_input_; }
   void set_is_new_input(bool is_new_input) { is_new_input_ = is_new_input; }
   bool is_asis() const { return is_asis_; }
+  // The input is kept as it is: the table is not applied to it.
+  void set_is_asis(bool is_asis) { is_asis_ = is_asis; }
 
  private:
   std::string raw_;

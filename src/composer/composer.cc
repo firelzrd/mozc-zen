@@ -46,6 +46,7 @@
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
 #include "absl/types/span.h"
@@ -817,6 +818,24 @@ void Composer::InsertCharacterPreedit(const absl::string_view input) {
   DCHECK_EQ(begin, end);
 }
 
+void Composer::InsertCharactersAsIs(const absl::string_view input) {
+  const Transliterators::Transliterator transliterator =
+      composition_.input_t12r();
+  composition_.SetInputMode(Transliterators::CONVERSION_STRING);
+  size_t begin = 0;
+  const size_t end = input.size();
+  while (begin < end) {
+    const size_t mblen = OneCharLen(input[begin]);
+    const std::string character(input.substr(begin, mblen));
+    CompositionInput composition_input;
+    composition_input.InitFromRawAndConv(character, character, is_new_input_);
+    composition_input.set_is_asis(true);
+    if (!ProcessCompositionInput(std::move(composition_input))) break;
+    begin += mblen;
+  }
+  composition_.SetInputMode(transliterator);
+}
+
 void Composer::InsertSpokenText(const absl::string_view reading,
                                 const absl::string_view value,
                                 std::vector<live::VoiceSegment> segments,
@@ -824,7 +843,7 @@ void Composer::InsertSpokenText(const absl::string_view reading,
   if (reading.empty()) return;
   MoveCursorToEnd();
   const size_t start = Util::CharsLen(GetQueryForPrediction());
-  InsertCharacterPreedit(reading);
+  InsertCharactersAsIs(reading);
   SpokenSpan span{start, std::string(reading),
                   std::string(value.empty() ? reading : value), source};
   // The blocks only where they make up the text (V1, V2).
@@ -1130,7 +1149,9 @@ void Composer::GetPreedit(std::string* left, std::string* focused,
 
   // TODO(komatsu): This function can be obsolete.
   std::string preedit = absl::StrCat(*left, *focused, *right);
+  const std::string given = preedit;
   if (TransformCharactersForNumbers(&preedit)) {
+    KeepSpokenAsGiven(given, &preedit);
     const size_t left_size = Util::CharsLen(*left);
     const size_t focused_size = Util::CharsLen(*focused);
     Util::Utf8SubString(preedit, 0, left_size, left);
@@ -1140,8 +1161,36 @@ void Composer::GetPreedit(std::string* left, std::string* focused,
   }
 }
 
+void Composer::KeepSpokenAsGiven(const absl::string_view given,
+                                 std::string* output) const {
+  if (spoken_spans_.empty() || output == nullptr) return;
+  std::vector<std::string> before = Util::SplitStringToUtf8Chars(given);
+  std::vector<std::string> after = Util::SplitStringToUtf8Chars(*output);
+  if (before.size() != after.size()) return;
+  bool changed = false;
+  for (const SpokenSpan& span : spoken_spans_) {
+    const size_t end =
+        std::min(span.start + Util::CharsLen(span.reading), after.size());
+    for (size_t i = span.start; i < end; ++i) {
+      if (after[i] != before[i]) {
+        after[i] = before[i];
+        changed = true;
+      }
+    }
+  }
+  if (changed) *output = absl::StrJoin(after, "");
+}
+
 std::string Composer::GetStringForPreedit() const {
-  return common::GetStringForPreedit(composition_, input_field_type_);
+  std::string output =
+      common::GetStringForPreedit(composition_, input_field_type_);
+  if (!spoken_spans_.empty() &&
+      input_field_type_ != commands::Context::NUMBER &&
+      input_field_type_ != commands::Context::PASSWORD &&
+      input_field_type_ != commands::Context::TEL) {
+    KeepSpokenAsGiven(composition_.GetString(), &output);
+  }
+  return output;
 }
 
 std::string Composer::GetStringForSubmission() const {

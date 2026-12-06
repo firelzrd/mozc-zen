@@ -46,6 +46,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
 #include "composer/composer.h"
+#include "composer/table.h"
 #include "converter/attribute.h"
 #include "converter/inner_segment.h"
 #include "dictionary/dictionary_token.h"
@@ -926,6 +927,112 @@ TEST(ZenzSupplementalModelTest, VoiceBlocksAsTheyAre) {
   }
   ASSERT_TRUE(shown.has_value());
   EXPECT_EQ(spans(*shown).rfind("亜由美|ちゃんが|", 0), 0) << spans(*shown);
+}
+
+// With a real model: a voice result is shown exactly as the recognizer
+// delivered it, whatever it holds: Latin letters, digits, symbols, the
+// width as given, the punctuation next to numbers (nothing rewrites it:
+// not the romaji table, not the model, not the confidence gate).
+void VoiceTextIsShownAsRecognized(const std::string& path) {
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  zenz->SetUpdateCallback([] {});
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  struct Case {
+    const char* reading;  // as the reverse conversion gives it
+    const char* text;     // as the recognizer delivered it
+  };
+  for (const Case& c : {Case{"AGI", "AGI"},
+                        Case{"AGIがじつげんする", "AGIが実現する"},
+                        Case{"ChatGPTをつかう", "ChatGPTを使う"},
+                        Case{"iPhone15", "iPhone15"},
+                        Case{"USBめもり", "USBメモリ"},
+                        Case{"3.14", "3.14"},
+                        Case{"3、5", "3、5"},
+                        Case{"ＡＧＩ", "ＡＧＩ"},
+                        Case{"https://example.com/a", "https://example.com/a"}}) {
+    SCOPED_TRACE(c.text);
+    // The romaji table the user types with (letters, punctuation, AZIK-like
+    // keys): it must not touch what was spoken.
+    auto table = std::make_shared<composer::Table>();
+    for (const auto& [key, value] :
+         {std::pair{"a", "あ"}, {"i", "い"}, {"ka", "か"}, {"ga", "が"},
+          {"gi", "ぎ"}, {"q", "ん"}, {".", "。"}, {",", "、"}, {"-", "ー"},
+          {"/", "・"}}) {
+      table->AddRule(key, value, "");
+    }
+    auto composer_request = std::make_shared<commands::Request>(request);
+    auto composer_config = std::make_shared<config::Config>();
+    composer::Composer composer(table, composer_request, composer_config);
+    composer.InsertSpokenText(c.reading, c.text);
+    const ConversionRequest conversion =
+        ConversionRequestBuilder()
+            .SetComposerData(composer.CreateComposerData())
+            .SetConfig(config::Config())
+            .SetRequest(request)
+            .Build();
+    // Mozc's own answer differs from the text, so that a fall back to it
+    // would show.
+    prediction::Result base;
+    base.key = composer.GetQueryForPrediction();  // as the engine has it
+    base.value = std::string("mozc:") + c.reading;
+    const std::optional<prediction::Result> converted =
+        zenz->LiveConvert(conversion, base);
+    ASSERT_TRUE(converted.has_value());
+    EXPECT_EQ(converted->value, c.text);
+    std::optional<prediction::Result> shown;
+    for (int i = 0; i < 600 && !shown.has_value(); ++i) {
+      shown = zenz->LiveDisplay(conversion, base, /*start=*/true);
+      if (!shown.has_value()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      }
+    }
+    ASSERT_TRUE(shown.has_value());
+    EXPECT_EQ(shown->value, c.text);
+  }
+  // A user dictionary word still applies next to Latin letters: the blocks
+  // are AGI (as recognized), を, and the word put on どうにゅう.
+  {
+    SCOPED_TRACE("a user word next to Latin letters");
+    auto table = std::make_shared<composer::Table>();
+    table->AddRule("gi", "ぎ", "");
+    auto composer_request = std::make_shared<commands::Request>(request);
+    auto composer_config = std::make_shared<config::Config>();
+    composer::Composer composer(table, composer_request, composer_config);
+    composer.InsertSpokenText(
+        "AGIをどうにゅう", "AGIを導入",
+        {{"AGI", "AGI", "AGI", live::VoiceSegment::Kind::kOpaque},
+         {"を", "を", "を"},
+         {"どうにゅう", "導入する", "導入", live::VoiceSegment::Kind::kWord}});
+    const ConversionRequest conversion =
+        ConversionRequestBuilder()
+            .SetComposerData(composer.CreateComposerData())
+            .SetConfig(config::Config())
+            .SetRequest(request)
+            .Build();
+    prediction::Result base;
+    base.key = composer.GetQueryForPrediction();
+    base.value = "mozc:AGIをどうにゅう";
+    const std::optional<prediction::Result> converted =
+        zenz->LiveConvert(conversion, base);
+    ASSERT_TRUE(converted.has_value());
+    EXPECT_EQ(converted->value, "AGIを導入する");
+  }
+}
+
+TEST(ZenzSupplementalModelTest, VoiceTextIsShownAsRecognized) {
+  const std::vector<std::string> models = TestModels();
+  if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";
+  for (const std::string& model : models) {
+    SCOPED_TRACE(model);
+    VoiceTextIsShownAsRecognized(model);
+  }
 }
 
 // With a real model ($MOZC_ZENZ_TEST_MODEL, e.g. zenz-xsmall.gguf): first

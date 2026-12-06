@@ -235,6 +235,18 @@ TEST(VoiceSegmentsTest, Segments) {
   const SegmentCase cases[] = {
       // No words: the phrases as recognized.
       {"phrases", "北の国", kitanokuni, {}, "北の/きたの 国/くに"},
+      // Latin letters stay as recognized, and a user word still applies to
+      // the Japanese next to them.
+      {"latin letters",
+       "AGIを導入",
+       {P("AGIを", "AGIを", "AGI", "AGI"), P("導入", "どうにゅう")},
+       {Word("どうにゅう", "導入する")},
+       "(AGI) を/を [導入する/どうにゅう<導入]"},
+      {"latin letters, no words",
+       "AGIを導入",
+       {P("AGIを", "AGIを", "AGI", "AGI"), P("導入", "どうにゅう")},
+       {},
+       "(AGI) を/を 導入/どうにゅう"},
       // A name written in kana: the word, then the function words left.
       {"name",
        "まさひとさんは",

@@ -2623,6 +2623,53 @@ TEST_F(ComposerTest, InsertSpokenText) {
   EXPECT_TRUE(composer_->CreateComposerData().spoken_spans().empty());
 }
 
+// The voice result is shown exactly as the recognizer delivered it: the
+// romaji table (here with letters, punctuation and AZIK-like rules) and the
+// rewriting of punctuation next to numbers must not touch it.
+TEST_F(ComposerTest, InsertSpokenTextKeepsTheTextAsGiven) {
+  for (const auto& [key, value] :
+       {std::pair{"a", "あ"}, {"i", "い"}, {"ka", "か"}, {"ki", "き"},
+        {"ga", "が"}, {"gi", "ぎ"}, {"q", "ん"}, {"dn", "でん"}, {";", "っ"},
+        {".", "。"}, {",", "、"}, {"-", "ー"}, {"/", "・"}, {"[", "「"},
+        {"]", "」"}}) {
+    table_->AddRule(key, value, "");
+  }
+  for (const char* text :
+       {"AGI", "agi", "ChatGPT", "iPhone15", "USB", "3.14", "apple", "AI",
+        "ka", "dn", "q", "https://example.com/a?b=1", "a-b_c", "[AI]",
+        "AI、", "3、5", "3。", "5ー1", "AIー", "Ａ１", "ＡＧＩ"}) {
+    composer_->Reset();
+    composer_->InsertSpokenText(text, text);
+    EXPECT_EQ(composer_->GetStringForPreedit(), text) << text;
+    std::string left, focused, right;
+    composer_->GetPreedit(&left, &focused, &right);
+    EXPECT_EQ(absl::StrCat(left, focused, right), text) << text;
+  }
+  // The query keys stay the text for the half-width ones.
+  composer_->Reset();
+  composer_->InsertSpokenText("AGI", "AGI");
+  EXPECT_EQ(composer_->GetQueryForPrediction(), "AGI");
+  // Mixed with kana: the kana as before, the Latin letters as given.
+  composer_->Reset();
+  composer_->InsertSpokenText("AGIがじつげんする", "AGIが実現する");
+  EXPECT_EQ(composer_->GetStringForPreedit(), "AGIがじつげんする");
+  composer_->Reset();
+  composer_->InsertCharacterPreedit("きょうは");
+  composer_->InsertSpokenText("USBめもり", "USBメモリ");
+  EXPECT_EQ(composer_->GetStringForPreedit(), "きょうはUSBめもり");
+  // What is typed after it is converted as usual (the table, the number
+  // rewriting), and it does not change the voice text.
+  composer_->InsertCharacter("k");
+  composer_->InsertCharacter("a");
+  EXPECT_EQ(composer_->GetStringForPreedit(), "きょうはUSBめもりか");
+  composer_->Reset();
+  composer_->InsertCharacter("3");
+  composer_->InsertCharacter(",");
+  composer_->InsertSpokenText("5、6", "5、6");
+  EXPECT_TRUE(composer_->GetStringForPreedit().ends_with("5、6"))
+      << composer_->GetStringForPreedit();
+}
+
 namespace {
 
 using Kind = live::VoiceSegment::Kind;

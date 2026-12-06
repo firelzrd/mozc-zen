@@ -862,6 +862,27 @@ std::string JoinChars(const std::vector<std::string>& chars, size_t begin,
   return s;
 }
 
+// A reading as the query has it: the composer's query has the ASCII in
+// half-width and the punctuation next to numbers rewritten ("、" -> "，"), but
+// a voice result's reading is as the recognizer delivered it. The two are
+// the same text for the match of a spoken block with the key.
+std::string AsQuery(const absl::string_view reading) {
+  std::string half = japanese::FullWidthAsciiToHalfWidthAscii(reading);
+  std::string out;
+  for (const absl::string_view c : Utf8AsChars(half)) {
+    if (c == "、") {
+      out += ",";
+    } else if (c == "。") {
+      out += ".";
+    } else if (c == "ー" || c == "−") {
+      out += "-";
+    } else {
+      out.append(c.data(), c.size());
+    }
+  }
+  return out;
+}
+
 // The parts of the reading: typed (converted by zenz) or spoken (shown as
 // recognized), a voice result's block each (voice_segments.md §5 ④).
 struct Piece {
@@ -892,7 +913,7 @@ std::vector<Piece> SplitBySpoken(
       const size_t end = std::min(at + len, key_chars.size());
       const std::string here = JoinChars(key_chars, at, end);
       std::string value = surface;
-      if (here != reading) {
+      if (here != reading && AsQuery(here) != AsQuery(reading)) {
         // Deleted from the end into the block: the recognized text cut at
         // the new end (a cut inside a kanji run leaves its kana).
         if (end != key_chars.size() || !absl::StartsWith(reading, here)) {

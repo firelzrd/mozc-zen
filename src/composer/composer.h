@@ -308,6 +308,11 @@ class Composer final {
   // and you will not be able to get right candidates.
   void InsertCharacterPreedit(absl::string_view input);
 
+  // Inserts the text exactly as given: the romaji table, the kana table and
+  // the input mode are not applied to it (what a voice result needs, which is
+  // shown as the recognizer delivered it).
+  void InsertCharactersAsIs(absl::string_view input);
+
   // Text recognized from speech: `reading` (hiragana) is inserted as
   // preedit at the end, and `value` (what was recognized) is kept as its
   // conversion while the query still has `reading` at that position. A
@@ -430,6 +435,11 @@ class Composer final {
   // with the text, a voice result's blocks the edit touches are gone (a
   // completion as a whole), and one a deletion from the end reaches into
   // is cut where it is shown.
+  // The spoken spans of |output| (a preedit made from |given| by the
+  // number-context rewriting, which does not touch what the recognizer
+  // delivered) are put back as given.
+  void KeepSpokenAsGiven(absl::string_view given, std::string* output) const;
+
   void EditSpokenSpans(size_t pos, size_t removed, size_t inserted,
                        size_t length);
 

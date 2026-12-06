@@ -297,6 +297,7 @@ mozc_cc_test(
         ":zenz_model",
         ":zenz_supplemental_model",
         "//composer",
+        "//composer:table",
         "//converter:attribute",
         "//converter:inner_segment",
         "//dictionary:dictionary_token",
