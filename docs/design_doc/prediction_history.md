@@ -19,7 +19,7 @@ zenz が書いた結果を、利用者が直さずに確定したとき、変換
 決めたこと（利用者）：
 
 1. 木は**ひとつ**（鍵の空間、ハッシュ、保存ファイルが、それぞれひとつ）です。項目は、種類（通常 / 予測専用）を、**容器が**持ち、容器の中に、**種類ごとの LRU のリスト**（侵入型）が、それぞれ自分の容量で付きます。二つの木、二つのキャッシュの包みは、持ちません（§2.2）。
-2. 変換の経路は、**通常の項目だけ**を走る入口（`ForEachNormal` など）しか呼びません。予測専用の項目は、予測と補完の要求にだけ見えます。
+2. 変換の経路の関数は、**`ConversionView`（通常の項目だけ）**しか受け取りません。予測専用の項目は、`PredictionView` を受け取る予測の経路にだけ見え、変換の経路からは、コンパイル時に手が届きません（§2.2）。
 3. 予測専用の項目は、区間の履歴と境界の履歴には、書きません。
 
 ## 1. 現状の棚卸し（state-fix d8c7b7c15 の時点）
@@ -85,34 +85,181 @@ zenz が書いた結果を、利用者が直さずに確定したとき、変換
 - `Save` は、上限に達したところで `break` する（user_history_storage.cc:233 付近）。
 - `LruCache` の**他の使い手**：`rewriter/user_segment_history_rewriter.h`、`session/session_handler.h`、`unix/emacs/client_pool.{h,cc}`、`storage/lru_cache_test.cc`、`storage/lru_storage_test.cc`（grep の結果）。
 
-#### 構造
+#### 設計の方針（利用者の要求）
 
-**新しい容器 `TypedLruCache<Key, Value, kTypes>`（storage/typed_lru_cache.h、新しいファイル）を、`UserHistoryStorage` だけが使います。** 既存の `LruCache` は、変えません。
+オブジェクト指向で、不変条件を**型の内側に閉じ込め**、誤用を**実行時の検査ではなく、コンパイルエラー**にします。Google C++ スタイルと absl に沿い、テンプレートは、容器の 1 つだけ（既存の `LruCache` と同じ程度）にとどめます。
 
-- **ハッシュはひとつ**：`absl::flat_hash_map<Key, Element*> table_`。鍵は、1 つの要素にしか対応しないので、**同じ鍵が 2 つに存在することは、構造上ありえません**。
-- **要素に種類がある**：`Element { next, prev, type, key, value }`。
-- **種類ごとの侵入型リスト**：`head_[type]`、`tail_[type]`、`size_[type]`、`capacity_[type]`。空きリストと、要素のブロックは、ひとつ（要素の総数は、容量の合計）。
-- `Insert(key, type)`（`Insert(key, value, type)`）：
-  - 新しい鍵：その種類のリストが容量に達していたら、**その種類のリストの最古だけ**を追い出す（`Evict(tail_[type])`）。そのあと、空きリストから取って、`table_` と、その種類のリストの先頭に入れる。**ほかの種類のリストには、触れません。** 各種類が容量を超えないので、空きリストは、常に足りる。
-  - 既存の鍵で、同じ種類：リストの先頭に移す。
-  - 既存の鍵で、予測専用が、通常を要求（昇格）：予測専用のリストから外し、種類を通常に変えて、通常のリストの先頭に付け替える（**ハッシュはそのまま、中身もそのまま**）。通常が、容量に達していれば、**通常の最古**が追い出される（通常が通常を追い出すだけで、今と同じ）。
-  - 既存の鍵で、通常が、予測専用を要求：**何もしない**（降格はない。一方向）。
-- `Erase(key)` は、種類を問わず、鍵で消す。`Size(type)`、`Capacity(type)`、`empty(type)` は、O(1)（容器の中で数える。数え直しも、ずれもない）。
-- 走査：`begin(type)` / `end()` は、その種類のリストだけを新しい順に走る。**変換の経路の入口は、通常のリストだけを走る関数（`ForEachNormal`、`FindIfNormal`、`LookupNormal`、`HeadNormal`、`HeadNextNormal`、`IsEmptyNormal`）だけを呼びます。** 予測の入口は、通常のリストを先に、続けて予測専用のリストを走る関数（`ForEachAll` など）を呼びます。
-- `UserHistoryStorage` の公開面から、生の `Insert(fp)`、`Insert(Entry)` を**なくします**。代わりに `InsertNormal(fp)`、`InsertPredictionOnly(fp)` を置きます。呼び出し元の 3 か所は、コンパイルが通らなくなり、必ず、どちらかを選び直します。
-- **保存**：1 つのファイルに、通常と予測専用の項目を、古い順に書く（要素の種類から、書き出す写しに、ビットを付ける）。**読み込み**：ファイルの順に、ビットを見て、`Insert(鍵, 種類)` で入れる。容量を超えるファイル（容量を下げた後など）は、その種類の最古が、追い出されて、新しいものが残る。同じ鍵が 2 回あるファイル（壊れたもの）は、ハッシュが 1 つなので、2 回目は、上の既存の鍵の規則で処理され、重複は残らない。`Save` の `break` は、種類ごとの容量に置き換える（容器の大きさが、すでに容量以下なので、不要になる）。
+#### 層（下から）
 
-#### 何が構造で保証され、何が API の約束か
+1. `storage::KindedLruCache<Key, Value>`（`storage/kinded_lru_cache.h`、新しいファイル）：種類つきの LRU の容器。既存の `LruCache` は変えません。
+2. `prediction::UserHistoryStorage`（既存を組み替え）：容器を所有し、**書き込みの入口**（`Learn`、`Observe`）、**読み取りの視点**（`ConversionView`、`PredictionView`）、保存と読み込み、軽い表（入場）を持つ。
+3. `UserHistoryPredictor`：視点と書き込みの入口だけを使う。容器の型も、種類の列挙も、保存のビットも知らない。
 
-| 性質 | 保証の種類 |
+#### 1. 容器（宣言だけ。名前、細部は実装で調整）
+
+```cpp
+namespace mozc::storage {
+
+// 項目の種類。容器の外では、`UserHistoryStorage` の中だけが値を渡す。
+enum class EntryKind : uint8_t { kNormal, kPredictionOnly };
+
+// 種類ごとに LRU のリストと容量を持つ、鍵がひとつの LRU。
+// 不変条件（鍵の一意、種類ごとの容量、昇格が一方向）は、この中だけで保つ。
+template <typename Key, typename Value>
+class KindedLruCache {
+ public:
+  struct Capacities {
+    size_t normal;
+    size_t prediction_only;
+  };
+
+  explicit KindedLruCache(Capacities capacities);
+  KindedLruCache(const KindedLruCache&) = delete;
+  KindedLruCache& operator=(const KindedLruCache&) = delete;
+  KindedLruCache(KindedLruCache&&) noexcept;
+  KindedLruCache& operator=(KindedLruCache&&) noexcept;
+  ~KindedLruCache();
+
+  // `key` を `kind` として入れ、値を返す。追い出しは、同じ `kind` のリストの
+  // 最古だけ。既存の鍵：同じ種類なら先頭へ。kPredictionOnly -> kNormal は
+  // 昇格（中身を保ち、通常のリストの先頭へ付け替え）。kNormal への
+  // kPredictionOnly は何もしない（降格なし）。
+  Value* absl_nonnull Insert(const Key& key, EntryKind kind);
+
+  // 順序を変えない参照。
+  const Value* absl_nullable Find(const Key& key) const;
+  Value* absl_nullable MutableFind(const Key& key);
+  std::optional<EntryKind> KindOf(const Key& key) const;
+
+  bool Erase(const Key& key);
+  void Clear();
+
+  size_t size(EntryKind kind) const;
+  size_t capacity(EntryKind kind) const;
+
+  // `kind` のリストを、新しい順に走る。走査の途中の削除に耐える。
+  void ForEach(EntryKind kind, absl::FunctionRef<bool(const Key&, const Value&)>) const;
+  void ForEach(EntryKind kind, absl::FunctionRef<bool(const Key&, Value&)>);
+
+ private:
+  struct Node;          // next, prev, kind, key, value（外に出さない）
+  struct List;          // head, tail, size, capacity
+  absl::flat_hash_map<Key, Node*> table_;   // ひとつだけ
+  std::array<List, 2> lists_;               // EntryKind で引く
+  // 要素のブロック、空きリスト。
+};
+
+}  // namespace mozc::storage
+```
+
+- 節点、リスト、ハッシュは、すべて `private`。外から見えるのは、上の宣言だけです。
+- 種類は `enum class`。整数や真偽値は、渡せません。
+- コピー不可、ムーブ可（`UserHistoryStorage` が `std::unique_ptr` で持つ今の形のまま、`Clear` で作り直せる）。
+- 容器は、**保存のビットを知りません**。`ForEach(kind)` と `Insert(key, kind)` だけで、保存と読み込みができます。
+
+#### 2. 視点（読み取りの型）
+
+`UserHistoryStorage` は、読み取りを、**2 つの別の型**で返します。
+
+```cpp
+class UserHistoryStorage {
+ public:
+  // 変換と、その補助（文脈、連鎖）が受け取る。通常の項目だけ。
+  class ConversionView {
+   public:
+    ConstEntrySnapshot Lookup(uint64_t fp) const;
+    ConstEntrySnapshot FindIf(absl::FunctionRef<bool(uint64_t, const Entry&)>, int size = -1) const;
+    void ForEach(absl::FunctionRef<bool(uint64_t, const Entry&)>) const;
+    ConstEntrySnapshot Head() const;
+    ConstEntrySnapshot HeadNext() const;
+    bool IsEmpty() const;
+   private:
+    friend class UserHistoryStorage;
+    explicit ConversionView(const UserHistoryStorage* storage);
+    const UserHistoryStorage* storage_;
+  };
+
+  // 予測と補完（Predict、Suggest）だけが受け取る。通常 + 予測専用。
+  class PredictionView {
+   public:
+    ConstEntrySnapshot Lookup(uint64_t fp) const;                     // 両方
+    void ForEach(absl::FunctionRef<bool(uint64_t, const Entry&)>) const;  // 通常 -> 予測専用
+    ConversionView normal() const;   // 通常だけの視点へ（逆はない）
+   private:
+    friend class UserHistoryStorage;
+    explicit PredictionView(const UserHistoryStorage* storage);
+    const UserHistoryStorage* storage_;
+  };
+
+  ConversionView conversion_view() const;
+  PredictionView prediction_view() const;
+  // 要求から選ぶ。PREDICTION、SUGGESTION、PARTIAL_* だけ予測の視点。
+  // CONVERSION と未知の要求は、`conversion_view()` を使う（呼び出し側の型が決める）。
+  ...
+};
+```
+
+- 視点の型が違うので、**`ConversionView` を受け取る関数に、`PredictionView` は渡せません**（変換できるのは `PredictionView::normal()` で、通常だけの視点へ向かう一方向だけ）。**変換の経路の関数は、`ConversionView` だけを受け取る**ので、予測専用の項目は、コンパイル時に、手が届きません。
+- 視点は、薄い（`UserHistoryStorage` へのポインター 1 つ）。排他は、今と同じく、各メソッドの中で取る。
+- `UserHistoryStorage` は、生の `Lookup`、`ForEach`、`Head` などを、公開しません。
+
+**R1〜R8 の、受け取る視点：**
+
+| # | 関数 | 受け取る視点 | 理由 |
+|---|---|---|---|
+| R1 | `CreateEntryQueueFromHistoryForPrediction` | `PredictionView` | 予測専用の候補を出す、唯一の読み取り |
+| R2 | `CreateEntryQueueFromHistoryForConversion` | `ConversionView` | 変換 |
+| R3 | `LookupPrevEntry`（`Lookup`） | `ConversionView` | R1、R2 の共通の補助。文脈は通常の項目だけ（R1 は `normal()` を渡す） |
+| R4 | `LookupPrevEntry`（`FindIf`） | `ConversionView` | 同上 |
+| R5 | `LookupEntry`（連鎖、904） | `ConversionView` | 連鎖は通常の項目だけ（予測専用は `next_entry_fps` を持たない） |
+| R6 | 同（1361） | `ConversionView` | 同上 |
+| R7 | ローマ字の曖昧一致（872） | `PredictionView` | R1 だけから呼ばれる |
+| R8 | `Head`、`HeadNext`（書き込み側） | `ConversionView` | 直近の確定の文脈。予測専用ではない |
+
+- **視点の取得**：`Predictor::Predict`、`PredictForDesktop`（予測、サジェスト、PARTIAL_*）の経路が、`prediction_view()` を取り、R1 に渡す。`Predictor::Convert`（変換）の経路は、`conversion_view()` だけを取る。`UserHistoryPredictor` の公開のメソッドは、要求の種類で、どちらの経路に入るかが決まっている（実コードで確認：predictor.cc の `Predict` と `Convert`）。
+- R3〜R6 の共通の補助は、`ConversionView` を受け取るので、**R1（予測）から呼ぶときは、`view.normal()` を渡す**。この 1 点が、予測専用の項目を、文脈と連鎖に混ぜないことを、型で表します。
+
+#### 3. 書き込みの入口（型つき）
+
+呼び出し側は、種類（`EntryKind`）を、**一切渡せません**。種類は、入口の名前が決めます。
+
+```cpp
+  // 利用者の選択：通常の項目。確定、候補の選び直し、利用者の追加、直し。
+  // 予測専用の同じ項目があれば、中で昇格する（中身を保つ）。
+  EntrySnapshot Learn(uint64_t fp);
+
+  // zenz が書いて、利用者が直さずに確定した区間：予測専用。
+  // 入場の方針（軽い表）は、この中。2 回目まで木に入れず、空の `EntrySnapshot` を返す。
+  // 通常の同じ項目があれば、何もしない。
+  EntrySnapshot Observe(uint64_t fp);
+
+  // 直し（読み r、X -> Y）の掃除：予測専用の (r, X)、および読みが r を含み、
+  // 表記が X を含む予測専用の項目を消す。軽い表の (r, X) の指紋も消す。
+  void PurgePredictionOnly(absl::string_view reading, absl::string_view surface);
+```
+
+- 今の 3 か所（`AddHistoryEntry`、`Insert`、`force_insert_entry`）の呼び出しは、**`Learn`**。zenz が書いた区間（`IsModelOutputAsShown`）の経路だけが、`Observe`。呼び出し側は、「どちらか」だけを選ぶ。
+- 生の `Insert(fp)`、`Insert(Entry)` は、**公開面にありません**。誤って、種類つきの挿入を、直接呼ぶことは、できません。
+- `Erase`（候補の削除）は、種類を問わず、両方から消す。
+
+#### 4. 保存の責任
+
+- 保存のビット（`ENTRY_FLAG_PREDICTION_ONLY`）と `staging_fps` の知識は、`user_history_storage.cc` の `Save` と `Load` の**中だけ**にあります。予測器、容器、視点は、ビットを知りません。
+- `Save`：容器の種類を `ForEach(kind)` で走り、書き出す写しに、ビットを付ける。`Load`：ビットを見て、`Insert(key, kind)` を呼ぶ。容量超過、重複した鍵は、容器の不変条件が処理する（§3 の 2）。
+
+#### 何が型で、何が試験か
+
+| 性質 | 保証 |
 |---|---|
-| 鍵が 2 つに存在しない | **構造**（ハッシュがひとつ） |
-| 予測専用の挿入が、通常の項目を追い出さない | **構造**（追い出しは、同じ種類のリストの最古だけ。容器の `Insert` の 1 か所） |
-| 種類が、外から書き換えられない | **構造**（種類は、`Element` にあり、`Entry` を渡す API からは届かない） |
-| 予測専用の件数の上限、数え方 | **構造**（種類ごとの容量と、O(1) の個数） |
-| 変換の経路が、予測専用の項目を見ない | **API の約束**（変換の入口が、通常だけを走る名前の関数に限られる）。型の引数ではなく、**別の名前の関数**にして、予測用の関数を呼ぶ変換の経路は、レビューと差分試験で見つける |
+| 鍵が 2 つに存在しない | 構造（ハッシュがひとつ）。試験で確認 |
+| 予測専用の挿入が、通常の項目を追い出さない | 構造（追い出しは、同じ種類のリストだけ）。試験で確認 |
+| 種類を、外から書き換えられない | 型（`Entry` は種類を持たない。種類は、容器の `private` の節点） |
+| 呼び出し側が、種類を渡せない | 型（`Learn`、`Observe` だけ。生の `Insert` は、公開面にない） |
+| **変換の経路が、予測専用の項目を見ない** | **型（`ConversionView` を受け取る関数は、`PredictionView` を渡されない。コンパイルエラー）** |
+| 昇格が一方向 | 構造（容器の `Insert`）。試験で確認 |
+| 保存のビットが、ほかの層に漏れない | 型（`Save`、`Load` の中だけ。宣言に現れない） |
 
-最後の行だけは、「変換の経路が、予測用の入口を呼ばないこと」を、呼び出し側で守る約束です。二つの木（別の容器）なら、型の構造で保証できましたが、利用者の方針（ひとつの木）では、この 1 行が、残ります。**差分試験で、変換の出力が一致することを、毎回確かめます**（§3）。
+前の版で、唯一残っていた「API の約束」（変換の経路が、予測用の入口を呼ばない）は、**型の制約になりました**。
 
 #### 選択肢の比較
 
@@ -120,7 +267,7 @@ zenz が書いた結果を、利用者が直さずに確定したとき、変換
 |---|---|---|---|---|
 | 鍵の一意 | 規則（迂回できる） | 規則 | 規則（2 本をまたぐ） | **構造**（ハッシュがひとつ） |
 | 通常が押し出されない | 迂回できる（3 か所、`Load`） | 入口をひとつにすれば保てるが、満杯のとき最古の予測専用を走査で探す | 構造 | **構造** |
-| 変換が予測専用を見ない | 項目の印の確認（費用が予測専用の数に比例） | 同じ | 構造 | 変換用の関数だけを呼ぶ約束（費用は予測専用の数に依らない） |
+| 変換が予測専用を見ない | 項目の印の確認（費用が予測専用の数に比例） | 同じ | 構造 | **型**（`ConversionView`。コンパイルエラー。費用は予測専用の数に依らない） |
 | 予測専用の上限、個数 | 走査で数える | 同じ | 容器の容量 | 容器の容量、O(1) の個数 |
 | 昇格 | 印を下ろす | 同じ | 2 本の間で、移し替え（ハッシュが 2 つ） | **種類の付け替え**（ハッシュも、中身もそのまま） |
 | 実装の量（見積もり） | 小 | 中 | 中〜大 | 中（新しい容器 約 250〜350 行と試験。`LruCache` の複製に、種類の分を足す） |
@@ -154,8 +301,8 @@ Tab の確定で、辞書の予測や履歴の予測を選んだ場合は、**�
 
 | 場面 | 扱い |
 |---|---|
-| (r, Y) が、木にない | `InsertNormal` が、通常の項目を、回数 1 から作る（X の回数は引き継がない） |
-| (r, Y) が、予測専用として、ある | **昇格**：`InsertNormal` が、予測専用の LRU から外して、通常の LRU に移す。`suggestion_freq` は残る（+1）。変換への影響は、通常の項目と同じ、そこから始まる |
+| (r, Y) が、木にない | `Learn` が、通常の項目を、回数 1 から作る（X の回数は引き継がない） |
+| (r, Y) が、予測専用として、ある | **昇格**：`Learn` が、予測専用のリストから外して、通常のリストに移す。`suggestion_freq` は残る（+1）。変換への影響は、通常の項目と同じ、そこから始まる |
 | (r, X) が、予測専用として、ある | **消す**（却下されたため） |
 | 読みが r を含み、表記が X を含む、予測専用の項目 | **消す**（多めに消す。打てば、また積まれる） |
 | Y から X に直し戻した | Mozc の履歴の通常の項目には、既存の規則だけが働く（Mozc の履歴に「新しい直しが勝つ」は無い）。Zen の学習は、既存の「新しい直しが勝つ」。加えて、Y を含む予測専用の項目を、同じ規則で消す |
@@ -254,14 +401,11 @@ Tab の確定で、辞書の予測や履歴の予測を選んだ場合は、**�
 ## 3. 試験の計画
 
 1. **差分試験（要）**：`user_history_predictor_test.cc` と、エンジンの変換の試験に、`PredictionOnlyHistory.ConversionIsUnchanged`。小さな辞書の変換器を用意し、読みを無作為に（数百）選び、(a) 空の履歴と、(b) 予測専用の項目だけを大量（数千、ランダムな読みと表記）に入れた履歴で、**変換の出力が完全に一致する**ことを確かめます。対象の経路：ライブ変換（`StartConversion`）、Space の全文候補（候補の一覧すべて）、区間の伸縮、区間の履歴、境界の履歴。逆に、予測の視点（Tab）では、入れた項目が出ることも確かめます。履歴の保存と読み込み（`Sync`、`Reload`）のあとでも、同じ。
-2. **容器の不変条件の試験（性質の試験）**：`typed_lru_cache_test.cc`（新しい容器の単体）と、`UserHistoryStorage` の試験に、無作為な操作の列（種類つきの `Insert`、昇格、`Erase`、`Lookup`、`Clear`、`Save` → `Load`）を数千通り流し、各操作のあとで、次を確かめる：
-   - (a) **一意**：どの鍵も、全走査（通常 + 予測専用）に 1 回しか現れない。
-   - (b) **個数と容量**：`Size(type)` は、その種類のリストの実際の長さと等しく、容量を超えない。ハッシュの個数 = 2 つのリストの長さの和。
-   - (c) **追い出しは同じ種類だけ**：予測専用の `Insert` の前後で、通常のリストの中身と順序が、完全に同じ。
-   - (d) **昇格は一方向**：通常の鍵への予測専用の `Insert` は、何も変えない。昇格は、中身（`suggestion_freq` など）を保つ。
-   - (e) **保存と読み込み**：`Save` → `Load` で、2 つのリストの中身と順序が、元と同じ。**容量を超えるファイル**（容量を小さくして読む）は、各リストの新しいほうだけが残り、通常は予測専用に押し出されない。同じ鍵が 2 回あるファイルでも、重複は残らない。
-   - 新しい入口を足したとき、この試験が、自動で効く（`UserHistoryStorage` の生の `Insert` は、公開面にないので、呼べない。コンパイルで確かめる）。
-   - **変換の経路が、予測用の入口を呼ばないこと**は、API の約束なので、差分試験（1）が守る。加えて、予測用の入口（`ForEachAll` など）の呼び出し元を、予測の経路の関数に限る試験（ソースの呼び出しを数える）を、1 つ置く。
+2. **型で保証できないものだけを試験する**（誤用は、コンパイルエラーなので、試験を置かない）：
+   - **容器の不変条件（性質の試験）**：`kinded_lru_cache_test.cc` と、`UserHistoryStorage` の試験に、無作為な操作の列（`Insert(key, kind)`、昇格、`Erase`、`Clear`、`Save` → `Load`）を数千通り流し、各操作のあとで、(a) 鍵が全走査に 1 回しか現れない、(b) `size(kind)` が実際の長さと等しく、容量を超えない、(c) 予測専用の `Insert` の前後で、通常のリストの中身と順序が同じ、(d) 通常の鍵への予測専用の `Insert` は何も変えず、昇格は中身を保つ、を確かめる。
+   - **保存と読み込み**：`Save` → `Load` で、2 つのリストの中身と順序が同じ。**容量を超えるファイル**は、各リストの新しいほうだけが残り、通常は予測専用に押し出されない。同じ鍵が 2 回あるファイルでも、重複は残らない。
+   - **差分試験（1）**：型の穴（`PredictionView::normal()` の使い方、`Learn` と `Observe` の選び分け）の保険。
+   - 型の制約の確認は、`static_assert`（例：`!std::is_convertible_v<PredictionView, ConversionView>`、`!std::is_copy_constructible_v<KindedLruCache<...>>`）を、容器と視点の試験に 2〜3 行置く。
 3. **§2.4 の規則ごとの試験**（上の表の 6 行を、それぞれ）：新しい項目の作成と回数の非継承、昇格（種類が通常に変わり、回数が残る）、却下された (r, X) と、X を含む長い項目の削除、直し戻し、Tab で別の予測専用の項目を選ぶと昇格。
 4. **書き込み**：zenz の区間だけ／混在／選んだ区間だけ、の 3 通りで、入る項目を確かめる。連鎖が張られないこと。`Revert` で消えること。シークレットモード、履歴の学習を切った設定、プライバシーに触れる入力では、何も入らないこと。
 5. **Tab の確定**：zenz の補完を選ぶと予測専用に、辞書や履歴の予測を選ぶと通常に入る。
@@ -283,8 +427,8 @@ Tab の確定で、辞書の予測や履歴の予測を選んだ場合は、**�
 | Tab の候補の書き手 | 予測の候補が、zenz の補完か、辞書か、履歴かを、確定まで持ち回れるか未確認 | 実装の最初に確かめる。持てなければ、確定のとき、補完の読み（`Completion::reading`）と表記が一致するかで判定する |
 | 共有する LRU | 満杯のとき、最古の項目を、種類を問わず追い出す（`LruCache`） | 種類ごとのリストと容量を持つ、新しい型つき容器（§2.2）。構造で保証し、性質の試験（§3 の 2）で守る。通常 10,000、予測専用 16,384 |
 | 新しい容器の実装 | `LruCache` の複製に、種類の分を足すので、リストの付け替えの誤り（リンクの切れ、空きリストの不足）の危険 | 性質の試験（無作為、数千通り）と、`LruCache` の既存の試験を、型つき容器にも流す。既存の `LruCache` は変えない（ほかの使い手に影響しない） |
-| 変換が予測用の入口を呼ぶ | 変換の経路が、予測用の入口（通常 + 予測専用）を、誤って呼ぶ | 入口を別の名前の関数にし、呼び出し元を数える試験と、差分試験（変換の出力が一致）で守る。構造で防げない、唯一の約束 |
-| `Head()`、`HeadNext()` | 書き込み側が、直近の項目（予測専用かもしれない）を、空白の前置きの判断に使う | 通常のリストだけを見る入口（`HeadNormal`、`HeadNextNormal`）にする |
+| 変換が予測専用を見る | 変換の経路が、予測専用の項目を読む | `ConversionView` を受け取る型で、コンパイルエラーにする（§2.2）。差分試験は、型の穴（`normal()` の使い方など）の保険 |
+| `Head()`、`HeadNext()` | 書き込み側が、直近の項目（予測専用かもしれない）を、空白の前置きの判断に使う | `ConversionView` を受け取る（通常のリストだけ） |
 | 雑音 | 1 回だけ打った区間が、Tab に出続ける、項目が増え続ける | 入場の方針（2 回目に見たときだけ木に入れる）、区間単位（2〜16 字）、通常より下の順位、予測専用のリストの容量（16,384 件） |
 | 軽い表 | 新しい保存ファイル（512 KB）が増える。履歴の消去、リセットで消し忘れると、記憶が残る | 履歴の消去と移行の一覧に加える。変換の経路は読まない（差分試験の対象に含める） |
 | 測定の限界 | 成長の測定は、無関係な文書の列で、実際の利用者より繰り返しが少ない。走査の費用は、代用の道具の測定と、見積もり | 上限、木の容量、軽い表の大きさは、使って調整する定数にする。走査、保存、読み込みの費用は、実装の最初に実コードで測って、最終値を決める |
@@ -300,7 +444,7 @@ Tab の確定で、辞書の予測や履歴の予測を選んだ場合は、**�
 
 | 作業 | 日数 |
 |---|---|
-| 型つき容器（新しいファイル、単体の試験、性質の試験）、`UserHistoryStorage` の組み替え（保存、読み込み、公開面）、R1〜R8 の入口の選び直し、差分試験 | 1.5 |
+| 型つき容器（新しいファイル、単体の試験、性質の試験）、`UserHistoryStorage` の組み替え（視点、`Learn`/`Observe`、保存、読み込み）、R1〜R8 の視点の受け渡し、差分試験 | 1.75 |
 | 書き込み（予測専用の項目、混在、`Revert`） | 0.5 |
 | Tab の候補の書き手の持ち回り（不確かさが大きい） | 0.5〜1 |
 | 昇格と掃除（`PurgePredictionOnly`、Zen の学習からの呼び出し） | 0.5 |
@@ -309,7 +453,7 @@ Tab の確定で、辞書の予測や履歴の予測を選んだ場合は、**�
 | 実コードの測定（通常 10,000 + 予測専用 0 / 16,384 / 32,768 で、`Predict`、`Convert`、保存、読み込み）と、容量の最終値の決定 | 0.5 |
 | 移行の編集と試験 | 0.25 |
 | 試験の残りと、実機での調整 | 1〜1.5 |
-| 合計 | 約 6〜7 日（前の版から、+0.5 日の見積もり） |
+| 合計 | 約 6〜7 日（見積もり） |
 
 ## 付録 A：測定（2026-12-06）
 
