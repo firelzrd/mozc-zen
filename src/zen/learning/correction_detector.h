@@ -67,7 +67,8 @@ namespace mozc::zen {
 //  - its context: left and left2 the surfaces committed before it (before
 //    the first span, the record's history where the preceding text ends
 //    with it, else none); right the reading of the function words dropped
-//    and of the next span (the record's following one after the last).
+//    and of what follows (the spans after it, then the record's following
+//    one), as far as the context reaches (12 characters).
 // `dictionary`: Mozc's (the system and the user dictionary). The POS (lid)
 // is left to the recording. A pure function of `record` and the
 // dictionary.

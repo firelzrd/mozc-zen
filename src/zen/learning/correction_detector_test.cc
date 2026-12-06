@@ -285,7 +285,7 @@ TEST(CorrectionDetectorTest, EverySpanThatDiffers) {
                       Committed("ほしょうを", "保証を"),
                       Committed("する", "する")};
   EXPECT_EQ(Texts(record),
-            Texts_({"せいかく 性格>正確 ||なほしょうを",
+            Texts_({"せいかく 性格>正確 ||なほしょうをする",
                     "ほしょう 保障>保証 |正確な|をする"}));
 }
 
@@ -378,6 +378,22 @@ TEST(CorrectionDetectorTest, AnAcceptedOutputIsNoCorrectionAndSoNeverCounts) {
   record.shown = {Shown("いま", "いま"), Shown("やってます", "やってます")};
   record.committed = {Committed("いま", "いま"), Committed("やってます", "やってます")};
   EXPECT_TRUE(Texts(record).empty());
+}
+
+// The right context is what follows in the reading as far as it reaches
+// (12 characters), not the next span only: two sentences that differ after
+// the next span are two contexts (ほんこんはいいまち, ほんこんはいいげいにん).
+TEST(CorrectionDetectorTest, TheRightContextReachesBeyondTheNextSpan) {
+  CommitRecord record;
+  record.shown = {Shown("ほんこん", "香港"), Shown("はいい", "はいい"),
+                  Shown("げいにん", "芸人")};
+  record.committed = {Committed("ほんこん", "ホンコン"),
+                      Committed("はいい", "はいい"),
+                      Committed("げいにん", "芸人")};
+  EXPECT_EQ(Texts(record), Texts_({"ほんこん 香港>ホンコン ||はいいげいにん"}));
+  record.following = "です";
+  EXPECT_EQ(Texts(record),
+            Texts_({"ほんこん 香港>ホンコン ||はいいげいにんです"}));
 }
 
 // What wrote part of a span shown (the learning's own output) and the

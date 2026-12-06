@@ -649,9 +649,13 @@ std::vector<Correction> DetectCorrections(
       if (before.size() >= 2) {
         correction.context.left2 = before[before.size() - 2];
       }
-      correction.context.right =
-          tail + (i + 1 < spans.size() ? spans[i + 1].reading
-                                       : record.following);
+      // What follows in the reading, as far as the context reaches: the
+      // spans after this one, then the next one beyond the record.
+      correction.context.right = tail;
+      for (size_t k = i + 1; k < spans.size(); ++k) {
+        correction.context.right += spans[k].reading;
+      }
+      correction.context.right += record.following;
       // Up to kMaxRightChars characters of what followed; nothing: the end
       // of the text (ctx-learn).
       {
