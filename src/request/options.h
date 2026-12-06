@@ -115,6 +115,14 @@ struct ConversionOptions {
   // (zenz_learning.md §0); Tab's prediction still has the history.
   bool exclude_user_history_results = false;
 
+  // Mozc Zen: what the user commits is recorded in the user history as
+  // prediction-only entries (they feed Tab's prediction, never conversion).
+  // Set at a commit under live conversion with the supplemental model, where
+  // the model's learning is the only conversion learner (zenz_learning.md
+  // §0); without the model the history stays the learner and records as
+  // before.
+  bool history_prediction_only = false;
+
   // If true, partial candidates are created on prediction/suggestion.
   // For example, "私の" is created from composition "わたしのなまえ".
   bool create_partial_candidates = false;

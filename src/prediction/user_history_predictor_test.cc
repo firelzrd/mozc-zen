@@ -4688,6 +4688,84 @@ TEST_F(PredictionOnlyHistoryTest, ConversionDoesNotSeePredictionOnlyEntries) {
   EXPECT_EQ(with, without);
 }
 
+// Mozc Zen (zenz_learning.md §0): under live conversion with the model the
+// user's own choices are recorded as prediction-only entries too (the
+// request says so: options.history_prediction_only): they feed Tab and
+// never conversion, as the model's learning is the only conversion learner.
+class PredictionOnlyRecordingTest : public PredictionOnlyHistoryTest {
+ protected:
+  // Commits the sentence's segments as the user's choice, the request asking
+  // for prediction-only recording or not.
+  void CommitChosenSentence(
+      UserHistoryPredictor* predictor,
+      const std::vector<std::pair<std::string, std::string>>& segments,
+      bool prediction_only) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest base = SetUpInputForConversion(
+        segments[0].first, &composer_, &segments_proxy);
+    segments_proxy.AddCandidate(0, segments[0].second);
+    for (size_t i = 1; i < segments.size(); ++i) {
+      segments_proxy.AddSegment(segments[i].first);
+      segments_proxy.AddCandidate(i, segments[i].second);
+    }
+    ConversionRequest::Options options = base.options();
+    options.history_prediction_only = prediction_only;
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetConversionRequestView(base)
+                                          .SetOptions(std::move(options))
+                                          .Build();
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      kRevertId);
+  }
+};
+
+// Disabled until Finish reads the option (fails today: the choice is a normal
+// entry, conversion sees it at once).
+TEST_F(PredictionOnlyRecordingTest, DISABLED_AChoiceIsPredictionOnly) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  constexpr absl::string_view kKey = "いまから";
+  constexpr absl::string_view kValue = "今から";
+
+  CommitChosenSentence(predictor, {{std::string(kKey), std::string(kValue)}},
+                       /*prediction_only=*/true);
+  // Observed at the second sighting, like what the model wrote.
+  EXPECT_FALSE(Predicts(predictor, "いまか", kValue));
+  EXPECT_FALSE(Converts(predictor, kKey, kValue));
+
+  CommitChosenSentence(predictor, {{std::string(kKey), std::string(kValue)}},
+                       /*prediction_only=*/true);
+  EXPECT_TRUE(Predicts(predictor, "いまか", kValue));
+  EXPECT_FALSE(Converts(predictor, kKey, kValue));
+  // Its content word is not an entry that conversion sees, either.
+  EXPECT_FALSE(Converts(predictor, "いま", "今"));
+}
+
+TEST_F(PredictionOnlyRecordingTest,
+       DISABLED_TheSegmentsOfACorrectedSentenceAreLinkedForPredictionOnly) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  const std::vector<std::pair<std::string, std::string>> sentence = {
+      {"わたしの", "私の"}, {"なまえは", "名前は"}};
+  for (int i = 0; i < 3; ++i) {
+    CommitChosenSentence(predictor, sentence, /*prediction_only=*/true);
+  }
+  EXPECT_FALSE(Converts(predictor, "わたしの", "私の"));
+  EXPECT_FALSE(Converts(predictor, "なまえは", "名前は"));
+  EXPECT_TRUE(Predicts(predictor, "わたし", "私の"));
+  // The link from one segment to the next is there for Tab.
+  EXPECT_TRUE(Predicts(predictor, "わたしの", "名前は"));
+}
+
+// Without the request's say-so (live conversion off, or no usable model:
+// the history is then the only learner) a choice is a normal entry as
+// before. Passes today and stays so.
+TEST_F(PredictionOnlyRecordingTest, WithoutTheOptionAChoiceIsANormalEntry) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  CommitChosenSentence(predictor, {{"いまから", "今から"}},
+                       /*prediction_only=*/false);
+  EXPECT_TRUE(Converts(predictor, "いまから", "今から"));
+  EXPECT_TRUE(Predicts(predictor, "いまか", "今から"));
+}
+
 TEST_F(PredictionOnlyHistoryTest, NormalHistoryIsKept) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   CommitChosen(predictor, "わたしの", "私の");

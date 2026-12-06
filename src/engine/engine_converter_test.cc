@@ -1706,6 +1706,56 @@ TEST_F(EngineConverterTest, CommitLiveBlocks) {
   EXPECT_EQ(GetState(converter), EngineConverterInterface::COMPOSITION);
 }
 
+// Mozc Zen (zenz_learning.md §0): a commit under live conversion with the
+// supplemental model asks Mozc's history to record prediction-only (what the
+// user commits feeds Tab, never conversion). With live conversion off, or
+// without a usable model (the history is the only learner then), the commit
+// is asked as before.
+class HistoryRecordingOptionTest : public EngineConverterTest {
+ protected:
+  // Whether the request the commit's FinishConversion got asked for
+  // prediction-only recording.
+  bool CommitAsked(bool live, bool model_loaded) {
+    request_->set_enable_live_conversion(live);
+    auto mock_converter = std::make_shared<MockConverter>();
+    engine::MockSupplementalModel model;
+    if (model_loaded) {
+      ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+          .WillByDefault(Return(&model));
+    }
+    EngineConverter converter(mock_converter, request_, config_);
+    CommitRecord record;
+    record.source = CommitRecord::Source::kLiveEditor;
+    record.shown = {{"きかいを", "機会を",
+                     std::vector<live::Writer>(3, live::Writer::kModel)}};
+    record.committed = {{"きかい", "機械", true}};
+    record.following = "を";
+    bool asked = false;
+    EXPECT_CALL(*mock_converter, FinishConversion(_, _))
+        .WillOnce(Invoke([&](const ConversionRequest& request, Segments*) {
+          asked = request.options().history_prediction_only;
+        }));
+    composer_->InsertCharacterPreedit("きかいを");
+    converter.CommitLiveBlocks(*composer_, Context::default_instance(),
+                               record);
+    return asked;
+  }
+};
+
+// Disabled until the converter sets the option (fails today: never set).
+TEST_F(HistoryRecordingOptionTest,
+       DISABLED_LiveConversionWithTheModelRecordsPredictionOnly) {
+  EXPECT_TRUE(CommitAsked(/*live=*/true, /*model_loaded=*/true));
+}
+
+TEST_F(HistoryRecordingOptionTest, WithoutLiveConversionTheHistoryRecordsAsBefore) {
+  EXPECT_FALSE(CommitAsked(/*live=*/false, /*model_loaded=*/true));
+}
+
+TEST_F(HistoryRecordingOptionTest, WithoutTheModelTheHistoryRecordsAsBefore) {
+  EXPECT_FALSE(CommitAsked(/*live=*/true, /*model_loaded=*/false));
+}
+
 TEST_F(EngineConverterTest, CommitHeadToFocusedSegments) {
   auto mock_converter = std::make_shared<MockConverter>();
   EngineConverter converter(mock_converter, request_, config_);
