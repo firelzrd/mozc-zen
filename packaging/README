@@ -4,7 +4,7 @@ fcitx5-mozc-zen
 入れたあと
 ----------
 
-fcitx5 を再起動し（ログインし直すか、デスクトップのセッションで「fcitx5 -r -d」を実行）、fcitx5-configtool で「Mozc Zen」を追加してください。
+fcitx5 を再起動し（ログインし直すか、デスクトップのセッションの端末で「fcitx5 -r -d」を実行。ssh などセッションの外からだと、画面の情報（DISPLAY など）がなく、そこから起動されるツールが起動しません）、fcitx5-configtool で「Mozc Zen」を追加してください。
 ディストリビューションの Mozc と並べて使えます。
 
 パッケージ

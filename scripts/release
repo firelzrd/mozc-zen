@@ -213,5 +213,18 @@ for HOST in "${HOSTS[@]}"; do
   scp -q "$D"/* "$HOST:$RD/"
   ssh "$HOST" "$INSTALL $RD/* && rm -rf $RD"
   rm -rf "$D"
-  say "$HOST: installed $NEW (restart fcitx5 there)"
+  # fcitx5 restarts itself (its D-Bus Restart), so the new process keeps the
+  # desktop session's environment (DISPLAY, XAUTHORITY, ...). Starting it from
+  # this ssh ("fcitx5 -r -d") would give it none, and the settings and
+  # dictionary tools, which it starts with its environment, then abort ("could
+  # not connect to display") until the next login.
+  if ssh "$HOST" 'P=$(pgrep -u "$(id -u)" -x fcitx5 | head -n 1)
+      [ -n "$P" ] && tr "\0" "\n" < /proc/$P/environ | grep -q "^DISPLAY=\|^WAYLAND_DISPLAY=" &&
+      DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus \
+        busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Restart' \
+      > /dev/null 2>&1; then
+    say "$HOST: installed $NEW, fcitx5 restarted"
+  else
+    say "$HOST: installed $NEW (restart fcitx5 in its desktop session; it is not running there, or has no display)"
+  fi
 done
