@@ -4530,6 +4530,30 @@ TEST_F(PredictionOnlyHistoryTest, OnlySpansAreObserved) {
   EXPECT_FALSE(Predicts(predictor, "き", "木"));
 }
 
+// A prediction-only entry ranks below a normal one of a similar time (3 days):
+// it is above only when it is much newer.
+TEST_F(PredictionOnlyHistoryTest, RanksBelowNormalEntries) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  for (const bool much_newer : {false, true}) {
+    predictor->ClearAllHistory();
+    ScopedClockMock clock(absl::FromUnixSeconds(1000000));
+    CommitChosen(predictor, "いまから", "今から");
+    clock->Advance(absl::Hours(much_newer ? 24 * 5 : 24));
+    CommitAsShown(predictor, "いまがた", "今がた");
+    CommitAsShown(predictor, "いまがた", "今がた");
+
+    SegmentsProxy segments_proxy;
+    const ConversionRequest convreq =
+        SetUpInputForPrediction("いま", &composer_, &segments_proxy);
+    const std::vector<Result> results = predictor->Predict(convreq);
+    const std::optional<int> normal = FindCandidateByValue("今から", results);
+    const std::optional<int> observed = FindCandidateByValue("今がた", results);
+    ASSERT_TRUE(normal.has_value());
+    ASSERT_TRUE(observed.has_value());
+    EXPECT_EQ(*normal < *observed, !much_newer) << "much_newer=" << much_newer;
+  }
+}
+
 TEST_F(PredictionOnlyHistoryTest, NormalHistoryIsKept) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   CommitChosen(predictor, "わたしの", "私の");

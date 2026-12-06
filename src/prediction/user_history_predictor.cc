@@ -91,6 +91,10 @@ using ::mozc::converter::Attribute;
 // in LRU.
 constexpr size_t kMaxPrevValueTrial = 500;
 
+// A prediction-only entry is shown when its span was seen at least twice
+// (the second sighting makes it: UserHistoryStorage::Observe).
+constexpr int kMinPredictionOnlyFreq = 2;
+
 // Don't save key/value that are longer than kMaxStringLength to avoid memory
 // explosion. Matches the converter's max character length (1024 bytes).
 constexpr size_t kMaxStringLength = 1024;
@@ -302,7 +306,12 @@ bool UserHistoryPredictor::EntryPriorityQueue::Push(Entry* absl_nonnull entry) {
     MOZC_VLOG(2) << "found dups";
     return false;
   }
-  const uint32_t score = UserHistoryPredictor::GetScore(*entry);
+  const uint32_t raw_score = UserHistoryPredictor::GetScore(*entry);
+  // A prediction-only entry ranks below a normal one of a similar time.
+  const uint32_t score = prediction_only_ && raw_score > kPredictionOnlyPenalty
+                             ? raw_score - kPredictionOnlyPenalty
+                         : prediction_only_ ? 0
+                                            : raw_score;
   const auto [it, inserted] = best_.try_emplace(value_hash, Kept{entry, score});
   if (inserted) {
     agenda_.push(std::make_pair(score, entry));
@@ -316,7 +325,7 @@ bool UserHistoryPredictor::EntryPriorityQueue::Push(Entry* absl_nonnull entry) {
   const bool replaces =
       length > kept_length ||
       (length == kept_length &&
-       score > UserHistoryPredictor::GetScore(*kept.entry));
+       raw_score > UserHistoryPredictor::GetScore(*kept.entry));
   const bool ranks_higher = score > kept.score;
   if (!replaces && !ranks_higher) {
     MOZC_VLOG(2) << "found dups";
@@ -1632,7 +1641,7 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
   // The context and the chains of entries are those of the normal entries.
   const ConversionView normal_view = view.normal();
 
-  view.ForEach([&](uint64_t fp, const Entry& entry) {
+  auto scan = [&](uint64_t fp, const Entry& entry) {
     // already found enough entry_queue.
     if (entry_queue.size() >= max_entry_queue_size) {
       return false;
@@ -1679,7 +1688,20 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
     }
 
     return true;
-  });
+  };
+
+  // The normal entries first; then the prediction-only ones (what the model
+  // wrote and the user committed unchanged), which rank below them. Only
+  // spans seen twice are shown.
+  normal_view.ForEach(scan);
+  if (entry_queue.size() < max_entry_queue_size) {
+    entry_queue.set_prediction_only(true);
+    view.ForEachPredictionOnly([&](uint64_t fp, const Entry& entry) {
+      if (entry.suggestion_freq() < kMinPredictionOnlyFreq) return true;
+      return scan(fp, entry);
+    });
+    entry_queue.set_prediction_only(false);
+  }
 
   return entry_queue;
 }

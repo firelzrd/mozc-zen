@@ -486,6 +486,12 @@ void UserHistoryStorage::PredictionView::ForEach(
   storage_->ForEachInternal(/*normal_only=*/false, func);
 }
 
+void UserHistoryStorage::PredictionView::ForEachPredictionOnly(
+    absl::FunctionRef<bool(uint64_t, const Entry&)> func) const {
+  auto lock = storage_->AcquireUniqueLock();
+  storage_->dic_->ForEach(storage::EntryKind::kPredictionOnly, func);
+}
+
 UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::PredictionView::Lookup(
     uint64_t fp) const {
   return storage_->LookupInternal(fp, /*normal_only=*/false);

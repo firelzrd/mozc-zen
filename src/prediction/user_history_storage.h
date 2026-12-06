@@ -232,6 +232,11 @@ class UserHistoryStorage {
     // order. When `func` returns false, stops.
     void ForEach(absl::FunctionRef<bool(uint64_t, const Entry&)> func) const;
 
+    // Only the prediction-only entries, in LRU order. When `func` returns
+    // false, stops.
+    void ForEachPredictionOnly(
+        absl::FunctionRef<bool(uint64_t, const Entry&)> func) const;
+
     // Looks up in both kinds. LRU order is not updated.
     ConstEntrySnapshot Lookup(uint64_t fp) const;
 

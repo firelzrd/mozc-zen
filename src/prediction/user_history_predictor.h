@@ -278,6 +278,17 @@ class UserHistoryPredictor : public PredictorInterface {
       return (it != partial_entry_count_.end()) ? it->second : std::pair{0, 0};
     }
 
+    // While set, what is pushed comes from prediction-only entries: it ranks
+    // below the same of a normal entry (kPredictionOnlyPenalty).
+    void set_prediction_only(bool prediction_only) {
+      prediction_only_ = prediction_only;
+    }
+
+    // How much lower, in the score (seconds of last_access_time), a result of
+    // a prediction-only entry ranks: a normal entry used up to 3 days before
+    // still ranks above it.
+    static constexpr uint32_t kPredictionOnlyPenalty = 3 * 24 * 60 * 60;
+
    private:
     using QueueElement = std::pair<uint64_t, Entry*>;
     using Agenda = std::priority_queue<QueueElement>;
@@ -307,6 +318,7 @@ class UserHistoryPredictor : public PredictorInterface {
     absl::flat_hash_set<size_t> popped_;
     absl::flat_hash_map<absl::string_view, std::pair<int, int>>
         partial_entry_count_;
+    bool prediction_only_ = false;
   };
 
 
