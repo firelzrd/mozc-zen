@@ -32,9 +32,11 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "base/file/temp_dir.h"
@@ -68,6 +70,49 @@ class UserHistoryStorageTestPeer
   PEER_STATIC_METHOD(FingerprintDepereated);
   PEER_STATIC_METHOD(MigrateNextEntries);
 };
+
+// Misuse is a compile error, not a runtime check (prediction_history.md §2.2).
+namespace {
+using ConversionView = UserHistoryStorage::ConversionView;
+using PredictionView = UserHistoryStorage::PredictionView;
+using ForEachFunc = absl::FunctionRef<bool(uint64_t, const Entry&)>;
+
+// A view is only made by the storage.
+static_assert(!std::is_default_constructible_v<ConversionView>);
+static_assert(!std::is_default_constructible_v<PredictionView>);
+static_assert(!std::is_constructible_v<ConversionView, const UserHistoryStorage*>);
+static_assert(!std::is_constructible_v<PredictionView, const UserHistoryStorage*>);
+// Conversion code takes a ConversionView: a PredictionView cannot be passed
+// as one, and a ConversionView has no way to the prediction-only entries.
+static_assert(!std::is_convertible_v<PredictionView, ConversionView>);
+static_assert(!std::is_convertible_v<ConversionView, PredictionView>);
+// (requires-expressions are checked through concepts: in a template.)
+template <typename T>
+concept CanForEachPredictionOnly =
+    requires(const T& v, ForEachFunc f) { v.ForEachPredictionOnly(f); };
+template <typename T>
+concept CanNormal = requires(const T& v) { v.normal(); };
+template <typename T>
+concept CanInsertRaw = requires(T& s, uint64_t fp) { s.Insert(fp); } ||
+                       requires(T& s, Entry e) { s.Insert(e); };
+template <typename T>
+concept CanLookup = requires(const T& s, uint64_t fp) { s.Lookup(fp); };
+template <typename T>
+concept CanForEach = requires(const T& s, ForEachFunc f) { s.ForEach(f); };
+template <typename T>
+concept CanHead = requires(const T& s) { s.Head(); };
+
+static_assert(!CanForEachPredictionOnly<ConversionView>);
+static_assert(CanForEachPredictionOnly<PredictionView>);
+static_assert(!CanNormal<ConversionView>);
+static_assert(CanNormal<PredictionView>);
+// The storage itself has no read of a kind-blind history and no raw insert:
+// a read takes a view, a write says what it is (Learn, Observe).
+static_assert(!CanInsertRaw<UserHistoryStorage>);
+static_assert(!CanLookup<UserHistoryStorage>);
+static_assert(!CanForEach<UserHistoryStorage>);
+static_assert(!CanHead<UserHistoryStorage>);
+}  // namespace
 
 TEST_F(UserHistoryStorageTest, BasicTest) {
   UserHistoryStorage storage;

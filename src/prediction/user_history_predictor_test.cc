@@ -4554,6 +4554,87 @@ TEST_F(PredictionOnlyHistoryTest, RanksBelowNormalEntries) {
   }
 }
 
+// The differential test: with and without prediction-only entries, whatever
+// the conversion path sees and whatever the normal history becomes is the
+// same (prediction_history.md §3).
+TEST_F(PredictionOnlyHistoryTest, ConversionDoesNotSeePredictionOnlyEntries) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictor();
+  UserHistoryPredictorTestPeer peer(*predictor);
+
+  struct Span {
+    absl::string_view key, value;
+  };
+  // The keys the conversion asks for, and the spans observed: the same key
+  // with another surface, a prefix, the same surface for another key.
+  const std::vector<absl::string_view> keys = {
+      "いまから", "いま", "わたしの", "なまえは", "あした", "はし", "いまがた"};
+  const std::vector<Span> observed = {
+      {"いまから", "今から"}, {"いま", "今"},     {"わたしの", "私の"},
+      {"わたしの", "渡しの"}, {"なまえは", "名前は"}, {"はし", "橋"},
+      {"はし", "箸"},         {"いまがた", "今がた"}, {"あした", "明日"}};
+
+  auto run = [&](bool with_prediction_only) {
+    predictor->ClearAllHistory();
+    ScopedClockMock clock(absl::FromUnixSeconds(1000000));
+    std::vector<std::string> trace;
+
+    // Normal history, with a chain of segments and a space-prefixed commit
+    // (which reads the head of the history).
+    for (const Span& s : std::vector<Span>{{"わたしの", "私の"},
+                                           {"なまえは", "名前は"},
+                                           {"はし", "端"}}) {
+      CommitChosen(predictor, s.key, s.value);
+      clock->Advance(absl::Seconds(10));
+    }
+    // (The clock runs the same with and without them.)
+    for (const Span& s : observed) {
+      if (with_prediction_only) {
+        for (int i = 0; i < 3; ++i) CommitAsShown(predictor, s.key, s.value);
+      }
+      clock->Advance(absl::Seconds(10));
+    }
+    // The conversion path reads the history after that; and more of the
+    // normal history is learned (it reads the head and the next).
+    // (Not the spans observed: choosing one promotes it, by design.)
+    CommitChosen(predictor, "あした", "阿下");
+    clock->Advance(absl::Seconds(10));
+    CommitChosen(predictor, "いまから", "居間から");
+
+    for (const absl::string_view key : keys) {
+      SegmentsProxy segments_proxy;
+      const ConversionRequest convreq =
+          SetUpInputForConversion(key, &composer_, &segments_proxy);
+      for (const Result& r : predictor->Convert(convreq)) {
+        trace.push_back(absl::StrCat("convert ", key, " ", r.key, " ", r.value,
+                                     " ", r.attributes));
+      }
+      // With a history segment before it (the context).
+      segments_proxy.Clear();
+      const ConversionRequest with_history = SetUpInputForConversionWithHistory(
+          key, "わたしの", "私の", &composer_, &segments_proxy);
+      for (const Result& r : predictor->Convert(with_history)) {
+        trace.push_back(absl::StrCat("convert-with-history ", key, " ", r.key,
+                                     " ", r.value));
+      }
+    }
+    // The normal history itself.
+    peer.storage_().conversion_view().ForEach(
+        [&](uint64_t fp, const UserHistoryStorage::Entry& entry) {
+          trace.push_back(absl::StrCat(
+              "entry ", entry.key(), " ", entry.value(), " ",
+              entry.suggestion_freq(), " ", entry.last_access_time(), " ",
+              entry.next_entry_fps_size(), " ", entry.removed()));
+          return true;
+        });
+    return trace;
+  };
+
+  const std::vector<std::string> without = run(false);
+  const std::vector<std::string> with = run(true);
+  EXPECT_FALSE(without.empty());
+  EXPECT_EQ(with, without);
+}
+
 TEST_F(PredictionOnlyHistoryTest, NormalHistoryIsKept) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   CommitChosen(predictor, "わたしの", "私の");
