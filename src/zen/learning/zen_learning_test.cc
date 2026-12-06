@@ -36,6 +36,8 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <functional>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -98,6 +100,11 @@ class ZenLearningTest : public ::testing::Test {
                                    absl::string_view original) {
       corrected_.emplace_back(std::string(reading), std::string(original));
     };
+    if (measure_) {
+      options.measure_gap = [this](const ZenLearning::GapQuery& query) {
+        return measure_(query);
+      };
+    }
     options.dictionary_stamp = [this]() -> FileChangeCheck::Stamp {
       return stamp_.load();  // never none here
     };
@@ -175,6 +182,10 @@ class ZenLearningTest : public ::testing::Test {
   std::condition_variable changed_;
   std::vector<std::shared_ptr<const LearnedBias>> installed_;
   std::atomic<bool> overgrown_ok_{false};
+  // Options::measure_gap of Make() (none: no gap is measured).
+  std::function<std::optional<ZenLearning::GapResult>(
+      const ZenLearning::GapQuery&)>
+      measure_;
 };
 
 TEST_F(ZenLearningTest, TheFirstTableHasTheUserDictionarysWords) {
@@ -207,6 +218,73 @@ TEST_F(ZenLearningTest, ARecordedCorrectionMakesANewTable) {
       {"きかい", "機会", "機械", LearnedKind::kHomophone, true},
       {"まさひと", "", "正仁", LearnedKind::kName, false},
   }));
+}
+
+// The gap of a correction is measured on a thread of its own and stored with
+// it, and the table is built again with it (zenz_learning.md §5).
+TEST_F(ZenLearningTest, TheGapOfACorrectionIsMeasuredAndStored) {
+  std::mutex queries_mutex;
+  std::vector<ZenLearning::GapQuery> queries;
+  measure_ = [&](const ZenLearning::GapQuery& query) {
+    std::lock_guard<std::mutex> lock(queries_mutex);
+    queries.push_back(query);
+    return std::optional<ZenLearning::GapResult>(
+        ZenLearning::GapResult{5.0, 77});
+  };
+  auto learning = Make();
+  WaitForInstall(1);
+  Correction correction = Fix("きのした", "木下", "樹下");
+  correction.sentence_reading = "きのしたさんです";
+  correction.sentence_original = "木下さんです";
+  correction.sentence_corrected = "樹下さんです";
+  correction.sentence_left = "a";
+  ASSERT_TRUE(learning->Record(Request(config_), correction));
+  std::unique_lock<std::mutex> lock(mutex_);
+  EXPECT_TRUE(changed_.wait_for(lock, std::chrono::seconds(10), [&] {
+    for (const auto& bias : installed_) {
+      if (bias == nullptr) continue;
+      for (const LearnedEntry& e : bias->entries()) {
+        if (e.surface == "樹下" && !e.contexts.empty() &&
+            e.contexts[0].gap_model == 77 && e.contexts[0].gap == 5.0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  })) << "no table with the gap";
+  lock.unlock();
+  std::lock_guard<std::mutex> queries_lock(queries_mutex);
+  ASSERT_EQ(queries.size(), 1);
+  EXPECT_EQ(queries[0].left_context, "a");
+  EXPECT_EQ(queries[0].reading, "きのしたさんです");
+  EXPECT_EQ(queries[0].original, "木下さんです");
+  EXPECT_EQ(queries[0].corrected, "樹下さんです");
+}
+
+// Without the sentence (or a model: nullopt), nothing is measured and the
+// entry keeps the least bonus.
+TEST_F(ZenLearningTest, NoGapWithoutTheSentenceOrTheModel) {
+  std::atomic<int> calls = 0;
+  measure_ = [&](const ZenLearning::GapQuery&) {
+    ++calls;
+    return std::optional<ZenLearning::GapResult>();
+  };
+  auto learning = Make();
+  WaitForInstall(1);
+  EXPECT_TRUE(learning->Record(Request(config_), Fix("きかい", "機会", "機械")));
+  Correction correction = Fix("きのした", "木下", "樹下");
+  correction.sentence_reading = "きのしたさんです";
+  correction.sentence_original = "木下さんです";
+  correction.sentence_corrected = "樹下さんです";
+  EXPECT_TRUE(learning->Record(Request(config_), correction));
+  for (int i = 0; i < 200 && calls.load() < 1; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(calls.load(), 1);  // only the one with the sentence
+  const auto bias = WaitForInstall(1);
+  for (const LearnedEntry& e : bias->entries()) {
+    for (const auto& c : e.contexts) EXPECT_EQ(c.gap_model, 0);
+  }
 }
 
 // A surface written past its reading is not learned (zenz_learning.md §2).

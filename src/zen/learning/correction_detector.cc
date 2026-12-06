@@ -354,6 +354,24 @@ std::vector<Correction> DetectCorrections(
         correction.context.right_end = correction.context.right.empty();
       }
       correction.source = record.source;
+      // The sentence shown, and with this correction alone made, whole
+      // pieces being replaced (the same ones that made `original`).
+      {
+        bool replaced = false;
+        for (const CommitRecord::Shown& shown : record.shown) {
+          correction.sentence_reading += shown.reading;
+        }
+        for (const Piece& piece : pieces) {
+          correction.sentence_original += piece.surface;
+          if (piece.begin >= begin && piece.end <= end) {
+            if (!replaced) correction.sentence_corrected += committed.surface;
+            replaced = true;
+          } else {
+            correction.sentence_corrected += piece.surface;
+          }
+        }
+        correction.sentence_left = record.preceding_text;
+      }
       corrections.push_back(std::move(correction));
     }
     before.push_back(committed.surface);

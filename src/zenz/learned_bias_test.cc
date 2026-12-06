@@ -167,7 +167,7 @@ TEST(StrengthPolicyTest, Table) {
 }
 
 TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensLogarithmically) {
-  // n times (1 + 0.7 ln n): 1 -> 1, 10 -> about 2.6; monotonic in n.
+  // The least bonus plus 3 ln n: 1 -> 3, 10 -> about 9.9; monotonic in n.
   const ContextMatch left{.left = true};
   double last = 0.0;
   for (uint32_t n = 1; n <= 10; ++n) {
@@ -175,11 +175,11 @@ TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensLogarithmically) {
         Entry("", "", LearnedKind::kHomophone, {Context("a")});
     entry.contexts[0].count = n;
     const double bonus = StrengthPolicy(entry, {left});
-    EXPECT_NEAR(bonus, 3.0 * 1.0 * (1.0 + 0.7 * std::log(n)), 1e-9) << n;
+    EXPECT_NEAR(bonus, 3.0 * 1.0 + 3.0 * std::log(n), 1e-9) << n;
     EXPECT_GT(bonus, last) << n;
     last = bonus;
   }
-  EXPECT_NEAR(last / 3.0, 2.612, 1e-3);
+  EXPECT_NEAR(last, 3.0 + 3.0 * std::log(10.0), 1e-9);
 
   // The count of the context that matches counts: not another's.
   LearnedEntry entry = Entry("", "", LearnedKind::kHomophone,
@@ -192,7 +192,56 @@ TEST(StrengthPolicyTest, ARepeatedCorrectionStrengthensLogarithmically) {
   LearnedEntry name = Entry("", "", LearnedKind::kName, {Context("a")});
   name.contexts[0].count = 10;
   EXPECT_NEAR(StrengthPolicy(name, {ContextMatch()}),
-              3.0 * (1.0 + 0.7 * std::log(10.0)), 1e-9);
+              3.0 * (1.0 + std::log(10.0)), 1e-9);
+}
+
+// The bonus is what the gap measured takes: the gap and a margin of 0.5,
+// never less than the least bonus, the gap counted at most 8.
+TEST(StrengthPolicyTest, TheGapMeasuredSizesTheBonus) {
+  constexpr uint64_t kModel = 7;
+  const ContextMatch left{.left = true};
+  const ContextMatch right{.right = true};
+  auto entry = [&](double gap, uint64_t model, uint32_t count = 1) {
+    LearnedEntry e = Entry("", "", LearnedKind::kHomophone, {Context("a")});
+    e.contexts[0].gap = gap;
+    e.contexts[0].gap_model = model;
+    e.contexts[0].count = count;
+    return e;
+  };
+  // A gap past the least bonus: the gap and the margin.
+  EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel), {left}, kModel), 5.5, 1e-9);
+  // A small one: the least bonus holds.
+  EXPECT_NEAR(StrengthPolicy(entry(1.0, kModel), {left}, kModel), 3.0, 1e-9);
+  EXPECT_NEAR(StrengthPolicy(entry(0.0, kModel), {left}, kModel), 3.0, 1e-9);
+  // A huge one: counted at most 8.
+  EXPECT_NEAR(StrengthPolicy(entry(20.0, kModel), {left}, kModel), 8.5, 1e-9);
+  // Another model measured it, or the decoding one is not known: the least.
+  EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel), {left}, kModel + 1), 3.0,
+              1e-9);
+  EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel), {left}, 0), 3.0, 1e-9);
+  EXPECT_NEAR(StrengthPolicy(entry(5.0, 0), {left}, kModel), 3.0, 1e-9);
+  // A repetition adds 3 ln n to it.
+  EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel, 3), {left}, kModel),
+              5.5 + 3.0 * std::log(3.0), 1e-9);
+  // The weight of the match does not lessen it (the gap was measured where
+  // the correction was made): a right context alone, 0.67 of the least.
+  EXPECT_NEAR(StrengthPolicy(entry(5.0, kModel), {right}, kModel), 5.5, 1e-9);
+  EXPECT_NEAR(StrengthPolicy(entry(1.0, kModel), {right}, kModel), 3.0 * 0.67,
+              1e-9);
+  // Where no context matches, the gap is of another context: not used.
+  LearnedEntry name = Entry("", "", LearnedKind::kName, {Context("a")});
+  name.contexts[0].gap = 6.0;
+  name.contexts[0].gap_model = kModel;
+  EXPECT_NEAR(StrengthPolicy(name, {ContextMatch()}, kModel), 3.0, 1e-9);
+  // The gap of the context that matches best counts.
+  LearnedEntry two = Entry("", "", LearnedKind::kHomophone,
+                           {Context("a"), Context("b")});
+  two.contexts[0].gap = 2.0;
+  two.contexts[0].gap_model = kModel;
+  two.contexts[1].gap = 6.0;
+  two.contexts[1].gap_model = kModel;
+  EXPECT_NEAR(StrengthPolicy(two, {left, ContextMatch()}, kModel), 3.0, 1e-9);
+  EXPECT_NEAR(StrengthPolicy(two, {ContextMatch(), left}, kModel), 6.5, 1e-9);
 }
 
 TEST(StrengthPolicyTest, FunctionWords) {

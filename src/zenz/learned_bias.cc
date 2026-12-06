@@ -110,13 +110,24 @@ bool IsFunctionWordsOnly(absl::string_view reading) {
 }
 
 double StrengthPolicy(const LearnedEntry& entry,
-                      absl::Span<const ContextMatch> matches) {
+                      absl::Span<const ContextMatch> matches, uint64_t model) {
   // All the constants of the policy (zenz_learning.md §5); they change
   // only with the evaluation (§8).
+  // The bonus of a correction made once in a context whose gap is not
+  // known (and the least of any): it is learned at once, as Mozc's
+  // learning.
   constexpr double kBonus = 3.0;
-  // The strength per repetition: 1 + kRepeat * ln n (n <= 10, the store's).
-  constexpr double kRepeat = 0.7;
-  // The context weight by the best match among the entry's contexts.
+  // The strength per repetition: a correction made again in the same
+  // context (the output was still wrong) adds kLearn * ln n (n <= 10, the
+  // store's: 6.9 at most).
+  constexpr double kLearn = 3.0;
+  // The gap measured (LearnedContext::gap) sizes the bonus: gap plus this
+  // margin, the gap at most kGapCap, so that a word zenz almost never
+  // writes is not forced beyond reason.
+  constexpr double kMargin = 0.5;
+  constexpr double kGapCap = 8.0;
+  // The weight of the least bonus by the best match among the entry's
+  // contexts.
   constexpr double kBoth = 1.33;  // left and right, or two to the left
   constexpr double kLeft = 1.0;
   constexpr double kRightOnly = 0.67;
@@ -153,6 +164,7 @@ double StrengthPolicy(const LearnedEntry& entry,
   enum Level { kNoMatch, kRight, kLeftMatch, kBothMatch };
   Level best = kNoMatch;
   uint32_t best_count = 1;  // of the contexts that match best
+  double best_gap = 0.0;    // the largest gap measured of them, with `model`
   uint32_t most_count = 1;  // of all of them
   for (size_t i = 0; i < matches.size() && i < entry.contexts.size(); ++i) {
     const ContextMatch& m = matches[i];
@@ -163,12 +175,17 @@ double StrengthPolicy(const LearnedEntry& entry,
                         : right                      ? kRight
                                                      : kNoMatch;
     const uint32_t count = std::max<uint32_t>(entry.contexts[i].count, 1);
+    const double gap = model != 0 && entry.contexts[i].gap_model == model
+                           ? std::max(entry.contexts[i].gap, 0.0)
+                           : 0.0;
     most_count = std::max(most_count, count);
     if (level > best) {
       best = level;
       best_count = count;
+      best_gap = gap;
     } else if (level == best) {
       best_count = std::max(best_count, count);
+      best_gap = std::max(best_gap, gap);
     }
   }
   double matched = 0.0;
@@ -186,14 +203,22 @@ double StrengthPolicy(const LearnedEntry& entry,
       break;
   }
   // A matching context never weakens an entry. It is learned at once (as
-  // Mozc's learning); a correction recorded again in the same context
-  // (the output was still wrong) strengthens it, logarithmically: n times
-  // (1 + kRepeat ln n), n = 10 about 2.6. The count of the context that
-  // matches best counts; where none does (an entry that holds in any
-  // context), the most any context has.
+  // Mozc's learning), and its bonus is what the gap measured when it was
+  // made takes to put the corrected output above zenz's own (the gap, and
+  // a margin), never less than kBonus times the weight of the match; a
+  // correction recorded again in the same context (the output was still
+  // wrong) adds kLearn ln n. Where no context matches (an entry that holds
+  // in any context), the gap of the correction is of another context: the
+  // weight of the kind alone, with its repetitions (the most any context
+  // has) in proportion.
   const double weight = std::max(none, matched);
-  const uint32_t n = matched > none ? best_count : most_count;
-  return kBonus * weight * (1.0 + kRepeat * std::log(static_cast<double>(n)));
+  if (best != kNoMatch) {
+    const double least = kBonus * weight;
+    const double sized = std::min(best_gap, kGapCap) + kMargin;
+    const double base = best_gap > 0.0 ? std::max(least, sized) : least;
+    return base + kLearn * std::log(static_cast<double>(best_count));
+  }
+  return weight * (kBonus + kLearn * std::log(static_cast<double>(most_count)));
 }
 
 namespace {
@@ -300,10 +325,12 @@ struct LearnedBias::Tracker::Plan {
 LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
                               absl::string_view reading,
                               absl::string_view left_context,
-                              absl::Span<const MozcSegment> segments)
+                              absl::Span<const MozcSegment> segments,
+                              uint64_t model)
     : bias_(std::move(bias)),
       aligned_(reading),
-      text_(WithoutTags(left_context)) {
+      text_(WithoutTags(left_context)),
+      model_(model) {
   const std::vector<char32_t> r = HiraganaCodepoints(reading);
   auto plan = std::make_shared<Plan>();
   for (const char32_t c : r) {
@@ -403,7 +430,7 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
         m.right = s.right[i];
         context.push_back(m);
       }
-      const double bonus = StrengthPolicy(e, context);
+      const double bonus = StrengthPolicy(e, context, model_);
       if (bonus <= 0.0) continue;
       out.push_back(
           {s.entry, 0, bonus, p, p + bias_->readings_[s.entry].size()});

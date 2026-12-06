@@ -29,12 +29,15 @@
 
 #include "zen/learning/zen_learning.h"
 
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -112,7 +115,48 @@ ZenLearning::ZenLearning(const dictionary::DictionaryInterface& dictionary,
   CheckUserDictionary();
 }
 
-ZenLearning::~ZenLearning() = default;
+ZenLearning::~ZenLearning() {
+  {
+    std::lock_guard<std::mutex> lock(gap_mutex_);
+    gap_stop_ = true;
+  }
+  gap_wake_.notify_all();
+  if (gap_thread_.joinable()) gap_thread_.join();
+}
+
+void ZenLearning::RequestGap(const Correction& correction) {
+  if (!options_.measure_gap || correction.sentence_reading.empty() ||
+      correction.sentence_original.empty() ||
+      correction.sentence_corrected.empty()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(gap_mutex_);
+  if (gap_stop_) return;
+  gap_queue_.push_back(correction);
+  while (gap_queue_.size() > kMaxGapQueue) gap_queue_.pop_front();
+  if (!gap_thread_.joinable()) gap_thread_ = std::thread([this] { GapLoop(); });
+  gap_wake_.notify_one();
+}
+
+void ZenLearning::GapLoop() {
+  for (;;) {
+    Correction correction;
+    {
+      std::unique_lock<std::mutex> lock(gap_mutex_);
+      gap_wake_.wait(lock, [this] { return gap_stop_ || !gap_queue_.empty(); });
+      if (gap_stop_) return;
+      correction = std::move(gap_queue_.front());
+      gap_queue_.pop_front();
+    }
+    const std::optional<GapResult> result = options_.measure_gap(
+        {correction.sentence_left, correction.sentence_reading,
+         correction.sentence_original, correction.sentence_corrected});
+    // No model yet, or it could not: the entry keeps the least bonus; the
+    // next time the same correction is made, it is measured again.
+    if (!result.has_value() || result->model == 0) continue;
+    if (store_.SetGap(correction, result->gap, result->model)) Refresh();
+  }
+}
 
 bool ZenLearning::Reads(absl::string_view reading,
                         absl::string_view surface) const {
@@ -140,6 +184,7 @@ bool ZenLearning::Record(const ConversionRequest& request,
   if (!classified.has_value()) return false;
   store_.Record(correction, *classified);
   Refresh();
+  RequestGap(correction);
   return true;
 }
 

@@ -109,6 +109,23 @@ TEST(CorrectionDetectorTest, OnlyTheDifferingPartWithTheParticleMovedRight) {
   EXPECT_EQ(Texts(record), Texts_({"きかい 機会>機械 ||をとめる"}));
 }
 
+// The sentence the correction was made in, for measuring its gap (§5): what
+// was shown and the same with this correction alone made.
+TEST(CorrectionDetectorTest, TheSentenceOfTheCorrectionIsKept) {
+  CommitRecord record;
+  record.shown = {Shown("きかいを", "機会を"), Shown("とめる", "止める")};
+  record.committed = {Committed("きかいを", "機械を"),
+                      Committed("とめる", "止める")};
+  record.preceding_text = "さっき";
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1);
+  EXPECT_EQ(corrections[0].sentence_reading, "きかいをとめる");
+  EXPECT_EQ(corrections[0].sentence_original, "機会を止める");
+  EXPECT_EQ(corrections[0].sentence_corrected, "機械を止める");
+  EXPECT_EQ(corrections[0].sentence_left, "さっき");
+}
+
 // One span corrected, as "reading original>chosen left2|left|right".
 std::string OneCorrection(const char* reading, const char* original,
                           const char* chosen) {

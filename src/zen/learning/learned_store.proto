@@ -59,6 +59,12 @@ message LearnedRecord {
     // context, the output being still wrong (1 when not set: a file written
     // before). At most LearnedStore::kMaxCount.
     optional uint32 count = 5;
+    // How much more probable zenz found its own output than the corrected
+    // one when the correction was made (zenz::LearnedContext::gap), and the
+    // model file it was measured with (zenz::ModelIdentityOf); not set: not
+    // measured (a file written before), the bonus is the least one.
+    optional double gap = 6;
+    optional uint64 gap_model = 7;
   }
 
   // The key.

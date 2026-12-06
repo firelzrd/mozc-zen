@@ -71,6 +71,15 @@ struct LearnedContext {
   // reading, original, surface and context again: the output was still
   // wrong); StrengthPolicy turns it into a strength, logarithmically.
   uint32_t count = 1;
+  // How much more probable zenz found its own output than the corrected one
+  // when the correction was made (the log probability of the whole
+  // sentence shown minus that of the sentence corrected, the model's own,
+  // without any bonus; 0 when the corrected one was as probable or more),
+  // and the model it was measured with (ModelIdentityOf); gap_model 0: not
+  // measured (a file written before, or the model was not there). It sizes
+  // the bonus (StrengthPolicy) for the model it was measured with only.
+  double gap = 0.0;
+  uint64_t gap_model = 0;
 };
 
 // ctx-learn (conflicting corrections): how a conflicted entry's contexts
@@ -126,8 +135,11 @@ struct ContextMatch {
 // entry is pushed: the bonus added to the logits of the tokens of its
 // surface (0: none) where its contexts match as `matches` (one per
 // `entry.contexts`, in order) says.
+// `model`: the model the output is decoded with (ZenzModel::identity), whose
+// measured gaps are used; 0: none is.
 double StrengthPolicy(const LearnedEntry& entry,
-                      absl::Span<const ContextMatch> matches);
+                      absl::Span<const ContextMatch> matches,
+                      uint64_t model = 0);
 
 // Whether `reading` (hiragana) is made of function words only (the closed
 // list in learned_bias.cc): a right context that is does not count as a
@@ -170,9 +182,11 @@ class LearnedBias {
     // `left_context`: the text before the conversion (for the contexts).
     // `segments`: Mozc's conversion of `reading` (MozcSegment); none (no
     // conversion at hand): the user dictionary's words do not apply.
+    // `model`: ZenzModel::identity of the model that decodes (0: none): the
+    // gaps measured with it size the bonus (StrengthPolicy).
     Tracker(std::shared_ptr<const LearnedBias> bias, absl::string_view reading,
             absl::string_view left_context = "",
-            absl::Span<const MozcSegment> segments = {});
+            absl::Span<const MozcSegment> segments = {}, uint64_t model = 0);
     // What the next token may continue, with its bonus. `top`: the bytes of
     // the model's most probable next token, before any bonus (empty if it
     // is the end of the output), for the trigger.
@@ -231,6 +245,7 @@ class LearnedBias {
     double kana_bonus_ = 0.0;
     size_t kana_from_ = 0;
     std::string text_;  // the left context and the output so far
+    uint64_t model_ = 0;  // the model decoding (ZenzModel::identity)
     std::vector<Match> matches_;
     // The entries whose surface the output wrote, with where they started.
     std::vector<std::pair<int, size_t>> written_;

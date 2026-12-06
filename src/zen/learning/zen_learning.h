@@ -41,12 +41,15 @@
 // Threads: the methods may be called from any thread; Install is called
 // on the reloader's thread.
 
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 
 #include "absl/strings/string_view.h"
 #include "dictionary/dictionary_interface.h"
@@ -75,6 +78,20 @@ struct BiasInputs {
 
 class ZenLearning {
  public:
+  // What a correction's gap is measured over (§5): how much more probable
+  // the model finds the sentence it wrote than the sentence corrected.
+  struct GapQuery {
+    std::string left_context;  // the text before the input
+    std::string reading;       // of both sentences
+    std::string original;      // the sentence shown (S0)
+    std::string corrected;     // S0 with the correction made
+  };
+  struct GapResult {
+    // log P(original) - log P(corrected) of the model, without any bonus.
+    double gap = 0.0;
+    uint64_t model = 0;  // zenz::ModelIdentityOf of the model's file
+  };
+
   // Takes the table built (on the reloader's thread).
   using Install = std::function<void(std::shared_ptr<const zenz::LearnedBias>)>;
 
@@ -93,6 +110,12 @@ class ZenLearning {
     // and the user rejected (prediction_history.md §2.4).
     std::function<void(absl::string_view reading, absl::string_view original)>
         on_correction;
+    // Measures a gap with the model in use (nullopt: no model, or it could
+    // not): called on a thread of its own (it may take tens of
+    // milliseconds), for each correction stored; the gap is then stored
+    // with the correction's context (LearnedStore::SetGap). Empty: no gap
+    // is measured, the bonus is the least one.
+    std::function<std::optional<GapResult>(const GapQuery&)> measure_gap;
   };
   // The engine's: user://zen_learning.db, and the modification times of
   // the user dictionary (user://user_dictionary.db) and of the profile's
@@ -134,6 +157,9 @@ class ZenLearning {
 
  private:
   std::unique_ptr<const zenz::LearnedBias> Build(const BiasInputs& inputs);
+  // Hands `correction`'s gap to be measured on the gap thread.
+  void RequestGap(const Correction& correction);
+  void GapLoop();
   void Installed(std::shared_ptr<const zenz::LearnedBias> bias);
   // The store changed: a table for it.
   void Refresh();
@@ -162,6 +188,16 @@ class ZenLearning {
   };
   std::optional<Of> installed_;
   std::optional<Of> built_;
+
+  // The corrections whose gap is to be measured (the newest last; the
+  // oldest of too many is given up), and the thread that measures them
+  // (started with the first).
+  static constexpr size_t kMaxGapQueue = 16;
+  std::mutex gap_mutex_;
+  std::condition_variable gap_wake_;
+  std::deque<Correction> gap_queue_;  // guarded by gap_mutex_
+  bool gap_stop_ = false;             // guarded by gap_mutex_
+  std::thread gap_thread_;            // started under gap_mutex_
 
   // Last: its thread stops first.
   EngineReloader<BiasInputs, const zenz::LearnedBias> reloader_;

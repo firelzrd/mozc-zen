@@ -280,6 +280,13 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
             absl::string_view reading, absl::string_view original) {
           history->PurgePredictionOnly(reading, original);
         };
+    // How much more probable zenz found its own output than a correction,
+    // with the model in use, for how strongly the correction is pushed
+    // (zenz_learning.md §5).
+    learning_options.measure_gap =
+        [switcher = g_zenz](const ZenLearning::GapQuery& query) {
+          return switcher->MeasureGap(query);
+        };
     g_zenz->SetLearning(std::make_unique<ZenLearning>(
         (*modules)->GetDictionary(), *g_user_dictionary,
         (*modules)->GetPosMatcher(),

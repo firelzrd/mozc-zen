@@ -407,4 +407,77 @@ TEST_F(LearnedStoreTest, AnOppositeCorrectionInAnotherContextKeepsBoth) {
   EXPECT_EQ(entries[0].contexts.size(), 2u);
 }
 
+TEST_F(LearnedStoreTest, TheGapMeasuredIsSetForItsContextAndKeptInTheFile) {
+  {
+    LearnedStore store(path_);
+    store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+    store.Record(Fix("いま", "今", "いま", "b"), kHomophone);
+    EXPECT_EQ(store.GetSnapshot().entries[0].contexts[0].gap_model, 0);
+    EXPECT_TRUE(store.SetGap(Fix("いま", "今", "いま", "a"), 2.5, 77));
+    EXPECT_FALSE(store.SetGap(Fix("いま", "今", "いま", "c"), 1.0, 77));
+    EXPECT_FALSE(store.SetGap(Fix("きかい", "機会", "機械", "a"), 1.0, 77));
+    const LearnedEntry entry = store.GetSnapshot().entries[0];
+    EXPECT_EQ(entry.contexts[0].gap_model, 77);
+    EXPECT_DOUBLE_EQ(entry.contexts[0].gap, 2.5);
+    EXPECT_EQ(entry.contexts[1].gap_model, 0);
+    EXPECT_TRUE(store.SetGap(Fix("いま", "今", "いま", "b"), -1.0, 77));
+    EXPECT_DOUBLE_EQ(store.GetSnapshot().entries[0].contexts[1].gap, 0.0);
+  }
+  LearnedStore store(path_);
+  const LearnedEntry entry = store.GetSnapshot().entries[0];
+  EXPECT_EQ(entry.contexts[0].gap_model, 77);
+  EXPECT_DOUBLE_EQ(entry.contexts[0].gap, 2.5);
+}
+
+TEST_F(LearnedStoreTest, TheGapHoldsUntilTheCorrectionIsMeasuredAgain) {
+  LearnedStore store("");
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  ASSERT_TRUE(store.SetGap(Fix("いま", "今", "いま", "a"), 2.5, 77));
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  LearnedEntry entry = store.GetSnapshot().entries[0];
+  EXPECT_EQ(entry.contexts[0].count, 2);
+  EXPECT_DOUBLE_EQ(entry.contexts[0].gap, 2.5);
+  ASSERT_TRUE(store.SetGap(Fix("いま", "今", "いま", "a"), 4.0, 77));
+  EXPECT_DOUBLE_EQ(store.GetSnapshot().entries[0].contexts[0].gap, 4.0);
+}
+
+TEST_F(LearnedStoreTest, AFileWrittenBeforeHasNoGap) {
+  {
+    LearnedStoreData data;
+    data.set_version(LearnedStore::kVersion);
+    LearnedRecord& record = *data.add_records();
+    record.set_reading("いま");
+    record.set_original("今");
+    record.set_surface("いま");
+    record.set_kind(LearnedRecord::HOMOPHONE);
+    record.add_contexts()->set_left("a");  // no gap
+    ASSERT_TRUE(FileUtil::SetContents(path_, data.SerializeAsString()).ok());
+  }
+  LearnedStore store(path_);
+  const LearnedEntry entry = store.GetSnapshot().entries[0];
+  EXPECT_EQ(entry.contexts[0].gap_model, 0);
+  EXPECT_DOUBLE_EQ(entry.contexts[0].gap, 0.0);
+}
+
+TEST_F(LearnedStoreTest, AnotherWordInTheSameContextReplacesTheFirst) {
+  LearnedStore store("");
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  store.Record(Fix("いま", "今", "いま", "a"), kHomophone);
+  store.Record(Fix("いま", "今", "居間", "a"), kHomophone);
+  using K = std::tuple<std::string, std::string, std::string>;
+  EXPECT_EQ(Keys(store), (std::vector<K>{{"いま", "今", "居間"}}));
+  EXPECT_EQ(Counts(store.GetSnapshot().entries[0]), std::vector<uint32_t>({1}));
+  store.Record(Fix("いま", "今", "いま", "b"), kHomophone);
+  store.Record(Fix("いま", "今", "居間", "c"), kHomophone);
+  EXPECT_EQ(Keys(store).size(), 2);
+  for (const LearnedEntry& e : store.GetSnapshot().entries) {
+    if (e.surface == "いま") {
+      EXPECT_EQ(Lefts(e), std::vector<std::string>({"b"}));
+    }
+    if (e.surface == "居間") {
+      EXPECT_EQ(Lefts(e), (std::vector<std::string>{"a", "c"}));
+    }
+  }
+}
+
 }  // namespace mozc::zen

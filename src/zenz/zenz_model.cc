@@ -34,7 +34,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <cstring>
+#include <system_error>
 #include <limits>
 #include <map>
 #include <memory>
@@ -88,6 +90,22 @@
 #endif  // MOZC_HAVE_LLAMA
 
 namespace mozc::zenz {
+
+uint64_t ModelIdentityOf(const std::string& gguf_path) {
+  std::error_code error;
+  const std::uintmax_t size = std::filesystem::file_size(gguf_path, error);
+  if (error) return 0;
+  const std::string name = std::filesystem::path(gguf_path).filename().string();
+  uint64_t hash = 14695981039346656037ull;
+  auto mix = [&hash](unsigned char c) {
+    hash ^= c;
+    hash *= 1099511628211ull;
+  };
+  for (const char c : name) mix(static_cast<unsigned char>(c));
+  mix(0);
+  for (int i = 0; i < 8; ++i) mix(static_cast<unsigned char>(size >> (8 * i)));
+  return hash == 0 ? 1 : hash;
+}
 namespace {
 
 // Counts a call waiting for (or holding) a model's mutex.
@@ -194,6 +212,9 @@ struct ZenzModel::Impl {
   // bytes (built when a bias is first set), to find those that continue a
   // surface.
   std::shared_ptr<const LearnedBias> bias;
+  // ModelIdentityOf the file (for the gaps the bias's entries were measured
+  // with).
+  uint64_t identity = 0;
   std::unordered_map<std::string, std::vector<llama_token>> piece_tokens;
   size_t max_piece = 0;
   // The bytes of the most probable token of `logits` (the model's, before
@@ -729,7 +750,11 @@ absl::StatusOr<std::unique_ptr<ZenzModel>> ZenzModel::Create(
 #endif  // MOZC_ZENZ_NPU
                                : absl::StrCat("CPU, ", options.n_threads,
                                               " threads"));
-  return std::unique_ptr<ZenzModel>(new ZenzModel(std::move(impl)));
+  const uint64_t identity = ModelIdentityOf(gguf_path);
+  impl->identity = identity;
+  std::unique_ptr<ZenzModel> created(new ZenzModel(std::move(impl)));
+  created->identity_ = identity;
+  return created;
 }
 
 #ifdef MOZC_ZENZ_NPU
@@ -1075,7 +1100,9 @@ bool ZenzModel::Impl::BeamStart(BeamSearch& s) {
   }
   if (Decode(batch) != 0) return false;
   s.beams = {BeamSearch::Beam{{}, 0.0, 1}};
-  if (bias) s.beams[0].tracker.emplace(bias, s.reading, s.left, s.segments);
+  if (bias) {
+    s.beams[0].tracker.emplace(bias, s.reading, s.left, s.segments, identity);
+  }
   const float* l0 = Logits(-1);
   s.logits.assign(1, std::vector<float>(l0, l0 + n_vocab));
   s.started = true;
@@ -1489,7 +1516,9 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   constexpr int kMaxRanked = 32;
   ReadingPrefix aligned(reading);
   std::optional<LearnedBias::Tracker> tracker;
-  if (m.bias) tracker.emplace(m.bias, reading, left_context, segments);
+  if (m.bias) {
+    tracker.emplace(m.bias, reading, left_context, segments, m.identity);
+  }
   std::vector<float> biased;
   std::string top;  // the model's most probable token at the last pick
   std::string partial;  // the bytes of a character not yet complete

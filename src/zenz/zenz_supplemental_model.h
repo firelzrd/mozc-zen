@@ -149,6 +149,20 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // the worker.
   void StopBackground();
 
+  // How much more probable the model finds `a` than `b` as the output for
+  // `reading` after `left_context`: log P(a) - log P(b), the model's own
+  // (no bonus, ZenzModel::ScoreTails), with the identity of its file
+  // (ZenzModel::identity); nullopt where the model is not loaded or cannot
+  // score them. Runs a decode: not for the thread of a keystroke.
+  struct GapMeasure {
+    double gap = 0.0;
+    uint64_t model = 0;
+  };
+  std::optional<GapMeasure> MeasureGap(absl::string_view left_context,
+                                       absl::string_view reading,
+                                       absl::string_view a,
+                                       absl::string_view b) const;
+
   bool IsAvailable() const override { return model() != nullptr; }
   // The model's NPU (ZenzModel::UsesNpu, ReleaseNpu); false before it is
   // loaded.

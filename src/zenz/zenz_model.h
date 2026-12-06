@@ -221,6 +221,11 @@ class ZenzModel {
   void SetLearnedBias(std::shared_ptr<const LearnedBias> bias)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Which model file this is (ModelIdentityOf of the path it was created
+  // from; 0 for a model of no file): what a learned score gap was measured
+  // with (learned_bias.h, LearnedContext::gap_model).
+  uint64_t identity() const { return identity_; }
+
   // Whether decoding runs on the NPU engine.
   bool UsesNpu() ABSL_LOCKS_EXCLUDED(mutex_);
   // Closes the NPU engine's context (after the call under way; a
@@ -259,6 +264,7 @@ class ZenzModel {
 
   absl::Mutex mutex_;
   std::unique_ptr<Impl> impl_ ABSL_GUARDED_BY(mutex_);
+  uint64_t identity_ = 0;
   // Set by every call but WarmUp, before it waits for the mutex: a warm-up
   // running stops.
   std::atomic<bool> called_{false};
@@ -269,6 +275,11 @@ class ZenzModel {
 
 // Hiragana -> katakana (zenz takes katakana input).
 std::string HiraganaToKatakana(absl::string_view s);
+
+// A number that tells a model file from another (FNV-1a of its file name and
+// size); 0 if the file cannot be looked at. The same on every platform and
+// run: it is stored.
+uint64_t ModelIdentityOf(const std::string& gguf_path);
 
 }  // namespace mozc::zenz
 

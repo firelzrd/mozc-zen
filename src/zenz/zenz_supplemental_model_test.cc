@@ -399,6 +399,123 @@ void ALearnedSpanIsShownBeforeAQuestionMark(const std::string& path) {
   }
 }
 
+// With a real model: the gap measured sizes the bonus (zenz_learning.md §5).
+// 今何時？ corrected to いま何時？: the gap is measured with the model, a
+// learned entry carrying it wins where it was made, and the characters after
+// it are not disturbed (いまなん時？ is not what the correction changes).
+void TheGapSizesTheBonus(const std::string& path) {
+  std::cout << "MODEL " << path << "\n";
+  ZenzModel::Options model_options;
+  model_options.n_threads = 4;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const ConversionRequest conversion = RequestWith(config::Config(), request);
+  const struct {
+    const char* reading;
+    const char* original;
+    const char* corrected;
+  } cases[] = {{"いまなんじ？", "今何時？", "いま何時？"},
+               {"いまなんじ", "今何時", "いま何時"},
+               {"いま", "今", "いま"},
+               {"いまやってます", "今やってます", "いまやってます"},
+               {"いまから", "今から", "いまから"},
+               {"ほうきぼしがみえた", "箒星が見えた", "ほうき星が見えた"},
+               {"きのしたさんです", "木下さんです", "樹下さんです"},
+               {"あゆみちゃん", "歩ちゃん", "亜由美ちゃん"},
+               {"かいしゃのよていです", "会社の予定です", "回社の予定です"}};
+  uint64_t model = 0;
+  for (const auto& c : cases) {
+    const std::optional<ZenzSupplementalModel::GapMeasure> m =
+        zenz->MeasureGap("", c.reading, c.original, c.corrected);
+    ASSERT_TRUE(m.has_value()) << c.reading;
+    EXPECT_NE(m->model, 0);
+    model = m->model;
+    std::cout << "gap " << c.reading << " " << c.original << " -> "
+              << c.corrected << ": " << m->gap << "\n";
+  }
+  // The same model gives the same identity.
+  EXPECT_EQ(zenz->MeasureGap("", "いま", "今", "いま")->model, model);
+
+  // An entry with the gap measured of 今何時？ -> いま何時？ wins there.
+  const auto gap = zenz->MeasureGap("", "いまなんじ？", "今何時？", "いま何時？");
+  ASSERT_TRUE(gap.has_value());
+  LearnedEntry e;
+  e.reading = "いま";
+  e.original = "今";
+  e.surface = "いま";
+  e.kind = LearnedKind::kOrthographic;
+  e.triggered = true;
+  LearnedContext c;
+  c.right = "なんじ？";
+  c.gap = gap->gap;
+  c.gap_model = gap->model;
+  e.contexts.push_back(c);
+  zenz->SetLearnedBias(
+      std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e}));
+  const std::vector<std::pair<std::string, std::string>> segments = {
+      {"いまなんじ？", "今何時？"}};
+  const std::optional<prediction::Result> r =
+      zenz->LiveConvert(conversion, NanjiBase(segments));
+  ASSERT_TRUE(r.has_value());
+  std::cout << "with the gap " << gap->gap << ": " << r->value << "\n";
+  EXPECT_EQ(r->value, "いま何時？");
+  // Another model's gap is not used: the least bonus, as before.
+  e.contexts[0].gap_model = gap->model + 1;
+  zenz->SetLearnedBias(
+      std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e}));
+  const std::optional<prediction::Result> least =
+      zenz->LiveConvert(conversion, NanjiBase(segments));
+  ASSERT_TRUE(least.has_value());
+  std::cout << "with the least bonus: " << least->value << "\n";
+
+  // A large gap (木下 -> 樹下, which zenz finds far less probable): the least
+  // bonus does not turn the output, the bonus the gap sizes does.
+  const auto large = zenz->MeasureGap("", "きのしたさんです", "木下さんです",
+                                      "樹下さんです");
+  ASSERT_TRUE(large.has_value());
+  EXPECT_GT(large->gap, 4.0);
+  LearnedEntry kinoshita;
+  kinoshita.reading = "きのした";
+  kinoshita.original = "木下";
+  kinoshita.surface = "樹下";
+  kinoshita.kind = LearnedKind::kHomophone;
+  kinoshita.triggered = true;
+  LearnedContext after;
+  after.right = "さんです";
+  kinoshita.contexts.push_back(after);
+  const std::vector<std::pair<std::string, std::string>> kinoshita_base = {
+      {"きのしたさんです", "木下さんです"}};
+  zenz->SetLearnedBias(std::make_shared<const LearnedBias>(
+      std::vector<LearnedEntry>{kinoshita}));
+  const auto without = zenz->LiveConvert(conversion, NanjiBase(kinoshita_base));
+  ASSERT_TRUE(without.has_value());
+  std::cout << "large gap " << large->gap << ", the least bonus: "
+            << without->value << "\n";
+  kinoshita.contexts[0].gap = large->gap;
+  kinoshita.contexts[0].gap_model = large->model;
+  zenz->SetLearnedBias(std::make_shared<const LearnedBias>(
+      std::vector<LearnedEntry>{kinoshita}));
+  const auto sized = zenz->LiveConvert(conversion, NanjiBase(kinoshita_base));
+  ASSERT_TRUE(sized.has_value());
+  std::cout << "large gap " << large->gap << ", sized by it: " << sized->value
+            << "\n";
+  EXPECT_EQ(sized->value, "樹下さんです");
+}
+
+TEST(ZenzSupplementalModelTest, TheGapSizesTheBonus) {
+  const std::vector<std::string> models = TestModels();
+  if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";
+  for (const std::string& model : models) {
+    SCOPED_TRACE(model);
+    TheGapSizesTheBonus(model);
+  }
+}
+
 TEST(ZenzSupplementalModelTest, ALearnedSpanSurvivesTheConfidenceGate) {
   const std::vector<std::string> models = TestModels();
   if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";

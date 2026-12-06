@@ -442,6 +442,23 @@ void ZenzSupplementalModel::WorkerLoop() {
   }
 }
 
+std::optional<ZenzSupplementalModel::GapMeasure>
+ZenzSupplementalModel::MeasureGap(absl::string_view left_context,
+                                  absl::string_view reading,
+                                  absl::string_view a,
+                                  absl::string_view b) const {
+  ZenzModel* const m = model();
+  if (m == nullptr || m->identity() == 0) return std::nullopt;
+  const std::vector<std::string> values = {std::string(a), std::string(b)};
+  const std::vector<double> scores =
+      m->ScoreTails(left_context, "", reading, values);
+  if (scores.size() != 2 || !std::isfinite(scores[0]) ||
+      !std::isfinite(scores[1])) {
+    return std::nullopt;
+  }
+  return GapMeasure{scores[0] - scores[1], m->identity()};
+}
+
 void ZenzSupplementalModel::RequestCompletion(
     std::string left_context, std::string reading, std::string display,
     std::function<void(Completion)> done, std::optional<double> threshold) {

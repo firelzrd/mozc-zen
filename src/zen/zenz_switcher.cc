@@ -209,6 +209,16 @@ void ZenzSwitcher::UserDictionaryReloading() {
   if (learning_ != nullptr) learning_->CheckUserDictionary();
 }
 
+std::optional<ZenLearning::GapResult> ZenzSwitcher::MeasureGap(
+    const ZenLearning::GapQuery& query) const {
+  const std::shared_ptr<Model> model = Current();
+  if (model == nullptr) return std::nullopt;
+  const std::optional<Model::GapMeasure> measure = model->MeasureGap(
+      query.left_context, query.reading, query.original, query.corrected);
+  if (!measure.has_value()) return std::nullopt;
+  return ZenLearning::GapResult{measure->gap, measure->model};
+}
+
 void ZenzSwitcher::Learn(const ConversionRequest& request,
                          const engine::CommitRecord& record) const {
   if (learning_ != nullptr) learning_->RecordCommit(request, record);

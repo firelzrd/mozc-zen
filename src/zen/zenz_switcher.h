@@ -103,6 +103,11 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   // hooks below go to it.
   void SetLearning(std::unique_ptr<ZenLearning> learning);
   ZenLearning* learning() const { return learning_.get(); }
+  // The gap of a correction (ZenLearning::Options::measure_gap), measured
+  // with the model in use (none: nullopt). Runs a decode: not for the
+  // thread of a keystroke.
+  std::optional<ZenLearning::GapResult> MeasureGap(
+      const ZenLearning::GapQuery& query) const;
   // To the model in use (none: no answer).
   void RequestCompletion(std::string left_context, std::string reading,
                          std::string display,

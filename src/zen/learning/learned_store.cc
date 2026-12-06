@@ -151,7 +151,8 @@ void LearnedStore::LoadLocked() const {
           {context.left(), context.left2(), context.right(),
            context.right_end(),
            std::clamp<uint32_t>(context.has_count() ? context.count() : 1, 1,
-                                kMaxCount)});
+                                kMaxCount),
+           std::max(context.gap(), 0.0), context.gap_model()});
     }
     if (entry.contexts.size() > kMaxContexts) {
       entry.contexts.erase(
@@ -200,6 +201,22 @@ void LearnedStore::Record(const Correction& correction,
                   });
     if (it->second->entry.contexts.empty()) Erase(it->second);
   }
+  // The same output corrected to another word in the same context: the
+  // newest wins there too (the entries of the same reading and original
+  // that have this context lose it); the entry left without context goes.
+  for (auto it = entries_.begin(); it != entries_.end();) {
+    const auto next = std::next(it);
+    LearnedEntry& other = it->entry;
+    if (other.reading == correction.reading &&
+        other.original == correction.original &&
+        other.surface != correction.chosen) {
+      std::erase_if(other.contexts, [&](const LearnedContext& context) {
+        return SameContext(context, correction.context);
+      });
+      if (other.contexts.empty()) Erase(it);
+    }
+    it = next;
+  }
   Stored stored;
   if (const auto it = index_.find(
           Key{correction.reading, correction.original, correction.chosen});
@@ -221,6 +238,9 @@ void LearnedStore::Record(const Correction& correction,
   std::erase_if(entry.contexts, [&](const LearnedContext& context) {
     if (!SameContext(context, correction.context)) return false;
     recorded.count = std::min(context.count + 1, kMaxCount);
+    // The gap measured before holds until the new one is (SetGap).
+    recorded.gap = context.gap;
+    recorded.gap_model = context.gap_model;
     return true;
   });
   entry.contexts.push_back(std::move(recorded));
@@ -231,6 +251,23 @@ void LearnedStore::Record(const Correction& correction,
   Insert(std::move(stored));  // the most recently recorded
   while (entries_.size() > kMaxEntries) Erase(entries_.begin());
   ChangedLocked();
+}
+
+bool LearnedStore::SetGap(const Correction& correction, double gap,
+                          uint64_t model) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  LoadLocked();
+  const auto it = index_.find(
+      Key{correction.reading, correction.original, correction.chosen});
+  if (it == index_.end()) return false;
+  for (LearnedContext& context : it->second->entry.contexts) {
+    if (!SameContext(context, correction.context)) continue;
+    context.gap = std::max(gap, 0.0);
+    context.gap_model = model;
+    ChangedLocked();
+    return true;
+  }
+  return false;
 }
 
 void LearnedStore::DeleteSurface(absl::string_view reading,
@@ -286,6 +323,10 @@ std::string LearnedStore::SerializeLocked() const {
       c.set_right(context.right);
       if (context.right_end) c.set_right_end(true);
       if (context.count > 1) c.set_count(context.count);
+      if (context.gap_model != 0) {
+        c.set_gap(context.gap);
+        c.set_gap_model(context.gap_model);
+      }
     }
     record.set_last_used_us(absl::ToUnixMicros(stored.last_used));
   }

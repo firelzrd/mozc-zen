@@ -82,6 +82,14 @@ struct Correction {
   std::optional<uint16_t> lid;
   // How it was committed.
   engine::CommitRecord::Source source = engine::CommitRecord::Source::kSpace;
+  // The sentence the correction was made in, to measure how much more
+  // probable zenz found its own output (ZenLearning::GapQuery): the reading
+  // of what was shown (S0) and its surface, S0 with this correction alone
+  // made, and the text before the input. Empty: not known.
+  std::string sentence_reading;
+  std::string sentence_original;
+  std::string sentence_corrected;
+  std::string sentence_left;
 };
 
 class LearnedStore {
@@ -107,6 +115,11 @@ class LearnedStore {
   // correction wins); past kMaxEntries, the least recently recorded entry
   // is dropped.
   void Record(const Correction& correction, const Classified& classified);
+  // Sets the gap measured for the context of `correction` of its entry (the
+  // entry Record made, when the model was not asked yet), measured with
+  // `model` (zenz::ModelIdentityOf, not 0). Returns false where the entry or
+  // the context is no more there (it was replaced or forgotten meanwhile).
+  bool SetGap(const Correction& correction, double gap, uint64_t model);
   // Removes the entries of `reading` whose surface is `surface` (a
   // candidate deleted from the history).
   void DeleteSurface(absl::string_view reading, absl::string_view surface);
