@@ -193,7 +193,8 @@ std::vector<zenz::AppliedRef> AppliedOver(const CommitRecord::Shown& shown,
 std::vector<zenz::AppliedRef> LostBy(
     const std::vector<std::string>& original,
     const std::vector<std::string>& chosen,
-    const std::vector<zenz::AppliedRef>& applied) {
+    const std::vector<zenz::AppliedRef>& applied,
+    std::vector<std::pair<size_t, size_t>>* spans) {
   std::vector<zenz::AppliedRef> lost;
   if (applied.size() < original.size()) return lost;
   size_t head = 0;
@@ -218,6 +219,11 @@ std::vector<zenz::AppliedRef> LostBy(
                    : i > 0 && i == head && applied[i - 1] == unit;
     if (changed && std::find(lost.begin(), lost.end(), unit) == lost.end()) {
       lost.push_back(unit);
+      // Where the unit's characters are (the run of the unit around `i`).
+      size_t first = i, last = i + 1;
+      while (first > 0 && applied[first - 1] == unit) --first;
+      while (last < original.size() && applied[last] == unit) ++last;
+      spans->push_back({first, last});
     }
   }
   return lost;
@@ -509,8 +515,30 @@ void Reconcile(std::vector<Piece>& pieces, std::vector<Span>& spans) {
       tail_chars = 0;
     }
     // The pieces and the spans of the three parts.
-    auto part_piece = [&](size_t from, size_t to, std::string surface) {
+    // What wrote each character of the shown text of the group (null where
+    // nothing did): a part keeps the units of its characters (a loss is
+    // counted for them, §5.2).
+    std::vector<zenz::AppliedRef> shown_applied;
+    for (size_t k = ip; k <= jp; ++k) {
+      const size_t chars = Util::CharsLen(pieces[k].surface);
+      shown_applied.resize(shown_applied.size() + chars);
+      if (pieces[k].applied.size() == chars) {
+        std::copy(pieces[k].applied.begin(), pieces[k].applied.end(),
+                  shown_applied.end() - chars);
+      }
+    }
+    auto part_piece = [&](size_t from, size_t to, std::string surface,
+                          size_t first_char) {
       Piece piece;
+      const size_t chars = Util::CharsLen(surface);
+      if (first_char + chars <= shown_applied.size()) {
+        piece.applied.assign(shown_applied.begin() + first_char,
+                             shown_applied.begin() + first_char + chars);
+        if (std::none_of(piece.applied.begin(), piece.applied.end(),
+                         [](const zenz::AppliedRef& u) { return u != nullptr; })) {
+          piece.applied.clear();
+        }
+      }
       piece.begin = from;
       piece.end = to;
       piece.reading = Chars(reading, from - begin, to - from);
@@ -529,20 +557,22 @@ void Reconcile(std::vector<Piece>& pieces, std::vector<Span>& spans) {
     };
     if (cut_begin > begin) {
       const std::string text = Chars(shown, 0, head_chars);
-      out_pieces.push_back(part_piece(begin, cut_begin, text));
+      out_pieces.push_back(part_piece(begin, cut_begin, text, 0));
       Span unchanged = part_span(begin, cut_begin, text);
       unchanged.chosen = false;
       out_spans.push_back(std::move(unchanged));
     }
     out_pieces.push_back(part_piece(
         cut_begin, cut_end,
-        Chars(shown, head_chars, shown_chars - head_chars - tail_chars)));
+        Chars(shown, head_chars, shown_chars - head_chars - tail_chars),
+        head_chars));
     out_spans.push_back(part_span(
         cut_begin, cut_end,
         Chars(chosen, head_chars, chosen_chars - head_chars - tail_chars)));
     if (cut_end < end) {
       const std::string text = Chars(shown, shown_chars - tail_chars);
-      out_pieces.push_back(part_piece(cut_end, end, text));
+      out_pieces.push_back(
+          part_piece(cut_end, end, text, shown_chars - tail_chars));
       Span unchanged = part_span(cut_end, end, text);
       unchanged.chosen = false;
       out_spans.push_back(std::move(unchanged));
@@ -644,7 +674,8 @@ std::vector<Correction> DetectCorrections(
       correction.original = Join(o);
       correction.chosen = Join(c);
       correction.unconverted = gated;
-      correction.lost = LostBy(o, c, original_applied);
+      std::vector<std::pair<size_t, size_t>> lost_at;
+      correction.lost = LostBy(o, c, original_applied, &lost_at);
       if (!before.empty()) correction.context.left = before.back();
       if (before.size() >= 2) {
         correction.context.left2 = before[before.size() - 2];
@@ -685,6 +716,26 @@ std::vector<Correction> DetectCorrections(
           }
         }
         correction.sentence_left = record.preceding_text;
+      }
+      // A unit's loss is counted where the unit wrote: in its own context
+      // (what stands before it, what follows its reading), the one its win
+      // was counted in, not that of the correction around it (§5.2).
+      for (const auto& [first, last] : lost_at) {
+        zenz::LearnedContext context = correction.context;
+        if (r.size() == o.size()) {
+          std::vector<std::string> after(r.begin() + last, r.end());
+          std::vector<std::string> rc = Util::SplitStringToUtf8Chars(
+              Join(after) + correction.context.right);
+          if (rc.size() > kMaxRightChars) rc.resize(kMaxRightChars);
+          context.right = Join(rc);
+          context.right_end = context.right.empty();
+          if (first > 0) {
+            context.left = Join(
+                std::vector<std::string>(o.begin(), o.begin() + first));
+            context.left2 = before.empty() ? "" : before.back();
+          }
+        }
+        correction.lost_context.push_back(std::move(context));
       }
       corrections.push_back(std::move(correction));
     }

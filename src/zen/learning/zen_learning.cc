@@ -199,8 +199,12 @@ int ZenLearning::RecordCommit(const ConversionRequest& request,
     // What the correction left of the learning's own output is a loss
     // there (§5.2), whether or not the correction itself is learned.
     bool lost = false;
-    for (const zenz::AppliedRef& unit : correction.lost) {
-      if (unit != nullptr) lost |= store_.RecordLoss(*unit, correction.context);
+    for (size_t i = 0; i < correction.lost.size(); ++i) {
+      const zenz::AppliedRef& unit = correction.lost[i];
+      if (unit == nullptr) continue;
+      lost |= store_.RecordLoss(*unit, i < correction.lost_context.size()
+                                           ? correction.lost_context[i]
+                                           : correction.context);
     }
     if (Record(request, std::move(correction))) ++stored;
     else if (lost) Refresh();

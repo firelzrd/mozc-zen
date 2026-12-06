@@ -425,6 +425,30 @@ TEST(CorrectionDetectorTest, WhatTheLearningWroteAndTheUserChangedIsALoss) {
   EXPECT_EQ(corrections[0].lost[0], unit);
 }
 
+// The loss is counted where the unit wrote, in its own context (what
+// follows its reading), the one its win was counted in, not in that of the
+// correction around it: あず→アズ won with にゃんぺろぺろ after it, and
+// lost there when the user made アズニャン into あずにゃん (the live editor
+// commits blocks the shown spans are cut by, the unit's text in one of them).
+TEST(CorrectionDetectorTest, ALossIsCountedInTheContextOfTheUnit) {
+  const zenz::AppliedRef unit = std::make_shared<zenz::AppliedUnit>(
+      zenz::AppliedUnit{"あず", "あず", "アズ"});
+  CommitRecord record;
+  record.shown = {AppliedShown("あず", "アズ", 0, 2, unit),
+                  Shown("にゃん", "ニャン"), Shown("ぺろぺろ", "ペロペロ")};
+  record.committed = {Committed("あずにゃん", "あずにゃん"),
+                      Committed("ぺろぺろ", "ペロペロ", false)};
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1);
+  EXPECT_EQ(corrections[0].original, "アズニャン");
+  EXPECT_EQ(corrections[0].context.right, "ぺろぺろ");
+  ASSERT_EQ(corrections[0].lost.size(), 1);
+  EXPECT_EQ(corrections[0].lost[0], unit);
+  ASSERT_EQ(corrections[0].lost_context.size(), 1);
+  EXPECT_EQ(corrections[0].lost_context[0].right, "にゃんぺろぺろ");
+}
+
 TEST(CorrectionDetectorTest, WhatTheLearningWroteAndTheUserKeptIsNotLost) {
   const zenz::AppliedRef unit = HongKong();
   CommitRecord record;

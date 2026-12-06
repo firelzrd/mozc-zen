@@ -353,6 +353,27 @@ std::vector<Result> Predictor::MixCandidates(
   absl::c_move(user_history_results, std::back_inserter(results));
   absl::c_move(dictionary_results, std::back_inserter(results));
 
+  // Mozc Zen: the same text from the user history and from the supplemental
+  // model is one candidate (the first stays), and the model wrote it, with
+  // the learned units that did (zenz_learning.md §2, §5.2): a sentence the
+  // user history brings back, e.g. one committed before, must not hide that.
+  for (size_t i = 0; i < results.size(); ++i) {
+    if (results[i].attributes & converter::Attribute::SUPPLEMENTAL_MODEL) {
+      continue;
+    }
+    for (size_t j = i + 1; j < results.size(); ++j) {
+      if (!(results[j].attributes & converter::Attribute::SUPPLEMENTAL_MODEL) ||
+          results[j].key != results[i].key ||
+          results[j].value != results[i].value) {
+        continue;
+      }
+      results[i].attributes |= converter::Attribute::SUPPLEMENTAL_MODEL;
+      results[i].model_unwritten = results[j].model_unwritten;
+      results[i].applied = results[j].applied;
+      break;
+    }
+  }
+
   DemoteWeakUserHistory(request, absl::MakeSpan(results));
 
   return results;

@@ -502,6 +502,7 @@ mozc_cc_test(
         "//request:request_test_util",
         "//testing:gunit_main",
         "//testing:test_peer",
+        "//zenz:applied_unit",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:string_view",

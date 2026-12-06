@@ -98,6 +98,9 @@ struct Correction {
   // correction did not keep (zenz_learning.md §5.2): a loss for each of
   // them in `context` (LearnedStore::RecordLoss).
   std::vector<zenz::AppliedRef> lost;
+  // The context of each loss (as `lost`): where the unit wrote, i.e. what
+  // stands before it and what follows its reading.
+  std::vector<zenz::LearnedContext> lost_context;
 };
 
 class LearnedStore {

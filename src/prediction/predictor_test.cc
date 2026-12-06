@@ -57,6 +57,7 @@
 #include "testing/gmock.h"
 #include "testing/gunit.h"
 #include "testing/test_peer.h"
+#include "zenz/applied_unit.h"
 
 namespace mozc::prediction {
 namespace {
@@ -544,6 +545,47 @@ TEST_F(MixedDecodingPredictorTest, MixCandidates) {
     EXPECT_EQ(mixed_results[0].value, "dic_value");
     EXPECT_EQ(mixed_results[1].value, "history_value");
   }
+}
+
+// Mozc Zen: the user history brings back a sentence the model writes too;
+// the one candidate is still the model's, with the learned units that wrote
+// it (zenz_learning.md §5.2; a loss needs them where the user changes it).
+TEST_F(MixedDecodingPredictorTest, SameTextOfHistoryAndModelKeepsWhatWroteIt) {
+  auto mock_dictionary_predictor = std::make_unique<MockPredictor>();
+  auto mock_history_predictor = std::make_unique<MockPredictor>();
+  const zenz::AppliedRef unit = std::make_shared<const zenz::AppliedUnit>(
+      zenz::AppliedUnit{"あず", "あず", "アズ"});
+  Result model;
+  model.key = "あずにゃん";
+  model.value = "アズニャン";
+  model.attributes = converter::Attribute::SUPPLEMENTAL_MODEL;
+  model.model_unwritten = {false, false, true, true, true};
+  model.applied = {unit, unit, nullptr, nullptr, nullptr};
+  Result history;
+  history.key = "あずにゃん";
+  history.value = "アズニャン";
+  Result other;
+  other.key = "あずにゃん";
+  other.value = "あずにゃん";
+  EXPECT_CALL(*mock_history_predictor, Predict(_))
+      .WillOnce(Return(std::vector<Result>{history}));
+  EXPECT_CALL(*mock_dictionary_predictor, Predict(_))
+      .WillOnce(Return(std::vector<Result>{model, other}));
+  const Predictor predictor(*modules_, std::move(mock_dictionary_predictor),
+                            std::move(mock_history_predictor));
+  const std::vector<Result> results = predictor.Predict(
+      CreateConversionRequest(ConversionRequest::SUGGESTION));
+  ASSERT_EQ(results.size(), 3);
+  // The history's stays first, as the model's.
+  EXPECT_EQ(results[0].value, "アズニャン");
+  EXPECT_TRUE(results[0].attributes &
+              converter::Attribute::SUPPLEMENTAL_MODEL);
+  EXPECT_EQ(results[0].applied, model.applied);
+  EXPECT_EQ(results[0].model_unwritten, model.model_unwritten);
+  // Another text is not touched.
+  EXPECT_TRUE(results[2].applied.empty());
+  EXPECT_FALSE(results[2].attributes &
+               converter::Attribute::SUPPLEMENTAL_MODEL);
 }
 
 TEST_F(MixedDecodingPredictorTest, DemoteWeakUserHistoryTest) {
