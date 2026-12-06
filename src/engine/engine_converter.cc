@@ -73,6 +73,7 @@
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
 #include "transliteration/transliteration.h"
+#include "zenz/reading_alignment.h"
 
 namespace mozc {
 namespace engine {
@@ -1846,7 +1847,61 @@ bool AppendInnerSpans(const converter::Candidate& candidate,
   return true;
 }
 
+// The candidate's surface cut at the readings `keys` (Mozc's bunsetsu of
+// `reading`) by the alignment of surface to reading; where a boundary falls
+// inside a run of the surface (a kanji word, a Latin run) the blocks around
+// it are merged, so the cuts are at the nearest boundaries the surface
+// allows. False (nothing appended) if it does not align or leaves one block.
+bool AppendAlignedSpans(const converter::Candidate& candidate,
+                        absl::string_view reading,
+                        const std::vector<std::string>& keys,
+                        std::vector<live::Span>* spans) {
+  if (keys.size() < 2) return false;
+  std::string joined;
+  for (const std::string& key : keys) joined += key;
+  if (joined != reading) return false;
+  const std::optional<std::vector<zenz::AlignedSpan>> aligned =
+      zenz::AlignToSpans(reading, candidate.value, keys);
+  if (!aligned.has_value() || aligned->size() < 2) return false;
+  const std::vector<live::Writer> writer = Writers(candidate);
+  std::vector<live::Span> out;
+  size_t key_pos = 0;
+  size_t value_pos = 0;
+  for (const zenz::AlignedSpan& piece : *aligned) {
+    const size_t key_length = Util::CharsLen(piece.key);
+    const size_t value_length = Util::CharsLen(piece.value);
+    out.push_back({std::string(Util::Utf8SubString(reading, key_pos, key_length)),
+                   piece.value, live::Origin::kUser, /*interim=*/false,
+                   WriterSlice(writer, value_pos, value_length)});
+    key_pos += key_length;
+    value_pos += value_length;
+  }
+  if (key_pos != Util::CharsLen(reading) ||
+      value_pos != Util::CharsLen(candidate.value)) {
+    return false;
+  }
+  spans->insert(spans->end(), out.begin(), out.end());
+  return true;
+}
+
 }  // namespace
+
+std::vector<std::string> EngineConverter::GetBunsetsuReadings(
+    const std::string& reading) const {
+  std::vector<std::string> keys;
+  if (reading.empty()) return keys;
+  const ConversionRequest request =
+      LiveConversionRequest(*request_, *config_, live_context_, "", reading);
+  Segments mozc;
+  if (!converter_->StartConversion(request, &mozc)) return keys;
+  std::string joined;
+  for (const Segment& segment : mozc.conversion_segments()) {
+    keys.push_back(std::string(segment.key()));
+    joined += segment.key();
+  }
+  if (joined != reading) keys.clear();
+  return keys;
+}
 
 std::vector<live::Span> EngineConverter::GetLiveSpans(
     const composer::Composer& composer) const {
@@ -1873,9 +1928,25 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
       // The candidate was chosen by the user (Space, Tab): the blocks made
       // of it are fixed, not converted again behind the user's back.
       const bool single = segments_.conversion_segments_size() == 1;
-      if (single && AppendInnerSpans(candidate, preedit, length, &spans)) {
-        pos += length;
-        continue;
+      if (single) {
+        // The candidate's own phrases if it has several, else Mozc's bunsetsu
+        // of the reading aligned to its surface; else as one block.
+        std::vector<live::Span> inner;
+        bool has_inner = AppendInnerSpans(candidate, preedit, length, &inner);
+        const std::string part(Util::Utf8SubString(preedit, pos, length));
+        if (!(has_inner && inner.size() > 1)) {
+          std::vector<live::Span> derived;
+          if (AppendAlignedSpans(candidate, part, GetBunsetsuReadings(part),
+                                 &derived)) {
+            inner = std::move(derived);
+            has_inner = true;
+          }
+        }
+        if (has_inner) {
+          spans.insert(spans.end(), inner.begin(), inner.end());
+          pos += length;
+          continue;
+        }
       }
       spans.push_back({std::string(Util::Utf8SubString(preedit, pos, length)),
                        candidate.value,

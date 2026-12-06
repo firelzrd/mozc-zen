@@ -48,7 +48,8 @@ SEND_KEYS	watashinonamae
 SEND_KEY	Space
 EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
 SEND_KEY	Left
-EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+EXPECT_PREEDIT_IN_DETAIL	ワタシの	名前
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
 SEND_KEY	ESC
 SEND_KEY	ESC
 
@@ -56,9 +57,11 @@ CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Space
 SEND_KEY	Right
-EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+EXPECT_PREEDIT_IN_DETAIL	ワタシの	名前
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
 SEND_KEY	Right
-EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+EXPECT_PREEDIT_IN_DETAIL	ワタシの	名前
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
 SEND_KEY	ESC
 SEND_KEY	ESC
 
@@ -69,13 +72,14 @@ SEND_KEY	Space
 SEND_KEY	Space
 EXPECT_PREEDIT_IN_DETAIL	わたしのなまえ
 SEND_KEY	Left
-EXPECT_PREEDIT_IN_DETAIL	わたしのなまえ
+EXPECT_PREEDIT_IN_DETAIL	わたしの	なまえ
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
 SEND_KEY	ESC
 SEND_KEY	ESC
 
-# The test engine's candidates are of one block (no inner phrases): the
-# block focused is all of it, and no key wraps around or starts a cut. The
-# blocks of a candidate with phrases are tested in live_editor_test.
+# The test engine's candidates have no inner phrases of their own: the blocks
+# are Mozc's bunsetsu of the reading, the candidate's surface aligned to them
+# (a sentence of one bunsetsu stays one block).
 
 # A candidate of one block: the block focused is all of it.
 CLEAR_USER_PREDICTION
@@ -117,7 +121,8 @@ CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Space
 SEND_KEY	Shift Left
-EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+EXPECT_PREEDIT_IN_DETAIL	ワタシの	名前
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
 SEND_KEY	ESC
 SEND_KEY	ESC
 
@@ -125,11 +130,12 @@ CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Space
 SEND_KEY	Shift Right
-EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+EXPECT_PREEDIT_IN_DETAIL	ワタシの	名前
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
 SEND_KEY	ESC
 SEND_KEY	ESC
 
-# Auto-repeat of the key: no wrap at the ends.
+# A fresh press wraps around at the ends (a repeat does not: live_editor_test).
 SET_CONFIG	session_keymap	MSIME
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
@@ -137,20 +143,17 @@ SEND_KEY	Space
 SEND_KEY	Right
 SEND_KEY	Right
 SEND_KEY	Right
-SEND_KEY	Right
-SEND_KEY	Right
-EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+EXPECT_PREEDIT_IN_DETAIL	ワタシの	名前
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
 SEND_KEY	ESC
 SEND_KEY	ESC
 
+# Space on a block shows its candidates; Esc comes back.
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Space
 SEND_KEY	Left
-SEND_KEY	Left
-SEND_KEY	Left
-SEND_KEY	Left
-SEND_KEY	Left
-EXPECT_PREEDIT_IN_DETAIL	ワタシの名前
+SEND_KEY	Space
+EXPECT_HAS_CANDIDATES
 SEND_KEY	ESC
 SEND_KEY	ESC

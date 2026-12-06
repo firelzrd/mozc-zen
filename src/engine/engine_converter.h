@@ -233,6 +233,8 @@ class EngineConverter : public EngineConverterInterface,
   std::vector<live::Span> GetLiveShownFirst(
       const composer::Composer& composer) const override;
   std::string GetPredictionReading() const override;
+  std::vector<std::string> GetBunsetsuReadings(
+      const std::string& reading) const override;
   void CommitLiveBlocks(const composer::Composer& composer,
                         const commands::Context& context,
                         CommitRecord record) override;

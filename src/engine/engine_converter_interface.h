@@ -281,6 +281,13 @@ class EngineConverterInterface {
   // reading and the part predicted after it; else empty. Taking it in as
   // typed is how the live editor starts from a prediction (live_editor.md).
   virtual std::string GetPredictionReading() const { return ""; }
+  // Mozc's bunsetsu of `reading` (their readings, concatenated to it), for
+  // cutting a chosen candidate into blocks (live_editor.md §9); empty if
+  // there is none.
+  virtual std::vector<std::string> GetBunsetsuReadings(
+      const std::string& reading) const {
+    return {};
+  }
   // What was shown before the user changed it (zenz_learning.md §2: S0), as
   // spans over the preedit: while converting, what the conversion showed
   // first (under live conversion, what the live suggestion was); else what
