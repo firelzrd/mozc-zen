@@ -92,9 +92,9 @@ TEST(MigrationStepsTest, TheSteps) {
   EXPECT_EQ(steps[0].platforms, kLinux);
   EXPECT_EQ(steps[1].before, "1.2.0");  // auto_commit_chars
   EXPECT_EQ(steps[1].platforms, kAllPlatforms);
-  EXPECT_EQ(steps[2].before, "1.3.2");  // the learning of 1.3.1 and older
+  EXPECT_EQ(steps[2].before, "1.4.0");  // Mozc's history before 1.4.0
   EXPECT_EQ(steps[2].platforms, kLinux);
-  EXPECT_EQ(steps[3].before, "1.3.2");
+  EXPECT_EQ(steps[3].before, "1.4.0");
   EXPECT_EQ(steps[3].platforms, kWindows);
 }
 
@@ -316,13 +316,13 @@ TEST_F(WindowsMigrationTest, Utf8Paths) {
 }
 
 
-// Mozc's history of 1.3.1 and older is cleared once (zen_migration.cc);
+// Mozc's history before 1.4.0 is cleared once (zen_migration.cc);
 // zenz's learning, the user dictionary and the settings are kept.
 class LearningResetTest : public ZenMigrationTest {
  protected:
   void Touch(const char* name) { std::ofstream(zen_dir() / name) << "x"; }
   bool Exists(const char* name) const { return sfs::exists(zen_dir() / name); }
-  bool Run(Platforms platform, const std::string& version = "1.3.2") {
+  bool Run(Platforms platform, const std::string& version = "1.4.0") {
     return RunMigrations(context(), version, MigrationSteps(), platform);
   }
   bool MozcRequested() const {
@@ -338,7 +338,7 @@ TEST_F(LearningResetTest, LinuxLeavesARequestForMozcHistoryOnly) {
   // Not the request that clears zenz's learning too.
   EXPECT_FALSE(ClearHistoryRequested(zen_dir().string()));
   EXPECT_TRUE(Exists("zen_learning.db"));
-  EXPECT_EQ(last_version(), "1.3.2");
+  EXPECT_EQ(last_version(), "1.4.0");
 }
 
 TEST_F(LearningResetTest, LinuxOnlyOnce) {
@@ -349,15 +349,23 @@ TEST_F(LearningResetTest, LinuxOnlyOnce) {
   EXPECT_TRUE(Run(kLinux));
   EXPECT_FALSE(MozcRequested());
   // Also not for a later version.
-  EXPECT_TRUE(Run(kLinux, "1.4.0"));
+  EXPECT_TRUE(Run(kLinux, "1.4.1"));
   EXPECT_FALSE(MozcRequested());
 }
 
 TEST_F(LearningResetTest, NotForAProfileAfterThat) {
-  SetLastVersion("1.3.2");
-  EXPECT_TRUE(Run(kLinux, "1.4.0"));
+  SetLastVersion("1.4.0");
+  EXPECT_TRUE(Run(kLinux, "1.4.1"));
   EXPECT_FALSE(MozcRequested());
-  EXPECT_TRUE(Run(kWindows, "1.4.0"));
+  EXPECT_TRUE(Run(kWindows, "1.4.1"));
+}
+
+// A test build of 1.3.2 (never released) has no prediction-only entries
+// either: updating to 1.4.0 clears Mozc's history once more.
+TEST_F(LearningResetTest, AlsoForTheTestBuildOf132) {
+  SetLastVersion("1.3.2");
+  EXPECT_TRUE(Run(kLinux));
+  EXPECT_TRUE(MozcRequested());
 }
 
 TEST_F(LearningResetTest, WindowsRemovesMozcHistoryFilesOnly) {
@@ -375,7 +383,7 @@ TEST_F(LearningResetTest, WindowsRemovesMozcHistoryFilesOnly) {
   EXPECT_TRUE(Exists("zen_learning.db"));
   EXPECT_TRUE(Exists("config1.db"));
   EXPECT_TRUE(Exists("user_dictionary.db"));
-  EXPECT_EQ(last_version(), "1.3.2");
+  EXPECT_EQ(last_version(), "1.4.0");
 }
 
 TEST_F(LearningResetTest, WindowsOnlyOnceAndSafeWithoutFiles) {

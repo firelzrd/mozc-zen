@@ -185,10 +185,11 @@ bool ResetOldAutoCommitChars(const MigrationContext& context) {
   return true;
 }
 
-// 1.3.1 and older learned, in Mozc's user history, the content word of
-// every committed segment, also of what zenz showed and the user did not
-// change (今 of 今から), which put back what a correction took away
-// (いま; zenz_learning.md §0). Mozc's history (the user history, segment
+// Before 1.4.0, Mozc's user history learned the content word of every
+// committed segment, also of what zenz showed and the user did not change
+// (今 of 今から), which put back what a correction took away (いま;
+// zenz_learning.md §0), and its file has no prediction-only entries
+// (prediction_history.md). Mozc's history (the user history, segment
 // history and boundary history) is cleared once, and nothing else: zenz's
 // own learning (zen_learning.db, the corrections of the user), the user
 // dictionary and the settings are kept.
@@ -197,13 +198,13 @@ bool ResetOldAutoCommitChars(const MigrationContext& context) {
 // in memory and alone writes its files (also in another session of the
 // user): the request is left for it (zen_history.h), applied when an input
 // field next gets the focus.
-bool ClearMozcHistoryRequestOf131(const MigrationContext& context) {
+bool ClearMozcHistoryRequestBefore140(const MigrationContext& context) {
   return RequestClearMozcHistory(context.zen_dir);
 }
 
 // The same on Windows: the server, which holds the process mutex, has not
 // loaded the history yet, so its files can go.
-bool ClearMozcHistoryFilesOf131(const MigrationContext& context) {
+bool ClearMozcHistoryFilesBefore140(const MigrationContext& context) {
   bool ok = true;
   for (const char* name : {"history.db", "segment.db", "boundary.db"}) {
     std::error_code ec;
@@ -234,10 +235,10 @@ std::span<const MigrationStep> MigrationSteps() {
            CopyLinkOf100},
           {"auto_commit_chars 80 of 1.1.0 and older", "1.2.0", kAllPlatforms,
            ResetOldAutoCommitChars},
-          {"Mozc history of 1.3.1 and older: request to clear it", "1.3.2",
-           kLinux, ClearMozcHistoryRequestOf131},
-          {"Mozc history of 1.3.1 and older: files cleared", "1.3.2",
-           kWindows, ClearMozcHistoryFilesOf131},
+          {"Mozc history before 1.4.0: request to clear it", "1.4.0",
+           kLinux, ClearMozcHistoryRequestBefore140},
+          {"Mozc history before 1.4.0: files cleared", "1.4.0",
+           kWindows, ClearMozcHistoryFilesBefore140},
       };
   return *kSteps;
 }
