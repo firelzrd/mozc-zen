@@ -325,7 +325,8 @@ TEST(CorrectionDetectorTest, AReadingTheGateLeftInKanaIsCorrected) {
   const std::vector<Correction> corrections =
       DetectCorrections(record, Dictionary());
   ASSERT_EQ(corrections.size(), 1);
-  EXPECT_EQ(Text(corrections[0]), "かなかんじへんかん かなかんじ変換>かな漢字変換 |ライブ|");
+  // 変換 was the model's and is the same: the context, not the correction.
+  EXPECT_EQ(Text(corrections[0]), "かなかんじ かなかんじ>かな漢字 |ライブ|へんかん");
   EXPECT_TRUE(corrections[0].unconverted);
 
   // The same span written by the model in kana is the model's own: no flag.

@@ -51,7 +51,9 @@ namespace mozc::zen {
 //    かなかんじ|へんかん) have the boundaries of spans the user chose
 //    (all of them) inside, the spans are one: the part of them that is the
 //    same as S0 at the start and the end (自動, 変換) is left out for the
-//    context, the rest (化な漢字 > かな漢字) is the correction. A reading
+//    context, the rest (化な漢字 > かな漢字) is the correction; so it is
+//    where one chosen span covers several pieces of S0 (ライブ|かなかんじ|
+//    変換 chosen as かな漢字変換: かなかんじ > かな漢字). A reading
 //    the confidence gate left as it is (shown = reading) is the model's
 //    (Correction::unconverted);
 //  - a correction where the surfaces differ: the longest run of function

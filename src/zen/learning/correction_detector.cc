@@ -334,7 +334,7 @@ void Reconcile(std::vector<Piece>& pieces, std::vector<Span>& spans) {
     for (size_t k = is; grouped && k <= js; ++k) {
       all_chosen = all_chosen && spans[k].chosen;
     }
-    const bool plain = !grouped || js == is || !all_chosen ||
+    const bool plain = !grouped || !all_chosen || (js == is && jp == ip) ||
                        (jp == ip && Util::CharsLen(pieces[ip].surface) < 2);
     if (plain) {
       out_spans.push_back(spans[is++]);
