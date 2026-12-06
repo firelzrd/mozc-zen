@@ -428,7 +428,7 @@ class UserHistoryPredictorTest : public testing::TestWithTempUserProfile {
       UserHistoryPredictor* predictor, absl::string_view key,
       absl::string_view value) {
     const uint64_t fp = UserHistoryStorage::Fingerprint(key, value);
-    auto e = UserHistoryPredictorTestPeer(*predictor).storage_().Insert(fp);
+    auto e = UserHistoryPredictorTestPeer(*predictor).storage_().Learn(fp);
     e->set_key(key);
     e->set_value(value);
     e->set_removed(false);
@@ -1020,7 +1020,7 @@ TEST_F(UserHistoryPredictorTest, UserHistoryPredictorTestSuggestion) {
     predictor->Finish(convreq, segments_proxy.MakeLearningResults(), kRevertId);
 
     // All added items must be suggestion entries.
-    predictor_peer.storage_().ForEach(
+    predictor_peer.storage_().prediction_view().ForEach(
         [](uint64_t fp, const UserHistoryStorage::Entry& entry) {
           EXPECT_EQ(entry.suggestion_freq(), 1);
           return true;
@@ -3031,7 +3031,7 @@ TEST_F(UserHistoryPredictorTest, ExpandedLookupRoman) {
   // with expanded
   for (size_t i = 0; i < std::size(kTests1); ++i) {
     entry.set_key(kTests1[i].entry_key);
-    EXPECT_EQ(predictor_peer.LookupEntry(convreq, "あｋ", "あ", expanded.get(),
+    EXPECT_EQ(predictor_peer.LookupEntry(convreq, predictor_peer.storage_().conversion_view(), "あｋ", "あ", expanded.get(),
                                          entry, nullptr, false, results),
               kTests1[i].expect_result)
         << kTests1[i].entry_key;
@@ -3050,7 +3050,7 @@ TEST_F(UserHistoryPredictorTest, ExpandedLookupRoman) {
 
   for (size_t i = 0; i < std::size(kTests2); ++i) {
     entry.set_key(kTests2[i].entry_key);
-    EXPECT_EQ(predictor_peer.LookupEntry(convreq, "", "", expanded.get(), entry,
+    EXPECT_EQ(predictor_peer.LookupEntry(convreq, predictor_peer.storage_().conversion_view(), "", "", expanded.get(), entry,
                                          nullptr, false, results),
               kTests2[i].expect_result)
         << kTests2[i].entry_key;
@@ -3085,7 +3085,7 @@ TEST_F(UserHistoryPredictorTest, ExpandedLookupKana) {
   // with expanded
   for (size_t i = 0; i < std::size(kTests1); ++i) {
     entry.set_key(kTests1[i].entry_key);
-    EXPECT_EQ(predictor_peer.LookupEntry(convreq, "あし", "あ", expanded.get(),
+    EXPECT_EQ(predictor_peer.LookupEntry(convreq, predictor_peer.storage_().conversion_view(), "あし", "あ", expanded.get(),
                                          entry, nullptr, false, results),
               kTests1[i].expect_result)
         << kTests1[i].entry_key;
@@ -3103,7 +3103,7 @@ TEST_F(UserHistoryPredictorTest, ExpandedLookupKana) {
 
   for (size_t i = 0; i < std::size(kTests2); ++i) {
     entry.set_key(kTests2[i].entry_key);
-    EXPECT_EQ(predictor_peer.LookupEntry(convreq, "し", "", expanded.get(),
+    EXPECT_EQ(predictor_peer.LookupEntry(convreq, predictor_peer.storage_().conversion_view(), "し", "", expanded.get(),
                                          entry, nullptr, false, results),
               kTests2[i].expect_result)
         << kTests2[i].entry_key;
@@ -3129,7 +3129,7 @@ TEST_F(UserHistoryPredictorTest, ExpandedLookupExact) {
     for (absl::string_view query_key : kTestData) {
       const bool expecetd = entry_key.starts_with(query_key);
       EXPECT_EQ(
-          predictor_peer.LookupEntry(convreq, query_key, query_key, nullptr,
+          predictor_peer.LookupEntry(convreq, predictor_peer.storage_().conversion_view(), query_key, query_key, nullptr,
                                      entry, nullptr, !kExactMatchOnly, results),
           expecetd);
     }
@@ -3141,7 +3141,7 @@ TEST_F(UserHistoryPredictorTest, ExpandedLookupExact) {
     for (absl::string_view query_key : kTestData) {
       const bool expecetd = entry_key == query_key;
       EXPECT_EQ(
-          predictor_peer.LookupEntry(convreq, query_key, query_key, nullptr,
+          predictor_peer.LookupEntry(convreq, predictor_peer.storage_().conversion_view(), query_key, query_key, nullptr,
                                      entry, nullptr, kExactMatchOnly, results),
           expecetd);
     }
@@ -5224,7 +5224,7 @@ TEST_F(UserHistoryPredictorTest, NumberCounterSuffixPrecedingHistory) {
                       kRevertId + 1);
 
     UserHistoryPredictorTestPeer predictor_peer(*predictor);
-    auto entry = predictor_peer.storage_().Lookup("かい", "階");
+    auto entry = predictor_peer.storage_().prediction_view().Lookup("かい", "階");
     ASSERT_TRUE(entry);
     EXPECT_TRUE(entry->entry_flags() &
                 UserHistoryPredictor::ENTRY_FLAG_LEFT_NUMBER);
@@ -5243,7 +5243,7 @@ TEST_F(UserHistoryPredictorTest, NumberCounterSuffixPrecedingHistory) {
                       kRevertId + 2);
 
     UserHistoryPredictorTestPeer predictor_peer(*predictor);
-    auto entry = predictor_peer.storage_().Lookup("かい", "会");
+    auto entry = predictor_peer.storage_().prediction_view().Lookup("かい", "会");
     ASSERT_TRUE(entry);
     EXPECT_FALSE(entry->entry_flags() &
                  UserHistoryPredictor::ENTRY_FLAG_LEFT_NUMBER);
@@ -5650,7 +5650,7 @@ TEST_F(UserHistoryPredictorTest, PartialRevert) {
 
   auto has_entry = [&](absl::string_view key, absl::string_view value) {
     UserHistoryPredictorTestPeer predictor_peer(*predictor);
-    auto entry = predictor_peer.storage_().Lookup(key, value);
+    auto entry = predictor_peer.storage_().prediction_view().Lookup(key, value);
     return entry && entry->suggestion_freq() > 0 &&
            entry->last_access_time() > 0;
   };
@@ -5659,7 +5659,7 @@ TEST_F(UserHistoryPredictorTest, PartialRevert) {
                       absl::string_view next_key,
                       absl::string_view next_value) {
     UserHistoryPredictorTestPeer predictor_peer(*predictor);
-    auto prev_entry = predictor_peer.storage_().Lookup(prev_key, prev_value);
+    auto prev_entry = predictor_peer.storage_().prediction_view().Lookup(prev_key, prev_value);
     if (!prev_entry) return false;
     const uint64_t next_fp =
         UserHistoryStorage::Fingerprint(next_key, next_value);
@@ -6650,12 +6650,12 @@ TEST_F(UserHistoryPredictorTest, EmptyInnerSegmentBoundaryAttributeTest) {
   storage.Load();
 
   auto entry_with_boundary =
-      storage.Lookup(UserHistoryStorage::Fingerprint(kKey1, kValue1));
+      storage.prediction_view().Lookup(UserHistoryStorage::Fingerprint(kKey1, kValue1));
   ASSERT_TRUE(entry_with_boundary);
   EXPECT_GT(entry_with_boundary->inner_segment_boundary_size(), 0);
 
   auto entry_without_boundary =
-      storage.Lookup(UserHistoryStorage::Fingerprint(kKey2, kValue2));
+      storage.prediction_view().Lookup(UserHistoryStorage::Fingerprint(kKey2, kValue2));
   ASSERT_TRUE(entry_without_boundary);
   EXPECT_EQ(entry_without_boundary->inner_segment_boundary_size(), 0);
 

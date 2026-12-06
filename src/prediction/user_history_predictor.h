@@ -109,6 +109,8 @@ class UserHistoryPredictor : public PredictorInterface {
   using Entry = user_history_predictor::UserHistory::Entry;
   using EntrySnapshot = UserHistoryStorage::EntrySnapshot;
   using ConstEntrySnapshot = UserHistoryStorage::ConstEntrySnapshot;
+  using ConversionView = UserHistoryStorage::ConversionView;
+  using PredictionView = UserHistoryStorage::PredictionView;
 
   // This field is going to be serialized to storage.
   enum EntryFlag : uint32_t {
@@ -307,8 +309,6 @@ class UserHistoryPredictor : public PredictorInterface {
         partial_entry_count_;
   };
 
-  using DicCache = mozc::storage::LruCache<uint64_t, Entry>;
-  using DicElement = DicCache::Element;
 
   // If |entry| is the target of prediction,
   // create a new result and insert it to |entry_queue|.
@@ -316,7 +316,7 @@ class UserHistoryPredictor : public PredictorInterface {
   // |request_key|. |prev_entry| is an optional field. If set nullptr, this
   // field is just ignored. This method adds a new result entry with score,
   // pair<score, entry>, to |entry_queue|.
-  bool LookupEntry(const ConversionRequest& request,
+  bool LookupEntry(const ConversionRequest& request, const ConversionView& view,
                    absl::string_view request_key, absl::string_view key_base,
                    const Trie<std::string>* absl_nullable key_expanded,
                    const Entry& entry, const Entry* absl_nullable prev_entry,
@@ -335,7 +335,8 @@ class UserHistoryPredictor : public PredictorInterface {
   // is true.
   // TODO(taku): Cleanup the output args.
   bool GetKeyValueForExactAndRightPrefixMatch(
-      const ConversionRequest& request, absl::string_view request_key,
+      const ConversionRequest& request, const ConversionView& view,
+      absl::string_view request_key,
       bool prefer_exact_match, const Entry& entry,
       const Entry*& result_last_entry, uint64_t& left_last_access_time,
       uint64_t& left_most_last_access_time, std::string& result_key,
@@ -357,7 +358,8 @@ class UserHistoryPredictor : public PredictorInterface {
       converter::InnerSegmentBoundary& result_inner_segment_boundary,
       EntryPriorityQueue& entry_queue) const;
 
-  ConstEntrySnapshot LookupPrevEntry(const ConversionRequest& request) const;
+  ConstEntrySnapshot LookupPrevEntry(const ConversionRequest& request,
+                                     const ConversionView& view) const;
 
   // Adds an entry to a priority queue.
   Entry* absl_nonnull AddEntry(const Entry& entry,
@@ -365,18 +367,21 @@ class UserHistoryPredictor : public PredictorInterface {
 
   // Adds the entry whose key and value are modified to a priority queue.
   Entry* absl_nonnull AddEntryWithNewKeyValue(
-      const ConversionRequest& request, std::string key, std::string value,
+      const ConversionRequest& request, const ConversionView& view,
+      std::string key, std::string value,
       converter::InnerSegmentBoundarySpan inner_segment_boundary, Entry entry,
       EntryPriorityQueue& entry_queue) const;
 
   // Creates entry queue from request and history storage on prediction mode.
   EntryPriorityQueue CreateEntryQueueFromHistoryForPrediction(
-      const ConversionRequest& request, const Entry* absl_nullable prev_entry,
+      const ConversionRequest& request, const PredictionView& view,
+      const Entry* absl_nullable prev_entry,
       size_t max_entry_queue_size) const;
 
   // Creates entry queue from request and history storage on conversion mode.
   EntryPriorityQueue CreateEntryQueueFromHistoryForConversion(
-      const ConversionRequest& request, const Entry* absl_nullable prev_entry,
+      const ConversionRequest& request, const ConversionView& view,
+      const Entry* absl_nullable prev_entry,
       size_t max_entry_queue_size) const;
 
   // Gets input data from segments.

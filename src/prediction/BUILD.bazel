@@ -87,7 +87,7 @@ mozc_cc_library(
         "//base:util",
         "//config:character_form_manager",
         "//storage:encrypted_string_storage",
-        "//storage:lru_cache",
+        "//storage:kinded_lru_cache",
         "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/base:nullability",
         "@com_google_absl//absl/container:flat_hash_map",

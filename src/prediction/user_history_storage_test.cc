@@ -74,8 +74,8 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
   storage.Wait();
 
   EXPECT_TRUE(storage.IsEmpty());
-  EXPECT_FALSE(storage.Head());
-  EXPECT_FALSE(storage.HeadNext());
+  EXPECT_FALSE(storage.conversion_view().Head());
+  EXPECT_FALSE(storage.conversion_view().HeadNext());
 
   std::vector<Entry> entries;
 
@@ -83,7 +83,7 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
   for (int i = 0; i < 100; ++i) {
     Entry entry = MakeEntry(i);
     entries.push_back(entry);
-    storage.Insert(std::move(entry));
+    storage.Learn(std::move(entry));
   }
 
   EXPECT_FALSE(storage.IsEmpty());
@@ -104,7 +104,7 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
   for (const Entry& entry : entries) {
     const uint64_t fp = UserHistoryStorage::Fingerprint(entry);
     EXPECT_TRUE(storage.Contains(fp));
-    const auto snapshot = storage.Lookup(fp);
+    const auto snapshot = storage.prediction_view().Lookup(fp);
     EXPECT_TRUE(snapshot);
     EXPECT_EQ(snapshot->key(), entry.key());
     EXPECT_EQ(snapshot->value(), entry.value());
@@ -121,7 +121,7 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
     snapshot->set_removed(true);
 
     // const_snapshot refers to the same entry.
-    const auto const_snapshot = storage.Lookup(fp);
+    const auto const_snapshot = storage.prediction_view().Lookup(fp);
     EXPECT_EQ(const_snapshot.get(), snapshot.get());
     EXPECT_TRUE(const_snapshot->removed());
     snapshot->set_removed(false);
@@ -130,12 +130,12 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
 
   // Head
   {
-    auto head = storage.Head();
+    auto head = storage.conversion_view().Head();
     EXPECT_TRUE(head);
     EXPECT_EQ(head->key(), "key99");
     EXPECT_EQ(head->value(), "value99");
 
-    auto head_next = storage.HeadNext();
+    auto head_next = storage.conversion_view().HeadNext();
     EXPECT_EQ(head_next->key(), "key98");
     EXPECT_EQ(head_next->value(), "value98");
   }
@@ -143,7 +143,7 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
   // ForEach.
   {
     auto it = entries.rbegin();
-    storage.ForEach([&](uint64_t fp, const Entry& entry) {
+    storage.prediction_view().ForEach([&](uint64_t fp, const Entry& entry) {
       EXPECT_TRUE(storage.Contains(fp));
       auto snapshot = storage.MutableLookup(fp);
       EXPECT_EQ(snapshot->key(), it->key());
@@ -153,7 +153,7 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
     });
 
     int num_iterations = 0;
-    storage.ForEach([&](uint64_t fp, const Entry& entry) {
+    storage.prediction_view().ForEach([&](uint64_t fp, const Entry& entry) {
       EXPECT_TRUE(storage.Contains(fp));
       return ++num_iterations < 10;
     });
@@ -163,28 +163,28 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
   // FindIf
   {
     constexpr absl::string_view kValue = "value95";
-    auto found_snapshot = storage.FindIf([&](uint64_t fp, const Entry& entry) {
+    auto found_snapshot = storage.conversion_view().FindIf([&](uint64_t fp, const Entry& entry) {
       return entry.value() == kValue;
     });
     EXPECT_TRUE(found_snapshot);
-    EXPECT_EQ(found_snapshot, storage.Lookup(*found_snapshot));
+    EXPECT_EQ(found_snapshot, storage.prediction_view().Lookup(*found_snapshot));
     EXPECT_EQ(found_snapshot->value(), kValue);
 
     auto not_found_snapshot =
-        storage.FindIf([&](uint64_t fp, const Entry& entry) {
+        storage.conversion_view().FindIf([&](uint64_t fp, const Entry& entry) {
           return entry.value() == "NOT_FOUND";
         });
     EXPECT_FALSE(not_found_snapshot);
 
     for (int size = 0; size < 10; ++size) {
-      auto snapshot = storage.FindIf(
+      auto snapshot = storage.conversion_view().FindIf(
           [&](uint64_t fp, const Entry& entry) {
             return entry.value() == kValue;
           },
           size);
       if (size >= 5) {
         EXPECT_TRUE(snapshot);
-        EXPECT_EQ(snapshot, storage.Lookup(*snapshot));
+        EXPECT_EQ(snapshot, storage.prediction_view().Lookup(*snapshot));
         EXPECT_EQ(snapshot->value(), kValue);
       } else {
         EXPECT_FALSE(snapshot);
@@ -195,8 +195,8 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
   // Insert new entry.
   {
     const Entry entry = MakeEntry(10000);
-    storage.Insert(entry);
-    auto head = storage.Head();
+    storage.Learn(entry);
+    auto head = storage.conversion_view().Head();
     EXPECT_EQ(entry.key(), head->key());
     EXPECT_EQ(entry.value(), head->value());
   }
@@ -245,14 +245,14 @@ TEST_F(UserHistoryStorageTest, MultiThreadsTest) {
 
         for (int n = 0; n < 100; ++n) {
           Entry entry = MakeEntry(i * n);
-          storage.Insert(std::move(entry));
+          storage.Learn(std::move(entry));
         }
 
         for (int n = 0; n < 100; ++n) {
           Entry entry = MakeEntry(i * n);
           const uint64_t fp = UserHistoryStorage::Fingerprint(entry);
           if (storage.Contains(fp)) {
-            const auto snapshot = storage.Lookup(fp);
+            const auto snapshot = storage.prediction_view().Lookup(fp);
             if (snapshot) {
               EXPECT_EQ(entry.key(), snapshot->key());
               EXPECT_EQ(entry.value(), snapshot->value());
@@ -261,7 +261,7 @@ TEST_F(UserHistoryStorageTest, MultiThreadsTest) {
         }
       }
 
-      storage.ForEach([&](uint64_t fp, const Entry& entry) {
+      storage.prediction_view().ForEach([&](uint64_t fp, const Entry& entry) {
         EXPECT_TRUE(storage.Contains(fp));
         return true;
       });
@@ -302,7 +302,7 @@ TEST_F(UserHistoryStorageTest, SyncTest) {
   UserHistoryStorage storage(file.path());
 
   storage.Wait();
-  storage.Insert(MakeEntry(0));
+  storage.Learn(MakeEntry(0));
   storage.Save();
 
   // Removes the file
@@ -314,7 +314,7 @@ TEST_F(UserHistoryStorageTest, SyncTest) {
   EXPECT_FALSE(FileUtil::FileExists(file.path()).ok());
 
   // File is created.
-  storage.Insert(MakeEntry(1000));
+  storage.Learn(MakeEntry(1000));
   storage.Save();
   EXPECT_OK(FileUtil::FileExists(file.path()));
 
@@ -331,7 +331,7 @@ TEST_F(UserHistoryStorageTest, CancelTest) {
     storage.Wait();
     for (int i = 0; i < 100; ++i) {
       Entry entry = MakeEntry(i);
-      storage.Insert(std::move(entry));
+      storage.Learn(std::move(entry));
     }
   }
 
@@ -418,7 +418,7 @@ TEST_F(UserHistoryStorageTest, UserHistoryStorageContainingInvalidEntries) {
   storage.Wait();
 
   int valid_num = 0;
-  storage.ForEach(
+  storage.prediction_view().ForEach(
       [&valid_num](uint64_t fp, const UserHistoryStorage::Entry& entry) {
         ++valid_num;
         return true;
@@ -485,7 +485,7 @@ TEST_F(UserHistoryStorageTest, ClearWhileAsyncLoadAndSaveTest) {
   storage.Wait();
 
   for (int i = 0; i < 1000; ++i) {
-    storage.Insert(MakeEntry(i));
+    storage.Learn(MakeEntry(i));
   }
   EXPECT_TRUE(storage.Save());
   EXPECT_OK(FileUtil::FileExists(file.path()));
@@ -501,7 +501,7 @@ TEST_F(UserHistoryStorageTest, ClearWhileAsyncLoadAndSaveTest) {
   // Clear() while AsyncSave() is in flight must wait for the background task
   // and not allow the old snapshot to be written back to disk.
   for (int i = 0; i < 1000; ++i) {
-    storage.Insert(MakeEntry(i));
+    storage.Learn(MakeEntry(i));
   }
   storage.AsyncSave();
   storage.Clear();
@@ -514,7 +514,7 @@ TEST_F(UserHistoryStorageTest, LoadClearsMemoryWhenFileRemovedTest) {
   const TempFile file = testing::MakeTempFileOrDie();
   UserHistoryStorage storage1(file.path());
   storage1.Wait();
-  storage1.Insert(MakeEntry(1));
+  storage1.Learn(MakeEntry(1));
   EXPECT_TRUE(storage1.Save());
   EXPECT_OK(FileUtil::FileExists(file.path()));
 
@@ -536,7 +536,7 @@ TEST_F(UserHistoryStorageTest, LoadClearsMemoryWhenFileRemovedTest) {
   // If storage2 has unsaved in-memory entries and Load() fails due to a
   // corrupted storage file, both the in-memory cache and needs_sync_ must be
   // reset so a subsequent Save() does not unlink the backing file.
-  storage2.Insert(MakeEntry(2));
+  storage2.Learn(MakeEntry(2));
   EXPECT_FALSE(storage2.IsEmpty());
   ASSERT_OK(FileUtil::SetContents(file.path(), "corrupted_storage"));
   storage2.AsyncLoad();
@@ -548,7 +548,7 @@ TEST_F(UserHistoryStorageTest, LoadClearsMemoryWhenFileRemovedTest) {
   // Likewise, if EncryptedStringStorage succeeds but the decrypted payload is
   // not a valid UserHistory protobuf, Load() must clear the in-memory cache and
   // reset needs_sync_.
-  storage2.Insert(MakeEntry(3));
+  storage2.Learn(MakeEntry(3));
   EXPECT_FALSE(storage2.IsEmpty());
   storage::EncryptedStringStorage encrypted_storage(file.path());
   ASSERT_TRUE(encrypted_storage.Save("invalid_protobuf_payload"));

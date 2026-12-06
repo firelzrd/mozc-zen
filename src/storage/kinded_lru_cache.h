@@ -117,7 +117,9 @@ class KindedLruCache {
   // called with.
   void ForEach(EntryKind kind,
                absl::FunctionRef<bool(const Key&, const Value&)> func) const;
-  void ForEach(EntryKind kind, absl::FunctionRef<bool(const Key&, Value&)> func);
+  // The same with mutable values.
+  void ForEachMutable(EntryKind kind,
+                      absl::FunctionRef<bool(const Key&, Value&)> func);
 
  private:
   struct Node {
@@ -286,7 +288,7 @@ void KindedLruCache<Key, Value>::ForEach(
 }
 
 template <typename Key, typename Value>
-void KindedLruCache<Key, Value>::ForEach(
+void KindedLruCache<Key, Value>::ForEachMutable(
     EntryKind kind, absl::FunctionRef<bool(const Key&, Value&)> func) {
   for (Node* node = list(kind).head; node != nullptr;) {
     Node* next = node->next;

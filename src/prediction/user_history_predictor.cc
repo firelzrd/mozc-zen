@@ -607,7 +607,7 @@ bool UserHistoryPredictor::ClearHistoryEntry(absl::string_view key,
     //   If exists, remove the link so that N-gram history prediction never
     //   generates this key value pair.
     // 2) key/value are the substring of entry.
-    storage_.ForEach([&](uint64_t fp, Entry& entry) {
+    storage_.ForEachMutable([&](uint64_t fp, Entry& entry) {
       if (RemoveNgramChain(key, value, entry) ||
           RemoveEntryWithInnerSegment(key, value, entry)) {
         deleted = true;
@@ -632,7 +632,7 @@ bool UserHistoryPredictor::AddHistoryEntry(absl::string_view key,
   }
 
   EntrySnapshot entry =
-      storage_.Insert(UserHistoryStorage::Fingerprint(key, value));
+      storage_.Learn(UserHistoryStorage::Fingerprint(key, value));
   if (!entry) {
     return false;
   }
@@ -859,7 +859,8 @@ UserHistoryPredictor::Entry* absl_nonnull UserHistoryPredictor::AddEntry(
 
 UserHistoryPredictor::Entry* absl_nonnull
 UserHistoryPredictor::AddEntryWithNewKeyValue(
-    const ConversionRequest& request, std::string key, std::string value,
+    const ConversionRequest& request, const ConversionView& view,
+    std::string key, std::string value,
     converter::InnerSegmentBoundarySpan inner_segment_boundary, Entry entry,
     EntryPriorityQueue& entry_queue) const {
   Entry* new_entry = AddEntry(entry, entry_queue);
@@ -869,14 +870,15 @@ UserHistoryPredictor::AddEntryWithNewKeyValue(
                                     *new_entry);
 
   // Sets removed field true if the new key and value were removed.
-  ConstEntrySnapshot e = storage_.Lookup(*new_entry);
+  ConstEntrySnapshot e = view.Lookup(*new_entry);
   new_entry->set_removed(e && e->removed());
 
   return new_entry;
 }
 
 bool UserHistoryPredictor::GetKeyValueForExactAndRightPrefixMatch(
-    const ConversionRequest& request, absl::string_view request_key,
+    const ConversionRequest& request, const ConversionView& view,
+    absl::string_view request_key,
     bool prefer_exact_match, const Entry& entry,
     const Entry*& result_last_entry, uint64_t& left_last_access_time,
     uint64_t& left_most_last_access_time, std::string& result_key,
@@ -901,7 +903,7 @@ bool UserHistoryPredictor::GetKeyValueForExactAndRightPrefixMatch(
     const Entry* left_most_same_timestamp_entry = nullptr;
     DCHECK(current_entry);
     for (const uint64_t fp : current_entry->next_entry_fps()) {
-      ConstEntrySnapshot tmp_next_entry = storage_.Lookup(fp);
+      ConstEntrySnapshot tmp_next_entry = view.Lookup(fp);
       if (!tmp_next_entry || tmp_next_entry->key().empty()) {
         continue;
       }
@@ -1172,7 +1174,8 @@ bool UserHistoryPredictor::AllowLowFreqFullSentenceEntryMatch(
 }
 
 bool UserHistoryPredictor::LookupEntry(
-    const ConversionRequest& request, absl::string_view request_key,
+    const ConversionRequest& request, const ConversionView& view,
+    absl::string_view request_key,
     absl::string_view key_base,
     const Trie<std::string>* absl_nullable key_expanded, const Entry& entry,
     const Entry* absl_nullable prev_entry, bool exact_match_only,
@@ -1259,18 +1262,18 @@ bool UserHistoryPredictor::LookupEntry(
 
       if (!exact_match_only &&
           GetKeyValueForExactAndRightPrefixMatch(
-              request, request_key, prefer_exact_match, entry, last_entry,
+              request, view, request_key, prefer_exact_match, entry, last_entry,
               left_last_access_time, left_most_last_access_time, key, value,
               inner_segment_boundary)) {
         result =
-            AddEntryWithNewKeyValue(request, std::move(key), std::move(value),
+            AddEntryWithNewKeyValue(request, view, std::move(key), std::move(value),
                                     inner_segment_boundary, entry, entry_queue);
         SetAttribute(*result, result_attribute);
       } else if (GetKeyValueForPartialMatch(
                      request, request_key, entry, key, value, result_attribute,
                      inner_segment_boundary, entry_queue)) {
         result =
-            AddEntryWithNewKeyValue(request, std::move(key), std::move(value),
+            AddEntryWithNewKeyValue(request, view, std::move(key), std::move(value),
                                     inner_segment_boundary, entry, entry_queue);
         SetAttribute(*result, result_attribute);
       }
@@ -1289,11 +1292,13 @@ bool UserHistoryPredictor::LookupEntry(
         std::string key, value;
         converter::InnerSegmentBoundary inner_segment_boundary;
         if (GetKeyValueForExactAndRightPrefixMatch(
-                request, request_key, prefer_exact_match, entry, last_entry,
+                request, view, request_key, prefer_exact_match, entry,
+                last_entry,
                 left_last_access_time, left_most_last_access_time, key, value,
                 inner_segment_boundary)) {
           result = AddEntryWithNewKeyValue(
-              request, std::move(key), std::move(value), inner_segment_boundary,
+              request, view, std::move(key), std::move(value),
+              inner_segment_boundary,
               entry, entry_queue);
         }
       }
@@ -1358,7 +1363,7 @@ bool UserHistoryPredictor::LookupEntry(
     const Entry* left_same_timestamp_entry = nullptr;
     const Entry* left_most_same_timestamp_entry = nullptr;
     for (const uint64_t fp : last_entry->next_entry_fps()) {
-      ConstEntrySnapshot tmp_entry = storage_.Lookup(fp);
+      ConstEntrySnapshot tmp_entry = view.Lookup(fp);
       if (!tmp_entry || tmp_entry->key().empty()) {
         continue;
       }
@@ -1397,7 +1402,7 @@ bool UserHistoryPredictor::LookupEntry(
       const converter::InnerSegmentBoundary inner_segment_boundary =
           inner_segment_boundary_builder.Build(key, value);
       Entry* result2 =
-          AddEntryWithNewKeyValue(request, std::move(key), std::move(value),
+          AddEntryWithNewKeyValue(request, view, std::move(key), std::move(value),
                                   inner_segment_boundary, *result, entry_queue);
       if (!result2->removed()) {
         entry_queue.Push(result2);
@@ -1422,7 +1427,8 @@ std::vector<Result> UserHistoryPredictor::Predict(
     return {};
   }
 
-  ConstEntrySnapshot prev_entry = LookupPrevEntry(request);
+  const PredictionView view = storage_.prediction_view();
+  ConstEntrySnapshot prev_entry = LookupPrevEntry(request, view.normal());
   const bool has_prev_context = prev_entry || IsPrecedingNumber(request);
   if (is_empty_input && !has_prev_context) {
     MOZC_VLOG(1) << "If request_key_len is 0, prev_entry or preceding number "
@@ -1450,7 +1456,7 @@ std::vector<Result> UserHistoryPredictor::Predict(
   }
 
   EntryPriorityQueue entry_queue = CreateEntryQueueFromHistoryForPrediction(
-      request, prev_entry.get(), max_prediction_size * 5);
+      request, view, prev_entry.get(), max_prediction_size * 5);
 
   if (entry_queue.size() == 0) {
     MOZC_VLOG(2) << "no prefix match candidate is found.";
@@ -1467,12 +1473,13 @@ std::vector<Result> UserHistoryPredictor::Convert(
     return {};
   }
 
-  ConstEntrySnapshot prev_entry = LookupPrevEntry(request);
+  const ConversionView view = storage_.conversion_view();
+  ConstEntrySnapshot prev_entry = LookupPrevEntry(request, view);
 
   constexpr int kMaxCandidatesSize = 5;
 
   EntryPriorityQueue entry_queue = CreateEntryQueueFromHistoryForConversion(
-      request, prev_entry.get(), kMaxCandidatesSize);
+      request, view, prev_entry.get(), kMaxCandidatesSize);
 
   if (entry_queue.size() == 0) {
     MOZC_VLOG(2) << "no prefix match candidate is found.";
@@ -1536,8 +1543,8 @@ bool UserHistoryPredictor::ShouldPredict(
 }
 
 UserHistoryPredictor::ConstEntrySnapshot UserHistoryPredictor::LookupPrevEntry(
-    const ConversionRequest& request) const {
-  ConstEntrySnapshot prev_entry = storage_.NullEntry();
+    const ConversionRequest& request, const ConversionView& view) const {
+  ConstEntrySnapshot prev_entry = view.NullEntry();
 
   // When there are non-zero history segments, lookup an entry
   // from the LRU dictionary, which is corresponding to the last
@@ -1552,7 +1559,7 @@ UserHistoryPredictor::ConstEntrySnapshot UserHistoryPredictor::LookupPrevEntry(
   for (int size = request.converter_history_size(); size >= 1; --size) {
     absl::string_view suffix_key = request.converter_history_key(size);
     absl::string_view suffix_value = request.converter_history_value(size);
-    if (ConstEntrySnapshot entry = storage_.Lookup(suffix_key, suffix_value);
+    if (ConstEntrySnapshot entry = view.Lookup(suffix_key, suffix_value);
         entry) {
       prev_entry = std::move(entry);
       break;
@@ -1565,7 +1572,7 @@ UserHistoryPredictor::ConstEntrySnapshot UserHistoryPredictor::LookupPrevEntry(
     absl::string_view prev_value =
         prev_entry ? prev_entry->value() : request.converter_history_value(1);
 
-    ConstEntrySnapshot lru_prev_entry = storage_.FindIf(
+    ConstEntrySnapshot lru_prev_entry = view.FindIf(
         [&](uint64_t fp, const Entry& entry) {
           // entry.value() equals to the prev_value or
           // entry.value() is a SUFFIX of prev_value.
@@ -1589,7 +1596,8 @@ UserHistoryPredictor::ConstEntrySnapshot UserHistoryPredictor::LookupPrevEntry(
 
 UserHistoryPredictor::EntryPriorityQueue
 UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
-    const ConversionRequest& request, const Entry* absl_nullable prev_entry,
+    const ConversionRequest& request, const PredictionView& view,
+    const Entry* absl_nullable prev_entry,
     size_t max_entry_queue_size) const {
   // Gets romanized input key if the given preedit looks misspelled.
   const std::string roman_request_key = GetRomanMisspelledKey(request);
@@ -1618,7 +1626,10 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
 
   EntryPriorityQueue entry_queue;
 
-  storage_.ForEach([&](uint64_t fp, const Entry& entry) {
+  // The context and the chains of entries are those of the normal entries.
+  const ConversionView normal_view = view.normal();
+
+  view.ForEach([&](uint64_t fp, const Entry& entry) {
     // already found enough entry_queue.
     if (entry_queue.size() >= max_entry_queue_size) {
       return false;
@@ -1632,8 +1643,8 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
 
     // Lookup key from elm_value and prev_entry.
     // If a new entry is found, the entry is pushed to the entry_queue.
-    if (LookupEntry(request, request_key, base_key, expanded.get(), entry,
-                    prev_entry, kDisableExactMatchOnly, entry_queue)) {
+    if (LookupEntry(request, normal_view, request_key, base_key, expanded.get(),
+                    entry, prev_entry, kDisableExactMatchOnly, entry_queue)) {
       return true;
     }
 
@@ -1657,8 +1668,9 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
       // Only apply when score > 0. When score < 0, we trigger literal-on-top
       // in dictionary predictor.
       if (c.score > 0.0 &&
-          LookupEntry(request, c.correction, c.correction, nullptr, entry,
-                      prev_entry, kDisableExactMatchOnly, entry_queue)) {
+          LookupEntry(request, normal_view, c.correction, c.correction, nullptr,
+                      entry, prev_entry, kDisableExactMatchOnly,
+                      entry_queue)) {
         break;
       }
     }
@@ -1671,12 +1683,13 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
 
 UserHistoryPredictor::EntryPriorityQueue
 UserHistoryPredictor::CreateEntryQueueFromHistoryForConversion(
-    const ConversionRequest& request, const Entry* absl_nullable prev_entry,
+    const ConversionRequest& request, const ConversionView& view,
+    const Entry* absl_nullable prev_entry,
     size_t max_entry_queue_size) const {
   const std::string request_key = request.composer().GetQueryForConversion();
   EntryPriorityQueue entry_queue;
 
-  storage_.ForEach([&](uint64_t fp, const Entry& entry) {
+  view.ForEach([&](uint64_t fp, const Entry& entry) {
     // already found enough entry_queue.
     if (entry_queue.size() >= max_entry_queue_size) {
       return false;
@@ -1688,7 +1701,7 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForConversion(
 
     static constexpr bool kEnableExactMatchOnly = true;
 
-    if (LookupEntry(request, request_key, request_key, nullptr, entry,
+    if (LookupEntry(request, view, request_key, request_key, nullptr, entry,
                     prev_entry, kEnableExactMatchOnly, entry_queue)) {
       return true;
     }
@@ -2072,7 +2085,7 @@ void UserHistoryPredictor::Insert(
   const uint64_t fp = UserHistoryStorage::Fingerprint(key, value);
 
   const bool has_fp = storage_.Contains(fp);
-  EntrySnapshot entry = storage_.Insert(fp);
+  EntrySnapshot entry = storage_.Learn(fp);
   if (!entry) {
     MOZC_VLOG(2) << "insert failed";
     return;
@@ -2284,7 +2297,7 @@ UserHistoryPredictor::MakeLearningSegments(
     absl::string_view preceding_text = request.context().preceding_text();
     preceding_text.remove_suffix(space_prefix.size());
 
-    ConstEntrySnapshot head_entry = storage_.Head();
+    ConstEntrySnapshot head_entry = storage_.conversion_view().Head();
     if (!head_entry || !preceding_text.ends_with(head_entry->value())) {
       return {std::move(segments), !kHasPrefixSpace};
     }
@@ -2292,7 +2305,7 @@ UserHistoryPredictor::MakeLearningSegments(
     // When `head` has functional value, head->next may store the context_value.
     // We only suggest space-prefixed suggestion only when noun to noun case.
     // TODO(taku): Better to use inner boundary information.
-    ConstEntrySnapshot head_next_entry = storage_.HeadNext();
+    ConstEntrySnapshot head_next_entry = storage_.conversion_view().HeadNext();
     if (head_next_entry &&
         head_entry->value().starts_with(head_next_entry->value())) {
       return {std::move(segments), !kHasPrefixSpace};
@@ -2875,7 +2888,7 @@ void UserHistoryPredictor::MaybeProcessPartialRevertEntry(
   auto force_insert_entry = [&](const Entry& new_entry) {
     const uint64_t fp = UserHistoryStorage::Fingerprint(new_entry);
     const bool has_fp = storage_.Contains(fp);
-    EntrySnapshot entry = storage_.Insert(fp);
+    EntrySnapshot entry = storage_.Learn(fp);
     if (!entry) return;
 
     if (has_fp) {

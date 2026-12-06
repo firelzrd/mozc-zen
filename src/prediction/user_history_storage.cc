@@ -55,7 +55,7 @@
 #include "config/character_form_manager.h"
 #include "prediction/user_history_predictor.pb.h"
 #include "storage/encrypted_string_storage.h"
-#include "storage/lru_cache.h"
+#include "storage/kinded_lru_cache.h"
 
 namespace mozc::prediction {
 
@@ -64,11 +64,12 @@ namespace {
 // Uses '\t' as a key/value delimiter
 constexpr absl::string_view kDelimiter = "\t";
 
-// On-memory LRU cache size.
-// Typically memory/storage footprint becomes kLruCacheSize * 70 bytes.
-// Note that actual entries serialized to the disk may be smaller
-// than this size.
-constexpr size_t kLruCacheSize = 10000;
+storage::KindedLruCache<uint64_t, user_history_predictor::UserHistory::Entry>::
+    Capacities
+    CacheCapacities() {
+  return {.normal = UserHistoryStorage::kNormalCacheSize,
+          .prediction_only = UserHistoryStorage::kPredictionOnlyCacheSize};
+}
 
 // File name for the history
 constexpr absl::string_view kFileName =
@@ -76,7 +77,7 @@ constexpr absl::string_view kFileName =
 }  // namespace
 
 UserHistoryStorage::UserHistoryStorage(absl::string_view filename)
-    : dic_(std::make_unique<DicCache>(kLruCacheSize)), filename_(filename) {
+    : dic_(std::make_unique<DicCache>(CacheCapacities())), filename_(filename) {
   AsyncLoad();
 }
 
@@ -126,7 +127,7 @@ void UserHistoryStorage::Clear() {
   Wait();
   canceled_ = false;
   auto lock = AcquireUniqueLock();
-  dic_ = std::make_unique<DicCache>(kLruCacheSize);
+  dic_ = std::make_unique<DicCache>(CacheCapacities());
   config::CharacterFormManager::GetCharacterFormManager()->ClearHistory();
   needs_sync_ = true;
   Save();
@@ -192,7 +193,7 @@ bool UserHistoryStorage::Load(user_history_predictor::UserHistory&& proto) {
     // Avoid std::move() is called before Fingerprint.
 
     const uint64_t fp = Fingerprint(entry);
-    dic_->Insert(fp, std::move(entry));
+    *dic_->Insert(fp, storage::EntryKind::kNormal) = std::move(entry);
   }
 
   config::CharacterFormManager::GetCharacterFormManager()->LoadStorage(proto);
@@ -212,14 +213,13 @@ bool UserHistoryStorage::Save() {
     // Enters syncer's critical section.
     auto lock = AcquireUniqueLock();
 
-    proto.mutable_entries()->Reserve(dic_->Size());
+    proto.mutable_entries()->Reserve(dic_->size());
 
-    for (const DicElement& elm : *dic_) {
-      if (proto.entries_size() >= kLruCacheSize) {
-        break;
-      }
-      *proto.add_entries() = elm.value;
-    }
+    dic_->ForEach(storage::EntryKind::kNormal,
+                  [&](const uint64_t, const Entry& entry) {
+                    *proto.add_entries() = entry;
+                    return true;
+                  });
 
     character_form_manager->SaveStorage(&proto);
   }
@@ -256,90 +256,155 @@ UserHistoryStorage::UniqueLock UserHistoryStorage::AcquireUniqueLock() const {
   return UniqueLock(mutex_);
 }
 
-void UserHistoryStorage::ForEach(
-    absl::FunctionRef<bool(uint64_t fp, const Entry& entry)> func) const {
-  auto lock = AcquireUniqueLock();
-
-  for (const DicElement& elm : *dic_) {
-    if (!func(elm.key, elm.value)) {
-      break;
-    }
-  }
-}
-
-void UserHistoryStorage::ForEach(
+void UserHistoryStorage::ForEachMutable(
     absl::FunctionRef<bool(uint64_t fp, Entry& entry)> func) {
   auto lock = AcquireUniqueLock();
 
-  for (DicElement& elm : *dic_) {
-    if (!func(elm.key, elm.value)) {
-      break;
-    }
+  for (const storage::EntryKind kind :
+       {storage::EntryKind::kNormal, storage::EntryKind::kPredictionOnly}) {
+    bool go_on = true;
+    dic_->ForEachMutable(kind, [&](const uint64_t fp, Entry& entry) {
+      go_on = func(fp, entry);
+      return go_on;
+    });
+    if (!go_on) break;
   }
 }
 
-UserHistoryStorage::EntrySnapshot UserHistoryStorage::Insert(
+UserHistoryStorage::EntrySnapshot UserHistoryStorage::Learn(
     uint64_t fp) const {
   auto lock = AcquireUniqueLock();
   needs_sync_ = true;
 
-  DicElement* elm = dic_->Insert(fp);
-  return EntrySnapshot(elm ? &elm->value : nullptr, std::move(lock));
+  Entry* entry = dic_->Insert(fp, storage::EntryKind::kNormal);
+  return EntrySnapshot(entry, std::move(lock));
 }
 
-void UserHistoryStorage::Insert(Entry entry) const {
+void UserHistoryStorage::Learn(Entry entry) const {
   const uint64_t fp = Fingerprint(entry);
 
   auto lock = AcquireUniqueLock();
   needs_sync_ = true;
-  dic_->Insert(fp, std::move(entry));
+  if (Entry* slot = dic_->Insert(fp, storage::EntryKind::kNormal)) {
+    *slot = std::move(entry);
+  }
+}
+
+bool UserHistoryStorage::Contains(uint64_t fp) const {
+  auto lock = AcquireUniqueLock();
+  return dic_->Find(fp) != nullptr;
 }
 
 UserHistoryStorage::EntrySnapshot UserHistoryStorage::MutableLookup(
     uint64_t fp) const {
   auto lock = AcquireUniqueLock();
   needs_sync_ = true;
-  return EntrySnapshot(dic_->MutableLookupWithoutInsert(fp), std::move(lock));
+  return EntrySnapshot(dic_->MutableFind(fp), std::move(lock));
 }
 
-UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::Lookup(
-    uint64_t fp) const {
+UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::LookupInternal(
+    uint64_t fp, bool normal_only) const {
   auto lock = AcquireUniqueLock();
-  return ConstEntrySnapshot(dic_->LookupWithoutInsert(fp), std::move(lock));
+  const Entry* entry = dic_->Find(fp);
+  if (entry != nullptr && normal_only &&
+      dic_->KindOf(fp) != storage::EntryKind::kNormal) {
+    entry = nullptr;
+  }
+  return ConstEntrySnapshot(entry, std::move(lock));
 }
 
-UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::Head() const {
+void UserHistoryStorage::ForEachInternal(
+    bool normal_only,
+    absl::FunctionRef<bool(uint64_t, const Entry&)> func) const {
   auto lock = AcquireUniqueLock();
-  const DicElement* elm = dic_->Head();
-  return ConstEntrySnapshot(elm ? &elm->value : nullptr, std::move(lock));
+
+  bool go_on = true;
+  dic_->ForEach(storage::EntryKind::kNormal,
+                [&](const uint64_t fp, const Entry& entry) {
+                  go_on = func(fp, entry);
+                  return go_on;
+                });
+  if (!go_on || normal_only) return;
+  dic_->ForEach(storage::EntryKind::kPredictionOnly, func);
 }
 
-UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::HeadNext() const {
+UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::NormalAt(
+    size_t index) const {
   auto lock = AcquireUniqueLock();
-  const DicElement* elm = dic_->Head();
-  return ConstEntrySnapshot((elm && elm->next) ? &elm->next->value : nullptr,
-                            std::move(lock));
+  const Entry* found = nullptr;
+  dic_->ForEach(storage::EntryKind::kNormal,
+                [&](const uint64_t, const Entry& entry) {
+                  if (index-- > 0) return true;
+                  found = &entry;
+                  return false;
+                });
+  return ConstEntrySnapshot(found, std::move(lock));
 }
 
-UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::NullEntry() const {
-  auto lock = AcquireUniqueLock();
-  return ConstEntrySnapshot(nullptr, std::move(lock));
-}
-
-UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::FindIf(
+UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::FindIfNormal(
     absl::FunctionRef<bool(uint64_t, const Entry&)> func, int size) const {
   auto lock = AcquireUniqueLock();
 
-  if (size < 0) size = dic_->Size();
+  if (size < 0) size = dic_->size(storage::EntryKind::kNormal);
 
-  for (const DicElement& elm : *dic_) {
-    if (size-- <= 0) break;
-    if (func(elm.key, elm.value)) {
-      return ConstEntrySnapshot(&elm.value, std::move(lock));
-    }
-  }
+  const Entry* found = nullptr;
+  dic_->ForEach(storage::EntryKind::kNormal,
+                [&](const uint64_t fp, const Entry& entry) {
+                  if (size-- <= 0) return false;
+                  if (func(fp, entry)) {
+                    found = &entry;
+                    return false;
+                  }
+                  return true;
+                });
+  return ConstEntrySnapshot(found, std::move(lock));
+}
 
+UserHistoryStorage::ConstEntrySnapshot
+UserHistoryStorage::ConversionView::Lookup(uint64_t fp) const {
+  return storage_->LookupInternal(fp, /*normal_only=*/true);
+}
+
+UserHistoryStorage::ConstEntrySnapshot
+UserHistoryStorage::ConversionView::FindIf(
+    absl::FunctionRef<bool(uint64_t, const Entry&)> func, int size) const {
+  return storage_->FindIfNormal(func, size);
+}
+
+void UserHistoryStorage::ConversionView::ForEach(
+    absl::FunctionRef<bool(uint64_t, const Entry&)> func) const {
+  storage_->ForEachInternal(/*normal_only=*/true, func);
+}
+
+UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::ConversionView::Head()
+    const {
+  return storage_->NormalAt(0);
+}
+
+UserHistoryStorage::ConstEntrySnapshot
+UserHistoryStorage::ConversionView::HeadNext() const {
+  return storage_->NormalAt(1);
+}
+
+UserHistoryStorage::ConstEntrySnapshot
+UserHistoryStorage::ConversionView::NullEntry() const {
+  auto lock = storage_->AcquireUniqueLock();
   return ConstEntrySnapshot(nullptr, std::move(lock));
+}
+
+bool UserHistoryStorage::ConversionView::IsEmpty() const {
+  auto lock = storage_->AcquireUniqueLock();
+  return storage_->dic_->size(storage::EntryKind::kNormal) == 0;
+}
+
+void UserHistoryStorage::PredictionView::ForEach(
+    absl::FunctionRef<bool(uint64_t, const Entry&)> func) const {
+  storage_->ForEachInternal(/*normal_only=*/false, func);
+}
+
+UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::PredictionView::Lookup(
+    uint64_t fp) const {
+  return storage_->LookupInternal(fp, /*normal_only=*/false);
 }
 
 void UserHistoryStorage::Erase(absl::Span<const uint64_t> fps) const {
@@ -357,7 +422,7 @@ void UserHistoryStorage::Erase(absl::Span<const uint64_t> fps) const {
 
 bool UserHistoryStorage::IsEmpty() const {
   auto lock = AcquireUniqueLock();
-  return dic_->empty();
+  return dic_->size() == 0;
 }
 
 // static

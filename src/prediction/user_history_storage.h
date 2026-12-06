@@ -48,7 +48,7 @@
 #include "base/thread.h"
 #include "prediction/user_history_predictor.pb.h"
 #include "storage/encrypted_string_storage.h"
-#include "storage/lru_cache.h"
+#include "storage/kinded_lru_cache.h"
 
 // TODO(taku): Better to change the namespace instead of prediction.
 namespace mozc::prediction {
@@ -113,6 +113,16 @@ class UserHistoryStorage {
 
   using Entry = user_history_predictor::UserHistory::Entry;
 
+  // The sizes of the lists and of the staging table. All of them are decimal
+  // on purpose. Typically memory/storage footprint is the size * 70 bytes.
+  // Normal entries: what the user chose.
+  static constexpr size_t kNormalCacheSize = 10000;
+  // Prediction-only entries: text the model wrote and the user committed
+  // unchanged; shown by prediction only (prediction_history.md §2.6).
+  static constexpr size_t kPredictionOnlyCacheSize = 15000;
+  // Fingerprints of spans seen once, waiting for a second sighting.
+  static constexpr size_t kStagingTableSize = 50000;
+
   using EntrySnapshot = internal::Snapshot<Entry>;
   using ConstEntrySnapshot = internal::Snapshot<const Entry>;
   using UniqueLock = std::unique_lock<RecursiveMutex>;
@@ -158,33 +168,115 @@ class UserHistoryStorage {
   // Saves the user history to the local disk. This method is blocking.
   bool Save();
 
-  // Iterates the all entries in LRU order.
-  // `func` is the callback. When `func` returns false, stops the iteration.
-  void ForEach(absl::FunctionRef<bool(uint64_t, const Entry&)> func) const;
+  // ---- Reading: two views of the history (see prediction_history.md) ----
+  //
+  // The history has entries of two kinds (storage::EntryKind): normal entries
+  // (what the user chose) and prediction-only entries (text the model wrote
+  // and the user committed unchanged). The kind is not an attribute of Entry
+  // but of the list the entry is in. Reads go through a view, which fixes
+  // what the caller can see:
+  //
+  //  * ConversionView sees the normal entries only. Every function of the
+  //    conversion path takes it, so prediction-only entries are unreachable
+  //    from there (a compile error, not a runtime check).
+  //  * PredictionView sees both. It is taken only by the prediction path.
+  //    Its normal() is a ConversionView; there is no way back.
 
-  //  Iterates the all entries in LRU order. Mutable entries are passed.
-  void ForEach(absl::FunctionRef<bool(uint64_t, Entry&)> func);
+  // Normal entries only.
+  class ConversionView {
+   public:
+    // Looks up the immutable entry associated with `fp`.
+    // LRU order is not updated.
+    ConstEntrySnapshot Lookup(uint64_t fp) const;
 
-  // Returns true if `fp` exists in the storage.
-  bool Contains(uint64_t fp) const { return static_cast<bool>(Lookup(fp)); }
+    // Finds the entry with linear search in LRU order. Only top `size`
+    // elements are searched. When the size is -1 (default) search all.
+    ConstEntrySnapshot FindIf(
+        absl::FunctionRef<bool(uint64_t, const Entry&)> func,
+        int size = -1) const;
 
-  // Inserts or updates the entry associated with `fp`.
-  // Returns the inserted or updated entry. LRU order is updated.
-  EntrySnapshot Insert(uint64_t fp) const;
+    // Iterates the entries in LRU order. When `func` returns false, stops.
+    void ForEach(absl::FunctionRef<bool(uint64_t, const Entry&)> func) const;
 
-  // Inserts new `entry` and update LRU order.
-  void Insert(Entry entry) const;
+    // Returns the LRU-head entry.
+    ConstEntrySnapshot Head() const;
 
-  // Lookup the immutable entry associated with `fp`.
-  // LRU order is not updated.
-  ConstEntrySnapshot Lookup(uint64_t fp) const;
+    // Returns the head->next entry.
+    ConstEntrySnapshot HeadNext() const;
 
-  // Lookup the mutable entry associated with `fp`.
+    // Returns null entry.
+    // Useful to initialize snapshot with null variable.
+    ConstEntrySnapshot NullEntry() const;
+
+    // Returns true if there is no normal entry.
+    bool IsEmpty() const;
+
+    // Accepts arbitrary `args`. Fingerprint(args) must be defined.
+    template <typename... Args>
+    ConstEntrySnapshot Lookup(Args&&... args) const {
+      return Lookup(Fingerprint(std::forward<Args>(args)...));
+    }
+
+   private:
+    friend class UserHistoryStorage;
+    explicit ConversionView(const UserHistoryStorage* absl_nonnull storage)
+        : storage_(storage) {}
+    const UserHistoryStorage* absl_nonnull storage_;
+  };
+
+  // Normal and prediction-only entries.
+  class PredictionView {
+   public:
+    // The normal entries first, then the prediction-only ones, each in LRU
+    // order. When `func` returns false, stops.
+    void ForEach(absl::FunctionRef<bool(uint64_t, const Entry&)> func) const;
+
+    // Looks up in both kinds. LRU order is not updated.
+    ConstEntrySnapshot Lookup(uint64_t fp) const;
+
+    // Accepts arbitrary `args`. Fingerprint(args) must be defined.
+    template <typename... Args>
+    ConstEntrySnapshot Lookup(Args&&... args) const {
+      return Lookup(Fingerprint(std::forward<Args>(args)...));
+    }
+
+    // The view of the normal entries only.
+    ConversionView normal() const { return ConversionView(storage_); }
+
+   private:
+    friend class UserHistoryStorage;
+    explicit PredictionView(const UserHistoryStorage* absl_nonnull storage)
+        : storage_(storage) {}
+    const UserHistoryStorage* absl_nonnull storage_;
+  };
+
+  ConversionView conversion_view() const { return ConversionView(this); }
+  PredictionView prediction_view() const { return PredictionView(this); }
+
+  // ---- Writing ----
+
+  // Learns the entry associated with `fp` as a normal entry (a user's choice):
+  // inserts it or updates it, and makes it the LRU head. Returns the entry to
+  // fill in. A prediction-only entry with the same `fp` is promoted (its
+  // content is kept).
+  EntrySnapshot Learn(uint64_t fp) const;
+
+  // Learns `entry` as a normal entry. Updates the LRU order.
+  void Learn(Entry entry) const;
+
+  // Returns true if `fp` exists in the storage, in any kind.
+  bool Contains(uint64_t fp) const;
+
+  // Lookup the mutable entry associated with `fp`, in any kind.
   // LRU order is not updated.
   EntrySnapshot MutableLookup(uint64_t fp) const;
 
-  // Defines the wrapper of Contains/Lookup/MutableLookup that
-  // accept arbitrary `args`. Fingerprint(args) must be defined.
+  // Iterates all the entries of any kind, with mutable entries. For
+  // maintenance of the whole history (e.g. deleting a candidate).
+  void ForEachMutable(absl::FunctionRef<bool(uint64_t, Entry&)> func);
+
+  // Defines the wrapper of Contains/MutableLookup that accept arbitrary
+  // `args`. Fingerprint(args) must be defined.
 #define DEFINE_FP_WRAPPER(Method, RetType)                   \
   template <typename... Args>                                \
   inline RetType Method(Args&&... args) const {              \
@@ -192,34 +284,14 @@ class UserHistoryStorage {
   }
 
   DEFINE_FP_WRAPPER(Contains, bool);
-  DEFINE_FP_WRAPPER(Lookup, ConstEntrySnapshot);
   DEFINE_FP_WRAPPER(MutableLookup, EntrySnapshot);
 
 #undef DEFINE_FP_WRAPPER
 
-  // Returns the LRU-head entry.
-  ConstEntrySnapshot Head() const;
-
-  // Returns the head->next entry.
-  ConstEntrySnapshot HeadNext() const;
-
-  // Returns null entry.
-  // Useful to initialize snapshot with null variable.
-  // auto snapshot = storage.NullEntry();
-  // if (...) return snapshot;
-  // snapshot = std::move(snapshot2);
-  ConstEntrySnapshot NullEntry() const;
-
-  // Finds the entry with linear search. Only top `size` elements are
-  // searched. When the size is -1 (default) search all entries.
-  ConstEntrySnapshot FindIf(
-      absl::FunctionRef<bool(uint64_t, const Entry&)> func,
-      int size = -1) const;
-
-  // Erases `fps` from the storage.
+  // Erases `fps` from the storage, from any kind.
   void Erase(absl::Span<const uint64_t> fps) const;
 
-  // Returns true if the storage is empty.
+  // Returns true if the storage has no entry of any kind.
   bool IsEmpty() const;
 
   // Returns fingerprints from various object.
@@ -240,8 +312,17 @@ class UserHistoryStorage {
   static void MigrateNextEntries(
       user_history_predictor::UserHistory* absl_nonnull proto);
 
-  using DicCache = storage::LruCache<uint64_t, Entry>;
-  using DicElement = DicCache::Element;
+  using DicCache = storage::KindedLruCache<uint64_t, Entry>;
+
+  // The reads of the views. `normal_only` limits them to the normal entries.
+  ConstEntrySnapshot LookupInternal(uint64_t fp, bool normal_only) const;
+  void ForEachInternal(
+      bool normal_only,
+      absl::FunctionRef<bool(uint64_t, const Entry&)> func) const;
+  ConstEntrySnapshot FindIfNormal(
+      absl::FunctionRef<bool(uint64_t, const Entry&)> func, int size) const;
+  // The `index`-th (0 is the head) normal entry, or null.
+  ConstEntrySnapshot NormalAt(size_t index) const;
 
   // Sets true if the internal data must be synced.
   mutable std::atomic<bool> needs_sync_ = false;
