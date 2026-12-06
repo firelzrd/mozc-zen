@@ -72,6 +72,12 @@ SCENARIOS = [
      [("honkonhaiigeininn", "ホンコンはいい芸人", None),
       ("honkonhaiimachi", "香港はいい街", None)],
      ["honkonhaiimachi", "honkonhaiigeininn", "honkonhaii", "honkonha"]),
+    ("ima: 今何時 (the whole), then what follows いま",
+     [("imananji", "今何時", None)],
+     ["imananji", "imayattemasu", "imakara", "ima", "imananjidesuka"]),
+    ("ima: いまなんじ (the whole), then 今何時 and what follows いま",
+     [("imananji", "いまなんじ", None), ("imananji", "今何時", None)],
+     ["imananji", "imayattemasu", "imakara", "ima"]),
 ]
 
 
