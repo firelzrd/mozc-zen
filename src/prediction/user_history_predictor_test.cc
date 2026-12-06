@@ -4440,15 +4440,17 @@ class PredictionOnlyHistoryTest : public UserHistoryPredictorTest {
                       kRevertId);
   }
 
-  // Commits a sentence of several segments in one go: as the model wrote it
-  // (`as_shown`) or as the user's choice.
+  // Commits a sentence of several segments in one go. The segments from
+  // `first_as_shown` on are what the model wrote and the user committed
+  // unchanged; the ones before are the user's choice (`segments.size()`: all
+  // of them).
   void CommitSentence(
       UserHistoryPredictor* predictor,
       const std::vector<std::pair<std::string, std::string>>& segments,
-      bool as_shown, uint32_t revert_id = kRevertId) {
+      size_t first_as_shown, uint32_t revert_id = kRevertId) {
     SegmentsProxy segments_proxy;
     const ConversionRequest base =
-        as_shown
+        first_as_shown == 0
             ? SetUpInputForPrediction(segments[0].first, &composer_,
                                       &segments_proxy)
             : SetUpInputForConversion(segments[0].first, &composer_,
@@ -4459,7 +4461,9 @@ class PredictionOnlyHistoryTest : public UserHistoryPredictorTest {
       segments_proxy.AddCandidate(i, segments[i].second);
     }
     std::vector<std::pair<std::string, std::string>> spans;
-    if (as_shown) spans = segments;
+    for (size_t i = first_as_shown; i < segments.size(); ++i) {
+      spans.push_back(segments[i]);
+    }
     const ConversionRequest convreq = ConversionRequestBuilder()
                                           .SetConversionRequestView(base)
                                           .SetModelOutputAsShown(spans)
@@ -4596,7 +4600,8 @@ TEST_F(PredictionOnlyHistoryTest, ConversionDoesNotSeePredictionOnlyEntries) {
   // The keys the conversion asks for, and the spans observed: the same key
   // with another surface, a prefix, the same surface for another key.
   const std::vector<absl::string_view> keys = {
-      "いまから", "いま", "わたしの", "なまえは", "あした", "はし", "いまがた"};
+      "いまから", "いま",   "わたしの", "なまえは",         "あした",
+      "はし",     "いまがた", "きょうは", "いいてんきですね", "きのうは"};
   const std::vector<Span> observed = {
       {"いまから", "今から"}, {"いま", "今"},     {"わたしの", "私の"},
       {"わたしの", "渡しの"}, {"なまえは", "名前は"}, {"はし", "橋"},
@@ -4619,6 +4624,25 @@ TEST_F(PredictionOnlyHistoryTest, ConversionDoesNotSeePredictionOnlyEntries) {
     for (const Span& s : observed) {
       if (with_prediction_only) {
         for (int i = 0; i < 3; ++i) CommitAsShown(predictor, s.key, s.value);
+      }
+      clock->Advance(absl::Seconds(10));
+    }
+    // A sentence of linked segments the model wrote, and a commit whose first
+    // segment the user chose and the rest the model wrote: the user's choice
+    // is the same, whatever follows it.
+    for (int i = 0; i < 3; ++i) {
+      if (with_prediction_only) {
+        CommitSentence(predictor,
+                       {{"きょうは", "今日は"},
+                        {"いいてんきですね", "いい天気ですね"},
+                        {"あしたもあめ", "明日も雨"}},
+                       /*first_as_shown=*/0);
+        CommitSentence(
+            predictor,
+            {{"きのうは", "昨日は"}, {"さむかったですね", "寒かったですね"}},
+            /*first_as_shown=*/1);
+      } else {
+        CommitChosen(predictor, "きのうは", "昨日は");
       }
       clock->Advance(absl::Seconds(10));
     }
@@ -4686,13 +4710,123 @@ TEST_F(PredictionOnlyHistoryTest, WholeSentenceIsNotAnEntryOfItsOwn) {
   constexpr absl::string_view kWholeValue = "太郎は花子に難しい";
 
   // The user chose every segment: the segments are entries, not the sentence.
-  CommitSentence(predictor, kSegments, /*as_shown=*/false);
+  CommitSentence(predictor, kSegments, kSegments.size());
   EXPECT_TRUE(peer.storage_().Contains("たろうは", "太郎は"));
   EXPECT_TRUE(peer.storage_().Contains("はなこに", "花子に"));
   EXPECT_FALSE(peer.storage_().Contains(kWholeKey, kWholeValue));
   // Typing the head of the first segment offers it with its next one at most,
   // never the sentence.
   EXPECT_FALSE(Predicts(predictor, "たろ", kWholeValue));
+}
+
+// What the model wrote and the user committed unchanged is recorded as the
+// user's choices are (the segments, the content words, the brackets, and the
+// link from each segment to the next), in the prediction-only entries; from
+// the second sighting. Typing the head of a segment offers it with its next
+// one, as the history of the user's choices does.
+TEST_F(PredictionOnlyHistoryTest, ModelSegmentsAreLinkedForPrediction) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  const std::vector<std::pair<std::string, std::string>> kSegments = {
+      {"きょうは", "今日は"},
+      {"いいてんきですね", "いい天気ですね"},
+      {"あしたもあめ", "明日も雨"}};
+  constexpr absl::string_view kTwo = "今日はいい天気ですね";
+  constexpr absl::string_view kAll = "今日はいい天気ですね明日も雨";
+
+  CommitSentence(predictor, kSegments, /*first_as_shown=*/0);
+  // The first sighting is only staged.
+  EXPECT_FALSE(Predicts(predictor, "きょ", "今日は"));
+  EXPECT_FALSE(Predicts(predictor, "きょ", kTwo));
+
+  CommitSentence(predictor, kSegments, /*first_as_shown=*/0);
+  EXPECT_TRUE(Predicts(predictor, "きょ", "今日は"));
+  // The segment with its next one; never the sentence.
+  EXPECT_TRUE(Predicts(predictor, "きょ", kTwo));
+  EXPECT_FALSE(Predicts(predictor, "きょ", kAll));
+  EXPECT_TRUE(Predicts(predictor, "いいて", "いい天気ですね"));
+  // Nothing of it is seen by the conversion.
+  EXPECT_FALSE(Converts(predictor, "きょうは", "今日は"));
+  EXPECT_FALSE(Converts(predictor, "きょうはいいてんきですね", kTwo));
+}
+
+TEST_F(PredictionOnlyHistoryTest, ModelContentWordsAndBracketsAreObserved) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  // 今から: the content word 今 (いま) and the segment.
+  for (int i = 0; i < 2; ++i) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest base =
+        SetUpInputForPrediction("いまから", &composer_, &segments_proxy);
+    segments_proxy.AddCandidate(0, "今から");
+    segments_proxy.PushBackInnerSegmentBoundary(0, 0, 12, 9, 6, 3);
+    const ConversionRequest convreq =
+        ConversionRequestBuilder()
+            .SetConversionRequestView(base)
+            .SetModelOutputAsShown({{"いまから", "今から"}})
+            .Build();
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      kRevertId);
+  }
+  EXPECT_TRUE(Predicts(predictor, "い", "今"));
+  EXPECT_FALSE(Converts(predictor, "いま", "今"));
+
+  // An open bracket: the close bracket too.
+  for (int i = 0; i < 2; ++i) CommitAsShown(predictor, "（", "（");
+  EXPECT_TRUE(peer.storage_().Contains("（", "（"));
+  EXPECT_TRUE(peer.storage_().Contains("）", "）"));
+  EXPECT_TRUE(peer.storage_().prediction_view().Lookup("）", "）"));
+  EXPECT_FALSE(peer.storage_().conversion_view().Lookup("）", "）"));
+}
+
+// A normal entry never links to a prediction-only one: the link would take
+// the place of a link that conversion follows.
+TEST_F(PredictionOnlyHistoryTest, ANormalEntryDoesNotLinkToAModelSegment) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  const std::vector<std::pair<std::string, std::string>> kSegments = {
+      {"きょうは", "今日は"}, {"いいてんきですね", "いい天気ですね"}};
+  // The user chose the first segment, the model wrote the second.
+  for (int i = 0; i < 3; ++i) {
+    CommitSentence(predictor, kSegments, /*first_as_shown=*/1);
+  }
+  auto head = peer.storage_().MutableLookup("きょうは", "今日は");
+  ASSERT_TRUE(head);
+  EXPECT_EQ(head->next_entry_fps_size(), 0);
+  EXPECT_TRUE(Predicts(predictor, "いいて", "いい天気ですね"));
+  EXPECT_FALSE(Predicts(predictor, "きょ", "今日はいい天気ですね"));
+
+  // The model wrote the first segment and the user chose the second: the
+  // prediction-only entry links to the normal one (only prediction follows).
+  const std::vector<std::pair<std::string, std::string>> kOther = {
+      {"あしたは", "明日は"}, {"はれるでしょう", "晴れるでしょう"}};
+  for (int i = 0; i < 3; ++i) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest base =
+        SetUpInputForPrediction("あしたは", &composer_, &segments_proxy);
+    segments_proxy.AddCandidate(0, "明日は");
+    segments_proxy.AddSegment("はれるでしょう");
+    segments_proxy.AddCandidate(1, "晴れるでしょう");
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetConversionRequestView(base)
+                                          .SetModelOutputAsShown({kOther[0]})
+                                          .Build();
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      kRevertId);
+  }
+  EXPECT_TRUE(Predicts(predictor, "あした", "明日は晴れるでしょう"));
+  EXPECT_FALSE(Converts(predictor, "あしたは", "明日は"));
+}
+
+TEST_F(PredictionOnlyHistoryTest, TheLinksOfAModelSentenceGoWithItsRevert) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  const std::vector<std::pair<std::string, std::string>> kSegments = {
+      {"きょうは", "今日は"}, {"いいてんきですね", "いい天気ですね"}};
+  CommitSentence(predictor, kSegments, 0, /*revert_id=*/1);
+  CommitSentence(predictor, kSegments, 0, /*revert_id=*/2);
+  ASSERT_TRUE(Predicts(predictor, "きょ", "今日はいい天気ですね"));
+  predictor->Revert(2);
+  EXPECT_FALSE(Predicts(predictor, "きょ", "今日はいい天気ですね"));
+  EXPECT_FALSE(Predicts(predictor, "きょ", "今日は"));
 }
 
 TEST_F(UserHistoryPredictorTest, JoinedSegmentsTestMobile) {
