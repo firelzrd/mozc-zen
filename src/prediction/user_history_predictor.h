@@ -472,13 +472,11 @@ class UserHistoryPredictor : public PredictorInterface {
   // Mozc Zen (prediction_history.md §2.3): what the model wrote and the user
   // committed unchanged is not a choice of the user, so it is not learned;
   // it is only observed, for prediction (a prediction-only entry, after a
-  // second sighting). Observes `segment` if its reading is 2 to 16 characters
-  // (a span); with `whole_sentence` the reading may be as long as a normal
-  // history entry's (the sentence the user commits as a whole).
+  // second sighting). Observes `segment` (a span) if its reading is 2 to 16
+  // characters (a span, never a whole sentence).
   void ObserveModelOutput(const SegmentForLearning& segment,
                           uint64_t last_access_time,
-                          RevertEntries& revert_entries,
-                          bool whole_sentence = false);
+                          RevertEntries& revert_entries);
 
   void InsertHistory(const ConversionRequest& request,
                      const SegmentsForLearning& learning_segments,

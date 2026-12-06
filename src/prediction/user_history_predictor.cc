@@ -2258,16 +2258,6 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
          learning_segments.conversion_segments) {
       ObserveModelOutput(segment, last_access_time, revert_entries);
     }
-    // The sentence as a whole too: it is what the user types the head of and
-    // wants completed (the spans alone would only offer their words).
-    if (learning_segments.conversion_segments.size() > 1 ||
-        Util::CharsLen(learning_segments.conversion_segments_key) > 16) {
-      SegmentForLearning whole;
-      whole.key = learning_segments.conversion_segments_key;
-      whole.value = learning_segments.conversion_segments_value;
-      ObserveModelOutput(whole, last_access_time, revert_entries,
-                         /*whole_sentence=*/true);
-    }
     if (!revert_entries.entries.empty() || !revert_entries.staged_fps.empty()) {
       revert_entries.result = results.front();
       revert_cache_.Insert(revert_id, std::move(revert_entries));
@@ -2474,7 +2464,7 @@ void UserHistoryPredictor::InsertHistoryForHistorySegments(
 
 void UserHistoryPredictor::ObserveModelOutput(
     const SegmentForLearning& segment, uint64_t last_access_time,
-    RevertEntries& revert_entries, bool whole_sentence) {
+    RevertEntries& revert_entries) {
   // The span's reading is 2 to 16 characters.
   constexpr size_t kMinObservedKeyLength = 2;
   constexpr size_t kMaxObservedKeyLength = 16;
@@ -2489,7 +2479,7 @@ void UserHistoryPredictor::ObserveModelOutput(
   }
   const size_t key_length = Util::CharsLen(key);
   if (key_length < kMinObservedKeyLength ||
-      (!whole_sentence && key_length > kMaxObservedKeyLength)) {
+      key_length > kMaxObservedKeyLength) {
     return;
   }
   // The same as Insert(): not text that ends with a punctuation.
