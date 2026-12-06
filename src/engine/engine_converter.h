@@ -289,6 +289,13 @@ class EngineConverter : public EngineConverterInterface,
   // is the only learner and stays (the user may overrule this).
   bool ModelDecidesLiveConversion() const;
 
+  // Commits the segments to Mozc's learning (Converter::FinishConversion).
+  // Under live conversion with the model (ModelDecidesLiveConversion()) the
+  // history records what the user commits prediction-only (it feeds Tab,
+  // never conversion: the model's learning is the only conversion learner,
+  // zenz_learning.md §0); otherwise the history is the learner, as before.
+  void FinishConversion(const ConversionRequest& request);
+
   void CommitPreeditInternal(const composer::Composer& composer,
                              const commands::Context& context,
                              bool use_live_conversion, bool learn = true);

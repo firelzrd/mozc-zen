@@ -2207,11 +2207,25 @@ void UserHistoryPredictor::MaybeRemoveUnselectedHistory(
 }
 
 namespace {
+// Mozc Zen: whether the segment is recorded in the prediction-only entries,
+// not in the normal ones (the ones conversion sees): what the model showed
+// and the user committed unchanged, and, when the request says so
+// (options.history_prediction_only: live conversion with the model, where
+// the model's learning is the only conversion learner, zenz_learning.md §0),
+// everything the user commits.
+bool RecordedPredictionOnly(const ConversionRequest& request,
+                            absl::string_view key, absl::string_view value) {
+  return request.options().history_prediction_only ||
+         request.IsModelOutputAsShown(key, value);
+}
+
 template <typename Learning>
 bool AllModelOutputAsShown(const ConversionRequest& request,
                            const Learning& learning_segments) {
   for (const auto& segment : learning_segments.conversion_segments) {
-    if (!request.IsModelOutputAsShown(segment.key, segment.value)) return false;
+    if (!RecordedPredictionOnly(request, segment.key, segment.value)) {
+      return false;
+    }
   }
   return true;
 }
@@ -2260,8 +2274,10 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
   const SegmentsForLearning learning_segments =
       MakeLearningSegments(request, results);
 
-  // What the model showed and the user committed unchanged: nothing changes
-  // (an incognito commit), see ConversionRequest::IsModelOutputAsShown().
+  // What the model showed and the user committed unchanged, and with the
+  // request's say-so (live conversion with the model) everything the user
+  // commits: nothing of the normal entries changes, see
+  // ConversionRequest::IsModelOutputAsShown() and RecordedPredictionOnly().
   if (!learning_segments.conversion_segments.empty() &&
       AllModelOutputAsShown(request, learning_segments)) {
     // Not learned, but observed for prediction: the segments, the content
@@ -2451,8 +2467,8 @@ void UserHistoryPredictor::InsertHistoryForHistorySegments(
   // does not link to it, and no normal entry is made for it after a space; a
   // prediction-only entry (the model wrote the history segment, too) does link
   // to it.
-  if (request.IsModelOutputAsShown(conversion_segment.key,
-                                   conversion_segment.value) &&
+  if (RecordedPredictionOnly(request, conversion_segment.key,
+                             conversion_segment.value) &&
       (learning_segments.has_space_prefix ||
        !storage_.IsPredictionOnlyEntry(
            LearningSegmentFingerprint(history_segment)))) {
@@ -2637,7 +2653,7 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
     // zenz_learning.md), as it would put back what a correction took away
     // (今 of 今から for いま). It is observed for prediction only, in the
     // prediction-only entries, with the same links to the next segment.
-    if (request.IsModelOutputAsShown(segment.key, segment.value)) {
+    if (RecordedPredictionOnly(request, segment.key, segment.value)) {
       ObserveModelOutput(request, segment, next_fps_to_set, entry_flags,
                          last_access_time, revert_entries);
       absl::string_view close_key, close_value;
@@ -2656,7 +2672,8 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
     if (i + 1 < learning_segments.conversion_segments.size()) {
       const SegmentForLearning& next_segment =
           learning_segments.conversion_segments[i + 1];
-      if (request.IsModelOutputAsShown(next_segment.key, next_segment.value)) {
+      if (RecordedPredictionOnly(request, next_segment.key,
+                                 next_segment.value)) {
         next_fps_to_set.clear();
       }
     }

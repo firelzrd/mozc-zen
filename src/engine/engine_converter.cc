@@ -1223,11 +1223,11 @@ void EngineConverter::Commit(const composer::Composer& composer,
             .SetConversionRequestView(conversion_request)
             .SetModelOutputAsShown(std::move(as_shown))
             .Build();
-    converter_->FinishConversion(finish_request, &segments_);
+    FinishConversion(finish_request);
     ResetState();
     return;
   }
-  converter_->FinishConversion(conversion_request, &segments_);
+  FinishConversion(conversion_request);
   ResetState();
 }
 
@@ -1315,7 +1315,7 @@ bool EngineConverter::CommitSuggestionInternal(
             .SetConfigView(*config_)
             .SetModelOutputAsShown(std::move(model_output_as_shown_))
             .Build();
-    converter_->FinishConversion(conversion_request, &segments_);
+    FinishConversion(conversion_request);
     DCHECK_EQ(0, segments_.conversion_segments_size());
     ResetState();
   }
@@ -1524,7 +1524,7 @@ void EngineConverter::CommitPreeditInternal(const composer::Composer& composer,
           .SetConfigView(*config_)
           .SetOptions(std::move(options))
           .Build();
-  converter_->FinishConversion(conversion_request, &segments_);
+  FinishConversion(conversion_request);
   ResetState();
 }
 
@@ -2089,7 +2089,7 @@ void EngineConverter::CommitLiveBlocks(const composer::Composer& composer,
           .SetModelOutputAsShown(ModelOutputAsShown(record))
           .Build();
   Learn(conversion_request, std::move(record));
-  converter_->FinishConversion(finish_request, &segments_);
+  FinishConversion(finish_request);
   // FinishConversion leaves the history only: no conversion segments any
   // more, so a state that shows them (the suggestion before the commit)
   // would index past them in FillOutput (a crash of the server, seen by the
@@ -2358,6 +2358,20 @@ void MaybeFillConfig(converter::Candidate::Command command,
 bool EngineConverter::ModelDecidesLiveConversion() const {
   return request_->enable_live_conversion() &&
          converter_->GetLoadedSupplementalModel() != nullptr;
+}
+
+void EngineConverter::FinishConversion(const ConversionRequest& request) {
+  if (!ModelDecidesLiveConversion()) {
+    converter_->FinishConversion(request, &segments_);
+    return;
+  }
+  ConversionRequest::Options options = request.options();
+  options.history_prediction_only = true;
+  const ConversionRequest finish_request = ConversionRequestBuilder()
+                                               .SetConversionRequestView(request)
+                                               .SetOptions(std::move(options))
+                                               .Build();
+  converter_->FinishConversion(finish_request, &segments_);
 }
 
 const converter::Candidate* EngineConverter::GetLiveCandidate(

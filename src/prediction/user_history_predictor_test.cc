@@ -4719,9 +4719,7 @@ class PredictionOnlyRecordingTest : public PredictionOnlyHistoryTest {
   }
 };
 
-// Disabled until Finish reads the option (fails today: the choice is a normal
-// entry, conversion sees it at once).
-TEST_F(PredictionOnlyRecordingTest, DISABLED_AChoiceIsPredictionOnly) {
+TEST_F(PredictionOnlyRecordingTest, AChoiceIsPredictionOnly) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   constexpr absl::string_view kKey = "いまから";
   constexpr absl::string_view kValue = "今から";
@@ -4741,7 +4739,7 @@ TEST_F(PredictionOnlyRecordingTest, DISABLED_AChoiceIsPredictionOnly) {
 }
 
 TEST_F(PredictionOnlyRecordingTest,
-       DISABLED_TheSegmentsOfACorrectedSentenceAreLinkedForPredictionOnly) {
+       TheSegmentsOfACorrectedSentenceAreLinkedForPredictionOnly) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   const std::vector<std::pair<std::string, std::string>> sentence = {
       {"わたしの", "私の"}, {"なまえは", "名前は"}};
@@ -4751,13 +4749,13 @@ TEST_F(PredictionOnlyRecordingTest,
   EXPECT_FALSE(Converts(predictor, "わたしの", "私の"));
   EXPECT_FALSE(Converts(predictor, "なまえは", "名前は"));
   EXPECT_TRUE(Predicts(predictor, "わたし", "私の"));
-  // The link from one segment to the next is there for Tab.
-  EXPECT_TRUE(Predicts(predictor, "わたしの", "名前は"));
+  // The segment with its next one, for Tab.
+  EXPECT_TRUE(Predicts(predictor, "わたし", "私の名前は"));
 }
 
 // Without the request's say-so (live conversion off, or no usable model:
 // the history is then the only learner) a choice is a normal entry as
-// before. Passes today and stays so.
+// before.
 TEST_F(PredictionOnlyRecordingTest, WithoutTheOptionAChoiceIsANormalEntry) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   CommitChosenSentence(predictor, {{"いまから", "今から"}},

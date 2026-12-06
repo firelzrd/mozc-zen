@@ -1742,9 +1742,8 @@ class HistoryRecordingOptionTest : public EngineConverterTest {
   }
 };
 
-// Disabled until the converter sets the option (fails today: never set).
 TEST_F(HistoryRecordingOptionTest,
-       DISABLED_LiveConversionWithTheModelRecordsPredictionOnly) {
+       LiveConversionWithTheModelRecordsPredictionOnly) {
   EXPECT_TRUE(CommitAsked(/*live=*/true, /*model_loaded=*/true));
 }
 
