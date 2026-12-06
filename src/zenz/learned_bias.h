@@ -185,6 +185,12 @@ class LearnedBias {
     // is allowed); else any.
     bool Fits(absl::string_view piece) const;
     bool pinned() const { return pinned_; }
+    // Per character of the output so far: whether a learned surface that
+    // the bias started wrote it (the model's most probable token, before
+    // any bonus, did not begin it, or it is a forced entry's), where the
+    // entry applied (its context matched; a conflicted entry won). The
+    // confidence of such a span is not the model's to judge (§6).
+    const std::vector<bool>& LearnedChars() const { return learned_chars_; }
     // The output's alignment to the reading, pinned (Fits is its CanAppend
     // after a pin).
     const ReadingPrefix& aligned() const { return aligned_; }
@@ -218,6 +224,8 @@ class LearnedBias {
     std::shared_ptr<const Plan> plan_;
     ReadingPrefix aligned_;
     std::string partial_;  // bytes of a character not yet complete
+    bool partial_learned_ = false;  // of the tokens of partial_
+    std::vector<bool> learned_chars_;  // per character of the output
     bool pinned_ = false;
     // After a pin: the bonus for the kana of the reading from kana_from_.
     double kana_bonus_ = 0.0;

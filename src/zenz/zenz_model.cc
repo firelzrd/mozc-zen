@@ -1239,7 +1239,15 @@ std::vector<ZenzModel::Candidate> ZenzModel::Impl::BeamResults(
     if (value.empty() || !Util::IsValidUtf8(value)) continue;
     value = StripTags(value);
     if (value.empty()) continue;
-    results.push_back({std::move(value), b.lp});
+    Candidate c{std::move(value), b.lp};
+    if (b.tracker) {
+      const std::vector<bool>& learned = b.tracker->LearnedChars();
+      if (learned.size() == Util::CharsLen(c.value) &&
+          std::find(learned.begin(), learned.end(), true) != learned.end()) {
+        c.learned = learned;
+      }
+    }
+    results.push_back(std::move(c));
   }
   return results;
 }
@@ -1630,6 +1638,13 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   // Nothing that aligns to the reading (decoding was not stopped): the
   // same for this input every time, as an input that is too long.
   if (result.value.empty()) result.refused = true;
+  if (tracker) {
+    const std::vector<bool>& learned = tracker->LearnedChars();
+    if (learned.size() == result.char_probs.size() &&
+        std::find(learned.begin(), learned.end(), true) != learned.end()) {
+      result.learned = learned;
+    }
+  }
   m.last_result = result;
   m.last_segments.assign(segments.begin(), segments.end());
   return result;

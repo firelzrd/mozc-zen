@@ -92,6 +92,20 @@ bool Unwritten(const ZenzModel::GreedyResult& result, size_t i) {
   return i < result.unwritten.size() && result.unwritten[i];
 }
 
+// Whether a learned surface wrote character `i` of `result`.
+bool Learned(const ZenzModel::GreedyResult& result, size_t i) {
+  return i < result.learned.size() && result.learned[i];
+}
+
+// `out.learned` as long as `out.value`, or none if none was.
+void FinishLearned(ZenzModel::GreedyResult& out) {
+  out.learned.resize(Util::CharsLen(out.value), false);
+  if (std::find(out.learned.begin(), out.learned.end(), true) ==
+      out.learned.end()) {
+    out.learned.clear();
+  }
+}
+
 // `result` (a conversion of `reading`) cut to the conversion of `prefix`, a
 // prefix of `reading`: whole aligned pieces up to the cut, then the rest of
 // `prefix` in kana (a piece cut inside a kanji run, e.g. 会議 -> かい).
@@ -122,6 +136,7 @@ std::optional<ZenzModel::GreedyResult> TruncateToReading(
                                    ? result.char_probs[value_chars + i]
                                    : 1.0);
       out.unwritten.push_back(Unwritten(result, value_chars + i));
+      out.learned.push_back(Learned(result, value_chars + i));
     }
     value_chars += n;
   }
@@ -129,6 +144,7 @@ std::optional<ZenzModel::GreedyResult> TruncateToReading(
   out.value.append(kana);
   out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
   out.unwritten.resize(Util::CharsLen(out.value), true);
+  FinishLearned(out);
   return out;
 }
 
@@ -167,6 +183,7 @@ ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
                                        ? result.char_probs[value_chars + i]
                                        : 1.0);
           out.unwritten.push_back(Unwritten(result, value_chars + i));
+          out.learned.push_back(Learned(result, value_chars + i));
         }
         key_bytes += p.key.size();
       }
@@ -182,6 +199,7 @@ ZenzModel::GreedyResult SliceFromReading(const std::string& reading,
   out.value.append(kana);
   out.char_probs.resize(out.char_probs.size() + Util::CharsLen(kana), 1.0);
   out.unwritten.resize(Util::CharsLen(out.value), true);
+  FinishLearned(out);
   return out;
 }
 
@@ -543,6 +561,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
                                       Util::CharsLen(added),
                                   1.0);
         interim.unwritten.resize(Util::CharsLen(interim.value), true);
+        FinishLearned(interim);
         a.pending = std::move(job);
         a.cancel = true;  // the running decode is outdated
         return interim;
@@ -770,10 +789,21 @@ Aligned GateBySpan(const std::string& key, const std::vector<Aligned>& beam,
   std::vector<double> agree(top.spans.size(), 0.0);
   double total = 0;
   for (const Aligned& c : beam) {
-    total += c.prob;
     const std::optional<std::vector<AlignedSpan>> spans =
         AlignToSpans(key, c.value, top_keys);
-    if (!spans.has_value() || spans->size() != top.spans.size()) continue;
+    const bool aligned = spans.has_value() && spans->size() == top.spans.size();
+    // Where the top has spans a learned surface wrote, the others agree
+    // among the candidates that have them too: the model's probabilities
+    // are those of its own choice, which the correction overruled (§6).
+    bool same_learned = true;
+    for (size_t k = 0; k < top.spans.size(); ++k) {
+      if (!top.spans[k].learned) continue;
+      same_learned = same_learned && aligned &&
+                     (*spans)[k].value == top.spans[k].value;
+    }
+    if (!same_learned) continue;
+    total += c.prob;
+    if (!aligned) continue;
     for (size_t k = 0; k < spans->size(); ++k) {
       if ((*spans)[k].value == top.spans[k].value) agree[k] += c.prob;
     }
@@ -781,7 +811,9 @@ Aligned GateBySpan(const std::string& key, const std::vector<Aligned>& beam,
   Aligned gated{.prob = top.prob};
   for (size_t k = 0; k < top.spans.size(); ++k) {
     const AlignedSpan& s = top.spans[k];
-    const bool keep = IsHiragana(s.value) ||
+    // A span a learned surface wrote is kept: the beam's probabilities are
+    // the model's own, the user's correction is not in them (§6).
+    const bool keep = IsHiragana(s.value) || s.learned ||
                       (total > 0 && agree[k] / total >= threshold);
     // A span left in kana is written as the preedit shows it ("？", not
     // the query's "?"), and not by the model.
@@ -1011,6 +1043,7 @@ bool ZenzSupplementalModel::AppendTypedPiece(
   const std::string stripped = StripAddedPunctuation(key, g.value);
   g.char_probs.resize(Util::CharsLen(stripped));
   if (!g.unwritten.empty()) g.unwritten.resize(Util::CharsLen(stripped));
+  if (!g.learned.empty()) g.learned.resize(Util::CharsLen(stripped));
   g.value = stripped;
   if (g.value.empty()) return false;
   std::optional<std::vector<AlignedSpan>> spans =
@@ -1021,9 +1054,18 @@ bool ZenzSupplementalModel::AppendTypedPiece(
   size_t pos = 0;  // character offset in g.value
   for (AlignedSpan& s : *spans) {
     const size_t len = Util::CharsLen(s.value);
-    double conf = 1.0;
+    double conf = 1.0;       // the model's own, for the score
+    double span_conf = 1.0;  // for the gate
     for (size_t i = pos; i < pos + len && i < g.char_probs.size(); ++i) {
       conf *= g.char_probs[i];
+      // What a learned surface wrote is the user's correction, not the
+      // model's guess: its probability (with the bias off) does not count
+      // against the span (§6); the score stays the model's own.
+      if (Learned(g, i)) {
+        s.learned = true;
+      } else {
+        span_conf *= g.char_probs[i];
+      }
     }
     // The characters an interim result has from the input, not the model.
     for (size_t i = pos; i < pos + len && i < g.unwritten.size(); ++i) {
@@ -1034,8 +1076,8 @@ bool ZenzSupplementalModel::AppendTypedPiece(
     pos += len;
     top.prob *= conf;
     s.value = MatchSymbolForms(s.value, preedit);
-    const bool keep =
-        IsHiragana(s.value) || conf >= options_.span_confidence_threshold;
+    const bool keep = IsHiragana(s.value) ||
+                      span_conf >= options_.span_confidence_threshold;
     AlignedSpan kept = s;
     if (!keep) {
       kept.value = MatchSymbolForms(s.key, preedit);
@@ -1664,7 +1706,14 @@ void ZenzSupplementalModel::PostCorrectPrediction(
               .spans = prefix.spans};
     // Punctuation as the preedit shows it (the query may have "?" where the
     // preedit shows "？"; zenz writes half-width).
+    size_t at = 0;  // in characters of the candidate's value
     for (AlignedSpan& s : *spans) {
+      // (The value's punctuation was stripped from its end only.)
+      const size_t len = Util::CharsLen(s.value);
+      for (size_t i = at; i < at + len && i < c.learned.size(); ++i) {
+        if (c.learned[i]) s.learned = true;
+      }
+      at += len;
       s.value = MatchSymbolForms(s.value, preedit);
       a.value += s.value;
       a.spans.push_back(std::move(s));

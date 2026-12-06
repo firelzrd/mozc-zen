@@ -51,6 +51,10 @@ struct AlignedSpan {
   // Spoken text (or a completion) shown as it is: nothing replaces it (no
   // user word put back, no suppression word dropped; voice_segments.md V6).
   bool fixed = false;
+  // Written by a learned surface the bias started (LearnedBias::Tracker::
+  // LearnedChars): its confidence is not the model's to judge (§6).
+  // AlignToSpans leaves it false.
+  bool learned = false;
 };
 
 // Splits `value`, a conversion of `reading`, into pieces corresponding to

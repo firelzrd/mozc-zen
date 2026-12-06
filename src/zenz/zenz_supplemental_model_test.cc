@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -189,6 +190,149 @@ prediction::Result AyumiBase(absl::string_view content_key) {
                std::string("わらう").size(), std::string("笑う").size())
           .Build(base.key, base.value);
   return base;
+}
+
+// A correction learned: 今 -> いま (nothing after it in the text typed so
+// far, or なんじ？ after it), where zenz would write 今.
+std::shared_ptr<const LearnedBias> ImaBias(std::string right) {
+  LearnedEntry e;
+  e.reading = "いま";
+  e.original = "今";
+  e.surface = "いま";
+  e.kind = LearnedKind::kOrthographic;
+  e.triggered = true;
+  LearnedContext c;
+  c.right = std::move(right);
+  c.right_end = c.right.empty();
+  e.contexts.push_back(std::move(c));
+  return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
+}
+
+// Mozc's conversion of いまなんじ？ as `segments` (readings, surfaces).
+prediction::Result NanjiBase(
+    const std::vector<std::pair<std::string, std::string>>& segments) {
+  prediction::Result base;
+  converter::InnerSegmentBoundaryBuilder builder;
+  for (const auto& [key, value] : segments) {
+    base.key += key;
+    base.value += value;
+    builder.Add(key.size(), value.size(), key.size(), value.size());
+  }
+  base.inner_segment_boundary = builder.Build(base.key, base.value);
+  return base;
+}
+
+// With a real model: a learned span that zenz alone would not write is
+// shown as the learned entry made it, not given up for its reading by the
+// confidence gate (zenz_learning.md §6): 今何時？ corrected to いま何時？.
+TEST(ZenzSupplementalModelTest, ALearnedSpanSurvivesTheConfidenceGate) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 4;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const ConversionRequest conversion = RequestWith(config::Config(), request);
+  const std::vector<std::vector<std::pair<std::string, std::string>>> bases = {
+      {{"いまなんじ？", "今何時？"}},
+      {{"いま", "今"}, {"なんじ？", "何時？"}},
+      {{"いま", "今"}, {"なんじ", "何時"}, {"？", "？"}}};
+  // Without the learned entry: zenz's own.
+  zenz->SetLearnedBias(nullptr);
+  for (const auto& segments : bases) {
+    const std::optional<prediction::Result> r =
+        zenz->LiveConvert(conversion, NanjiBase(segments));
+    ASSERT_TRUE(r.has_value());
+    std::cout << "plain " << segments.size() << ": " << r->value << "\n";
+  }
+  for (const std::string right : {"なんじ？", ""}) {
+    zenz->SetLearnedBias(ImaBias(right));
+    for (const auto& segments : bases) {
+      const std::optional<prediction::Result> r =
+          zenz->LiveConvert(conversion, NanjiBase(segments));
+      ASSERT_TRUE(r.has_value());
+      std::cout << "learned right=" << right << " segments="
+                << segments.size() << ": " << r->value << "\n";
+      if (right.empty()) continue;  // an end context does not match here
+      EXPECT_EQ(r->value, "いま何時？") << segments.size();
+    }
+  }
+}
+
+// With a real model: the live display (the suggestion, gated by the
+// confidence of its spans) of いまなんじ？ after 今何時？ was corrected to
+// いま何時？: Mozc's conversion as one segment or as several, the learned
+// span is shown, not its reading (いまなんじ？).
+TEST(ZenzSupplementalModelTest, ALearnedSpanIsShownByTheLiveDisplay) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 4;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  commands::Request request;
+  request.set_enable_live_conversion(true);
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const std::vector<std::vector<std::pair<std::string, std::string>>> bases = {
+      {{"いまなんじ？", "今何時？"}},
+      {{"いま", "今"}, {"なんじ？", "何時？"}},
+      {{"いま", "今"}, {"なんじ", "何時"}, {"？", "？"}}};
+  // The first result of PostCorrect: the live display (suggestion: the
+  // greedy decode gated by the span's confidence; prediction: the beam
+  // gated by the beam's agreement).
+  auto shown = [&](ConversionRequest::RequestType type,
+                   const std::vector<std::pair<std::string, std::string>>&
+                       segments,
+                   const std::string& key) {
+    const ConversionRequest conversion = ConversionRequestBuilder()
+                                             .SetConfig(config::Config())
+                                             .SetRequest(request)
+                                             .SetRequestType(type)
+                                             .SetKey(key)
+                                             .Build();
+    prediction::Result mozc = NanjiBase(segments);
+    mozc.attributes |= converter::Attribute::REALTIME_TOP;
+    std::vector<prediction::Result> results = {mozc};
+    zenz->PostCorrect(conversion, results);
+    return results.empty() ? std::string("(none)") : results.front().value;
+  };
+  for (const auto type :
+       {ConversionRequest::SUGGESTION, ConversionRequest::PREDICTION}) {
+    zenz->SetLearnedBias(nullptr);
+    for (const auto& segments : bases) {
+      std::cout << "type " << type << " plain segments=" << segments.size()
+                << ": " << shown(type, segments, "いまなんじ？") << "\n";
+    }
+    zenz->SetLearnedBias(ImaBias("なんじ？"));
+    for (const auto& segments : bases) {
+      const std::string value = shown(type, segments, "いまなんじ？");
+      std::cout << "type " << type << " learned segments=" << segments.size()
+                << ": " << value << "\n";
+      EXPECT_EQ(value, "いま何時？") << type << " " << segments.size();
+    }
+    // Controls: the same entry on other input; another entry on this one
+    // (nothing learned applies: zenz's own, gated as before).
+    std::cout << "type " << type << " control いまから: "
+              << shown(type, {{"いまから", "今から"}}, "いまから") << "\n";
+    std::cout << "type " << type << " control ねこは: "
+              << shown(type, {{"ねこは", "猫は"}}, "ねこは") << "\n";
+    zenz->SetLearnedBias(NameBias("あゆみ", "歩"));
+    for (const auto& segments : bases) {
+      EXPECT_EQ(shown(type, segments, "いまなんじ？"), "今何時？") << type;
+    }
+  }
 }
 
 TEST(ZenzSupplementalModelTest, MozcSegments) {

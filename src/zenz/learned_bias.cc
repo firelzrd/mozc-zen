@@ -433,11 +433,19 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
   std::vector<Match> next;
   std::vector<size_t> pins;  // the ends of the surfaces this piece completes
   double pin_bonus = 0.0;
+  bool piece_learned = false;
   for (Match m : Candidates(top)) {
     const absl::string_view rest =
         absl::string_view(bias_->entries_[m.entry].surface).substr(m.written);
     // Kept while the surface goes on (one the output left is dropped).
     if (piece.empty() || rest.substr(0, piece.size()) != piece) continue;
+    // Written by the bias: it started the surface (the model's own choice
+    // was another token) or goes on with one it started.
+    if (m.forced || (m.written == 0 &&
+                     (bias_->entries_[m.entry].forced || top.empty() ||
+                      rest.substr(0, top.size()) != top))) {
+      piece_learned = true;
+    }
     if (piece.size() == rest.size()) {  // written to its end
       pins.push_back(m.end);
       pin_bonus = std::max(pin_bonus, m.bonus);
@@ -456,10 +464,14 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
   }
   matches_ = std::move(next);
   partial_.append(piece.data(), piece.size());
+  partial_learned_ = partial_learned_ || piece_learned;
   if (!Util::IsValidUtf8(partial_)) return;
   const std::string text = WithoutTags(partial_);
   partial_.clear();
+  const bool learned = partial_learned_;
+  partial_learned_ = false;
   if (text.empty()) return;
+  learned_chars_.resize(learned_chars_.size() + Util::CharsLen(text), learned);
   aligned_.Append(text);
   text_ += text;
   kana_bonus_ = 0.0;
