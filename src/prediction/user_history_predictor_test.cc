@@ -4439,6 +4439,34 @@ class PredictionOnlyHistoryTest : public UserHistoryPredictorTest {
                       kRevertId);
   }
 
+  // Commits a sentence of several segments in one go: as the model wrote it
+  // (`as_shown`) or as the user's choice.
+  void CommitSentence(
+      UserHistoryPredictor* predictor,
+      const std::vector<std::pair<std::string, std::string>>& segments,
+      bool as_shown, uint32_t revert_id = kRevertId) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest base =
+        as_shown
+            ? SetUpInputForPrediction(segments[0].first, &composer_,
+                                      &segments_proxy)
+            : SetUpInputForConversion(segments[0].first, &composer_,
+                                      &segments_proxy);
+    segments_proxy.AddCandidate(0, segments[0].second);
+    for (size_t i = 1; i < segments.size(); ++i) {
+      segments_proxy.AddSegment(segments[i].first);
+      segments_proxy.AddCandidate(i, segments[i].second);
+    }
+    std::vector<std::pair<std::string, std::string>> spans;
+    if (as_shown) spans = segments;
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetConversionRequestView(base)
+                                          .SetModelOutputAsShown(spans)
+                                          .Build();
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      revert_id);
+  }
+
   bool Predicts(UserHistoryPredictor* predictor, absl::string_view typed,
                 absl::string_view value) {
     SegmentsProxy segments_proxy;
@@ -4641,6 +4669,27 @@ TEST_F(PredictionOnlyHistoryTest, NormalHistoryIsKept) {
   for (int i = 0; i < 3; ++i) CommitAsShown(predictor, "いまから", "今から");
   EXPECT_TRUE(Converts(predictor, "わたしの", "私の"));
   EXPECT_TRUE(Predicts(predictor, "わたし", "私の"));
+}
+
+// Mozc Zen: a committed sentence is not an entry of its own, neither as the
+// user's choice nor as what the model wrote: its segments are, linked one to
+// the next. The Tab list is not filled with whole sentences, and nobody who
+// looks at the screen can read what the user usually types
+// (prediction_history.md section 2.3).
+TEST_F(PredictionOnlyHistoryTest, WholeSentenceIsNotAnEntryOfItsOwn) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  const std::vector<std::pair<std::string, std::string>> kSegments = {
+      {"たろうは", "太郎は"}, {"はなこに", "花子に"}, {"むずかしい", "難しい"}};
+  constexpr absl::string_view kWholeKey = "たろうははなこにむずかしい";
+  constexpr absl::string_view kWholeValue = "太郎は花子に難しい";
+
+  // The user chose every segment: the segments are entries, not the sentence.
+  CommitSentence(predictor, kSegments, /*as_shown=*/false);
+  EXPECT_TRUE(peer.storage_().Contains("たろうは", "太郎は"));
+  EXPECT_TRUE(peer.storage_().Contains("はなこに", "花子に"));
+  EXPECT_FALSE(peer.storage_().Contains(kWholeKey, kWholeValue));
+  EXPECT_FALSE(Predicts(predictor, "たろうははなこにむ", kWholeValue));
 }
 
 TEST_F(UserHistoryPredictorTest, JoinedSegmentsTestMobile) {
