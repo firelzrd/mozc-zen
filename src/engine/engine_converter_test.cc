@@ -1999,6 +1999,58 @@ TEST_F(EngineConverterTest, PredictIsNotCalledInPredictionState) {
   EXPECT_TRUE(converter.Predict(*composer_));
 }
 
+// Mozc Zen (prediction_history.md §2.3): a suggestion the model wrote as a
+// whole, taken as it is, is committed as shown (it is observed for
+// prediction, not learned); one that is not, or not wholly, is the user's
+// choice.
+TEST_F(EngineConverterTest, ASuggestionWrittenByTheModelIsCommittedAsShown) {
+  struct Case {
+    uint32_t attributes;
+    std::vector<bool> unwritten;
+    bool as_shown;
+  };
+  for (const Case& c :
+       {Case{converter::Attribute::SUPPLEMENTAL_MODEL, {}, true},
+        Case{converter::Attribute::SUPPLEMENTAL_MODEL, {false, true}, false},
+        Case{0, {}, false}}) {
+    auto mock_converter = std::make_shared<MockConverter>();
+    EngineConverter converter(mock_converter, request_, config_);
+    Segments segments;
+    {
+      Segment* segment = segments.add_segment();
+      segment->set_key(kChars_Mo);
+      converter::Candidate* candidate = segment->add_candidate();
+      candidate->value = kChars_Mozukusu;
+      candidate->key = kChars_Mozukusu;
+      candidate->content_key = kChars_Mozukusu;
+      candidate->attributes = c.attributes;
+      candidate->model_unwritten = c.unwritten;
+    }
+    composer_->Reset();
+    composer_->InsertCharacterPreedit(kChars_Mo);
+    EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+        .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+    ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+
+    EXPECT_CALL(*mock_converter, CommitSegmentValue(_, 0, 0))
+        .WillOnce(Return(true));
+    bool as_shown = false;
+    EXPECT_CALL(*mock_converter, FinishConversion(_, _))
+        .WillOnce([&](const ConversionRequest& request, Segments* segments) {
+          as_shown = request.IsModelOutputAsShown(kChars_Mozukusu,
+                                                  kChars_Mozukusu);
+          *segments = Segments();
+        });
+    size_t committed_key_size = 0;
+    converter.CommitSuggestionByIndex(0, *composer_,
+                                      Context::default_instance(),
+                                      &committed_key_size);
+    EXPECT_EQ(as_shown, c.as_shown)
+        << "attributes=" << c.attributes
+        << " unwritten=" << c.unwritten.size();
+  }
+}
+
 TEST_F(EngineConverterTest, CommitSuggestionByIndex) {
   auto mock_converter = std::make_shared<MockConverter>();
   EngineConverter converter(mock_converter, request_, config_);

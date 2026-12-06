@@ -84,12 +84,19 @@ class ZenLearningTest : public ::testing::Test {
  protected:
   ZenLearningTest() : pos_matcher_(data_manager_.GetPosMatcherData()) {}
 
+  // The corrections reported to Options::on_correction: (reading, original).
+  std::vector<std::pair<std::string, std::string>> corrected_;
+
   std::unique_ptr<ZenLearning> Make() {
     ZenLearning::Options options;
     // A test double of the dictionary's reading: 高校高校 does not read as
     // こうこう unless a test says it does.
     options.reads_as = [this](absl::string_view value, absl::string_view) {
       return value != "高校高校" || overgrown_ok_.load();
+    };
+    options.on_correction = [this](absl::string_view reading,
+                                   absl::string_view original) {
+      corrected_.emplace_back(std::string(reading), std::string(original));
     };
     options.dictionary_stamp = [this]() -> FileChangeCheck::Stamp {
       return stamp_.load();  // never none here
@@ -278,6 +285,29 @@ TEST_F(ZenLearningTest, ACommitsCorrectionsAreRecorded) {
   engine::CommitRecord unchanged = CorrectedCommit();
   unchanged.committed[0].surface = "機会を";
   EXPECT_EQ(learning->RecordCommit(Request(config_), unchanged), 0);
+}
+
+// Every correction detected is reported (what zenz wrote and was changed),
+// whether it is stored or not, so that the engine forgets it from Mozc's
+// history (prediction_history.md §2.4).
+TEST_F(ZenLearningTest, EveryCorrectionDetectedIsReported) {
+  auto learning = Make();
+  WaitForInstall(1);
+  learning->RecordCommit(Request(config_), CorrectedCommit());
+  EXPECT_THAT(corrected_, ::testing::ElementsAre(
+                              std::make_pair(std::string("きかいを"),
+                                             std::string("機会を"))));
+  // What was shown, committed as it was: nothing is reported.
+  corrected_.clear();
+  engine::CommitRecord unchanged = CorrectedCommit();
+  unchanged.committed[0].surface = "機会を";
+  learning->RecordCommit(Request(config_), unchanged);
+  EXPECT_TRUE(corrected_.empty());
+  // Nothing is detected where Mozc learns nothing.
+  config::Config incognito;
+  incognito.set_incognito_mode(true);
+  learning->RecordCommit(Request(incognito), CorrectedCommit());
+  EXPECT_TRUE(corrected_.empty());
 }
 
 TEST_F(ZenLearningTest, NoCommitDetectedWhereMozcLearnsNothing) {

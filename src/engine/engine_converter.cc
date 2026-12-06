@@ -1214,6 +1214,25 @@ void EngineConverter::CommitContext(const composer::Composer& composer,
   converter_->CommitContext(conversion_request);
 }
 
+void EngineConverter::SaveModelWrittenSuggestion() {
+  // The live conversion's commit has set its own.
+  if (!model_output_as_shown_.empty()) return;
+  if (segments_.conversion_segments_size() == 0) return;
+  const Segment& segment = segments_.conversion_segment(0);
+  const int index = GetCandidateIndexForConverter(0);
+  if (!segment.is_valid_index(index)) return;
+  const converter::Candidate& candidate = segment.candidate(index);
+  // Written by the model as a whole: what the user takes (a completion zenz
+  // wrote) is not their choice, but is remembered for prediction.
+  const std::vector<live::Writer> writer = Writers(candidate);
+  if (writer.empty() ||
+      std::find(writer.begin(), writer.end(), live::Writer::kOther) !=
+          writer.end()) {
+    return;
+  }
+  model_output_as_shown_.emplace_back(candidate.key, candidate.value);
+}
+
 bool EngineConverter::CommitSuggestionInternal(
     const composer::Composer& composer, const commands::Context& context,
     size_t* consumed_key_size) {
@@ -1252,6 +1271,7 @@ bool EngineConverter::CommitSuggestionInternal(
     DCHECK_GT(segments_.conversion_segments_size(), 0);
   } else {
     // Not partial suggestion so let's reset the state.
+    SaveModelWrittenSuggestion();
     if (!converter_->CommitSegmentValue(&segments_, 0,
                                         GetCandidateIndexForConverter(0))) {
       LOG(WARNING) << "CommitSegmentValue failed";

@@ -451,7 +451,20 @@ class UserHistoryPredictor : public PredictorInterface {
     // `revert_entry` is stored in the LRU cache.
     // entry.key/value() starts from the result.key/value[key/value_begin].
     std::vector<std::tuple<int32_t, int32_t, Entry>> entries;
+
+    // Fingerprints the commit put in the staging table (first sightings of
+    // what the model wrote); Revert() takes them out.
+    std::vector<uint64_t> staged_fps;
   };
+
+  // Mozc Zen (prediction_history.md §2.3): what the model wrote and the user
+  // committed unchanged is not a choice of the user, so it is not learned;
+  // it is only observed, for prediction (a prediction-only entry, after a
+  // second sighting). Observes `segment` (a span) if its reading is 2 to 16
+  // characters (a span, never a whole sentence).
+  void ObserveModelOutput(const SegmentForLearning& segment,
+                          uint64_t last_access_time,
+                          RevertEntries& revert_entries);
 
   void InsertHistory(const ConversionRequest& request,
                      const SegmentsForLearning& learning_segments,

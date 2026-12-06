@@ -272,11 +272,19 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
     g_zenz->SetDictionaries(g_user_dictionary, &(*modules)->GetDictionary());
     // What zenz learns from the user (zenz_learning.md): its file in the
     // profile; its tables go to the model in use and the ones to come.
+    // What zenz wrote and the user corrected is forgotten from the
+    // prediction-only part of Mozc's history (prediction_history.md §2.4).
+    ZenLearning::Options learning_options = ZenLearning::DefaultOptions();
+    learning_options.on_correction =
+        [history = &(*modules)->GetUserHistoryStorage()](
+            absl::string_view reading, absl::string_view original) {
+          history->PurgePredictionOnly(reading, original);
+        };
     g_zenz->SetLearning(std::make_unique<ZenLearning>(
         (*modules)->GetDictionary(), *g_user_dictionary,
         (*modules)->GetPosMatcher(),
         KanjiVariants((*modules)->GetSingleKanjiDictionary()),
-        ZenLearning::DefaultOptions(),
+        std::move(learning_options),
         [switcher = g_zenz](std::shared_ptr<const zenz::LearnedBias> bias) {
           switcher->SetLearnedBias(std::move(bias));
         }));

@@ -587,6 +587,9 @@ bool UserHistoryPredictor::ClearHistoryEntry(absl::string_view key,
   key = maybe_normalize_prefix_space(key, normalized_key);
   value = maybe_normalize_prefix_space(value, normalized_value);
 
+  // A span seen once (staged) is forgotten, too.
+  storage_.Unstage(UserHistoryStorage::Fingerprint(key, value));
+
   {
     // Finds the history entry that has the exactly same key and value and has
     // not been removed yet. If exists, remove it.
@@ -2226,6 +2229,17 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
   // (an incognito commit), see ConversionRequest::IsModelOutputAsShown().
   if (!learning_segments.conversion_segments.empty() &&
       AllModelOutputAsShown(request, learning_segments)) {
+    // Not learned, but observed for prediction (the spans only: no link
+    // from or to the history, nothing of the normal entries changes).
+    const uint64_t last_access_time = absl::ToUnixSeconds(Clock::GetAbslTime());
+    for (const SegmentForLearning& segment :
+         learning_segments.conversion_segments) {
+      ObserveModelOutput(segment, last_access_time, revert_entries);
+    }
+    if (!revert_entries.entries.empty() || !revert_entries.staged_fps.empty()) {
+      revert_entries.result = results.front();
+      revert_cache_.Insert(revert_id, std::move(revert_entries));
+    }
     return;
   }
 
@@ -2233,7 +2247,7 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
 
   MaybeRemoveUnselectedHistory(results, revert_entries);
 
-  if (!revert_entries.entries.empty()) {
+  if (!revert_entries.entries.empty() || !revert_entries.staged_fps.empty()) {
     revert_entries.result = results.front();
     revert_cache_.Insert(revert_id, std::move(revert_entries));
   }
@@ -2426,6 +2440,63 @@ void UserHistoryPredictor::InsertHistoryForHistorySegments(
   }
 }
 
+void UserHistoryPredictor::ObserveModelOutput(
+    const SegmentForLearning& segment, uint64_t last_access_time,
+    RevertEntries& revert_entries) {
+  // The span's reading is 2 to 16 characters.
+  constexpr size_t kMinObservedKeyLength = 2;
+  constexpr size_t kMaxObservedKeyLength = 16;
+
+  const absl::string_view key = absl::StripTrailingAsciiWhitespace(segment.key);
+  const absl::string_view value =
+      absl::StripTrailingAsciiWhitespace(segment.value);
+  if (!Util::IsValidUtf8(key) || !Util::IsValidUtf8(value) || key.empty() ||
+      value.empty() || key.size() > kMaxStringLength ||
+      value.size() > kMaxStringLength) {
+    return;
+  }
+  const size_t key_length = Util::CharsLen(key);
+  if (key_length < kMinObservedKeyLength ||
+      key_length > kMaxObservedKeyLength) {
+    return;
+  }
+  // The same as Insert(): not text that ends with a punctuation.
+  if (StartsWithValidLetter(value) && EndsWithPunctuation(value)) {
+    return;
+  }
+
+  const uint64_t fp = UserHistoryStorage::Fingerprint(key, value);
+  UserHistoryStorage::ObserveResult observed = storage_.Observe(fp);
+  switch (observed.outcome) {
+    case UserHistoryStorage::Observed::kIgnored:
+      return;
+    case UserHistoryStorage::Observed::kStaged:
+      revert_entries.staged_fps.push_back(fp);
+      return;
+    case UserHistoryStorage::Observed::kAdmitted:
+    case UserHistoryStorage::Observed::kRefreshed:
+      break;
+  }
+
+  Entry& entry = *observed.entry;
+  const bool admitted =
+      observed.outcome == UserHistoryStorage::Observed::kAdmitted;
+  if (admitted) {
+    entry.Clear();
+    entry.set_key(key);
+    entry.set_value(value);
+    entry.set_removed(false);
+  }
+  // A span the user deleted from the history stays deleted.
+  if (entry.removed()) return;
+
+  revert_entries.entries.emplace_back(segment.key_begin, segment.value_begin,
+                                      entry);
+  entry.set_last_access_time(last_access_time);
+  // The second sighting counts twice: the first one was staged.
+  entry.set_suggestion_freq(admitted ? 2 : entry.suggestion_freq() + 1);
+}
+
 void UserHistoryPredictor::InsertHistoryForConversionSegments(
     const ConversionRequest& request, uint64_t last_access_time,
     const SegmentsForLearning& learning_segments,
@@ -2480,6 +2551,7 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
     // zenz_learning.md), as it would put back what a correction took away
     // (今 of 今から for いま).
     if (request.IsModelOutputAsShown(segment.key, segment.value)) {
+      ObserveModelOutput(segment, last_access_time, revert_entries);
       prev_value = segment.value;
       continue;
     }
@@ -2571,6 +2643,10 @@ void UserHistoryPredictor::Revert(uint32_t revert_id) {
       // reverted entries.
       *committed_entry = revert_entry;
     }
+  }
+
+  for (const uint64_t fp : revert_entries.staged_fps) {
+    storage_.Unstage(fp);
   }
 
   // History entry may have the next_entry link.

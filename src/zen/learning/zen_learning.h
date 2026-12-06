@@ -87,6 +87,12 @@ class ZenLearning {
     // does not read as its reading is never learned nor used (§2). Empty:
     // the dictionary's words (zenz::DictionaryReads).
     zenz::ReadsAs reads_as;
+    // Called for every correction detected in a commit (what zenz wrote,
+    // `original`, was changed for `reading`), whether it is stored or not;
+    // empty: none. The engine forgets from Mozc's history what zenz wrote
+    // and the user rejected (prediction_history.md §2.4).
+    std::function<void(absl::string_view reading, absl::string_view original)>
+        on_correction;
   };
   // The engine's: user://zen_learning.db, and the modification times of
   // the user dictionary (user://user_dictionary.db) and of the profile's

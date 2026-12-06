@@ -148,6 +148,9 @@ int ZenLearning::RecordCommit(const ConversionRequest& request,
   if (!MayLearn(request)) return 0;
   int stored = 0;
   for (Correction& correction : DetectCorrections(record, dictionary_)) {
+    if (options_.on_correction) {
+      options_.on_correction(correction.reading, correction.original);
+    }
     if (Record(request, std::move(correction))) ++stored;
   }
   return stored;

@@ -427,6 +427,11 @@ class EngineConverter : public EngineConverterInterface,
   // Mozc Zen (zenz_learning.md §2): what the conversion shows first, as
   // what was shown before the user changed it (S0).
   void SaveShown();
+
+  // Mozc Zen (prediction_history.md §2.3): when the candidate to commit from
+  // the suggestions was written by the model as a whole, it is committed as
+  // shown (model_output_as_shown_): only observed for prediction, not learned.
+  void SaveModelWrittenSuggestion();
   // The spans committed of the conversion segments [begin, end) with the
   // candidates selected.
   std::vector<CommitRecord::Committed> CommittedSpans(size_t begin,

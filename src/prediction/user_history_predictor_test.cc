@@ -4405,6 +4405,139 @@ TEST_F(UserHistoryPredictorTest, ModelOutputAsShownIsNotLearned) {
   }
 }
 
+// Mozc Zen (prediction_history.md): what the model wrote and the user
+// committed unchanged is observed for prediction. The first sighting is only
+// staged, the second makes a prediction-only entry: shown by prediction, never
+// by conversion; what the user chooses is learned (and promoted).
+class PredictionOnlyHistoryTest : public UserHistoryPredictorTest {
+ protected:
+  // Commits (key, value) as the model wrote it, unchanged.
+  void CommitAsShown(UserHistoryPredictor* predictor, absl::string_view key,
+                     absl::string_view value, uint32_t revert_id = kRevertId) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest base =
+        SetUpInputForPrediction(key, &composer_, &segments_proxy);
+    segments_proxy.AddCandidate(0, value);
+    std::vector<std::pair<std::string, std::string>> spans;
+    spans.emplace_back(std::string(key), std::string(value));
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetConversionRequestView(base)
+                                          .SetModelOutputAsShown(spans)
+                                          .Build();
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      revert_id);
+  }
+
+  // Commits (key, value) as the user's choice.
+  void CommitChosen(UserHistoryPredictor* predictor, absl::string_view key,
+                    absl::string_view value) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest convreq =
+        SetUpInputForConversion(key, &composer_, &segments_proxy);
+    segments_proxy.AddCandidate(0, value);
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      kRevertId);
+  }
+
+  bool Predicts(UserHistoryPredictor* predictor, absl::string_view typed,
+                absl::string_view value) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest convreq =
+        SetUpInputForPrediction(typed, &composer_, &segments_proxy);
+    return FindCandidateByValue(value, predictor->Predict(convreq))
+        .has_value();
+  }
+
+  bool Converts(UserHistoryPredictor* predictor, absl::string_view key,
+                absl::string_view value) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest convreq =
+        SetUpInputForConversion(key, &composer_, &segments_proxy);
+    return FindCandidateByValue(value, predictor->Convert(convreq))
+        .has_value();
+  }
+};
+
+TEST_F(PredictionOnlyHistoryTest, ObservedAtTheSecondSighting) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  constexpr absl::string_view kKey = "いまから";
+  constexpr absl::string_view kValue = "今から";
+
+  CommitAsShown(predictor, kKey, kValue);
+  EXPECT_FALSE(Predicts(predictor, "いまか", kValue));
+
+  CommitAsShown(predictor, kKey, kValue);
+  // Shown by prediction, never by conversion.
+  EXPECT_TRUE(Predicts(predictor, "いまか", kValue));
+  EXPECT_FALSE(Converts(predictor, kKey, kValue));
+  // Not even its content word is learned.
+  EXPECT_FALSE(Predicts(predictor, "い", "今"));
+}
+
+TEST_F(PredictionOnlyHistoryTest, TheUsersChoicePromotesIt) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  constexpr absl::string_view kKey = "いまから";
+  constexpr absl::string_view kValue = "今から";
+
+  CommitAsShown(predictor, kKey, kValue);
+  CommitAsShown(predictor, kKey, kValue);
+  ASSERT_FALSE(Converts(predictor, kKey, kValue));
+
+  CommitChosen(predictor, kKey, kValue);
+  EXPECT_TRUE(Converts(predictor, kKey, kValue));
+  EXPECT_TRUE(Predicts(predictor, "いまか", kValue));
+}
+
+TEST_F(PredictionOnlyHistoryTest, ACorrectionForgetsIt) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  constexpr absl::string_view kKey = "いまから";
+  constexpr absl::string_view kValue = "今から";
+
+  CommitAsShown(predictor, kKey, kValue);
+  CommitAsShown(predictor, kKey, kValue);
+  ASSERT_TRUE(Predicts(predictor, "いまか", kValue));
+
+  // zenz wrote 今 for いま, the user corrected it.
+  peer.storage_().PurgePredictionOnly("いま", "今");
+  EXPECT_FALSE(Predicts(predictor, "いまか", kValue));
+}
+
+TEST_F(PredictionOnlyHistoryTest, ARevertedFirstSightingIsForgotten) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  constexpr absl::string_view kKey = "いまから";
+  constexpr absl::string_view kValue = "今から";
+
+  CommitAsShown(predictor, kKey, kValue, /*revert_id=*/7);
+  predictor->Revert(7);
+  // The first sighting was reverted: this one is the first again.
+  CommitAsShown(predictor, kKey, kValue);
+  EXPECT_FALSE(Predicts(predictor, "いまか", kValue));
+  CommitAsShown(predictor, kKey, kValue);
+  EXPECT_TRUE(Predicts(predictor, "いまか", kValue));
+}
+
+TEST_F(PredictionOnlyHistoryTest, OnlySpansAreObserved) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  // 18 characters of reading: a whole sentence, not a span.
+  constexpr absl::string_view kLongKey = "きょうはいいてんきですねあしたもあめ";
+  constexpr absl::string_view kLongValue = "今日はいい天気ですね明日も雨";
+  ASSERT_GT(Util::CharsLen(kLongKey), 16);
+  for (int i = 0; i < 3; ++i) CommitAsShown(predictor, kLongKey, kLongValue);
+  EXPECT_FALSE(Predicts(predictor, "きょうは", kLongValue));
+  // One character of reading.
+  for (int i = 0; i < 3; ++i) CommitAsShown(predictor, "き", "木");
+  EXPECT_FALSE(Predicts(predictor, "き", "木"));
+}
+
+TEST_F(PredictionOnlyHistoryTest, NormalHistoryIsKept) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  CommitChosen(predictor, "わたしの", "私の");
+  for (int i = 0; i < 3; ++i) CommitAsShown(predictor, "いまから", "今から");
+  EXPECT_TRUE(Converts(predictor, "わたしの", "私の"));
+  EXPECT_TRUE(Predicts(predictor, "わたし", "私の"));
+}
+
 TEST_F(UserHistoryPredictorTest, JoinedSegmentsTestMobile) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   request_test_util::FillMobileRequest(&request_);
