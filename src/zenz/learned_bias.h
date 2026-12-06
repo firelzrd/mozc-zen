@@ -199,11 +199,12 @@ class LearnedBias {
     // is allowed); else any.
     bool Fits(absl::string_view piece) const;
     bool pinned() const { return pinned_; }
-    // Per character of the output so far: whether a learned surface that
-    // the bias started wrote it (the model's most probable token, before
-    // any bonus, did not begin it, or it is a forced entry's), where the
-    // entry applied (its context matched; a conflicted entry won). The
-    // confidence of such a span is not the model's to judge (§6).
+    // Per character of the output so far: whether the bias wrote it, in a
+    // learned surface (the model's most probable token, before any bonus,
+    // was another than the one written: at the start of the surface or
+    // further in; or it is a forced entry's), where the entry applied (its
+    // context matched; a conflicted entry won). The confidence of such a
+    // span is not the model's to judge (§6).
     const std::vector<bool>& LearnedChars() const { return learned_chars_; }
     // The output's alignment to the reading, pinned (Fits is its CanAppend
     // after a pin).

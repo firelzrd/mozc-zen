@@ -467,11 +467,14 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
         absl::string_view(bias_->entries_[m.entry].surface).substr(m.written);
     // Kept while the surface goes on (one the output left is dropped).
     if (piece.empty() || rest.substr(0, piece.size()) != piece) continue;
-    // Written by the bias: it started the surface (the model's own choice
-    // was another token) or goes on with one it started.
-    if (m.forced || (m.written == 0 &&
-                     (bias_->entries_[m.entry].forced || top.empty() ||
-                      rest.substr(0, top.size()) != top))) {
+    // Written by the bias: it started the surface or goes on with one it
+    // started (the model's own choice was another token), or, further in,
+    // where the model's own choice was another token than the surface's
+    // (the model did not write 漢 of かな漢字変換: it would have gone on
+    // with 感), so that the model's confidence is not what its probability
+    // says (§6). Tokens the model would have written itself are not.
+    if (m.forced || bias_->entries_[m.entry].forced || top.empty() ||
+        rest.substr(0, top.size()) != top) {
       piece_learned = true;
     }
     if (piece.size() == rest.size()) {  // written to its end

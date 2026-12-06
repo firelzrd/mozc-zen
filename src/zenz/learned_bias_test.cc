@@ -304,6 +304,22 @@ TEST(LearnedBiasTest, CharactersTheBiasWroteAreMarked) {
   EXPECT_EQ(own.LearnedChars(), std::vector<bool>({false, false}));
 }
 
+TEST(LearnedBiasTest, ACharacterTheBiasChangedFurtherInIsMarkedToo) {
+  // かな漢字 learned for かなかんじ: the model writes かな itself, goes on
+  // with 感 and the bias writes 漢 (a character of it the model would not
+  // have written), then 字 is the model's own again. The span's confidence
+  // is not the model's to judge (§6) wherever the bias made a difference,
+  // not only where it started the surface.
+  LearnedBias::Tracker t(
+      Bias({Entry("かなかんじ", "かな漢字", LearnedKind::kOrthographic)}),
+      "かなかんじ");
+  t.Append("か", "か");
+  t.Append("な", "な");
+  t.Append("漢", "感");
+  t.Append("字", "字");
+  EXPECT_EQ(t.LearnedChars(), std::vector<bool>({false, false, true, false}));
+}
+
 // Conflicting corrections (ctx-learn): 今 -> いま at the end of a text, and
 // いま -> 今 before やってます.
 LearnedContext EndContext(std::string left = "") {
