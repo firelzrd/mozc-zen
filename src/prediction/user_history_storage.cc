@@ -386,6 +386,11 @@ void UserHistoryStorage::PurgePredictionOnly(
   if (!purge.empty() || unstaged) needs_sync_ = true;
 }
 
+bool UserHistoryStorage::IsPredictionOnlyEntry(uint64_t fp) const {
+  auto lock = AcquireUniqueLock();
+  return dic_->KindOf(fp) == storage::EntryKind::kPredictionOnly;
+}
+
 UserHistoryStorage::ConstEntrySnapshot UserHistoryStorage::LookupInternal(
     uint64_t fp, bool normal_only) const {
   auto lock = AcquireUniqueLock();

@@ -220,6 +220,7 @@ class UserHistoryStorage {
 
    private:
     friend class UserHistoryStorage;
+    friend class ChainView;
     explicit ConversionView(const UserHistoryStorage* absl_nonnull storage)
         : storage_(storage) {}
     const UserHistoryStorage* absl_nonnull storage_;
@@ -251,9 +252,46 @@ class UserHistoryStorage {
 
    private:
     friend class UserHistoryStorage;
+    friend class ChainView;
     explicit PredictionView(const UserHistoryStorage* absl_nonnull storage)
         : storage_(storage) {}
     const UserHistoryStorage* absl_nonnull storage_;
+  };
+
+  // The view that follows the links (Entry::next_entry_fps) from one entry to
+  // the next. Made from a ConversionView it sees the normal entries only, so
+  // a link to a prediction-only entry is a dead end for conversion; made from
+  // a PredictionView it sees both kinds. As there is no way from a
+  // ConversionView to a PredictionView, code that holds only a ConversionView
+  // cannot follow a link into the prediction-only entries.
+  class ChainView {
+   public:
+    // Implicit on purpose: the functions that follow links take a ChainView
+    // and the conversion path passes its ConversionView.
+    ChainView(const ConversionView& view)  // NOLINT(runtime/explicit)
+        : storage_(view.storage_), normal_only_(true) {}
+    ChainView(const PredictionView& view)  // NOLINT(runtime/explicit)
+        : storage_(view.storage_), normal_only_(false) {}
+
+    // The entry of `fp` if this view sees it. LRU order is not updated.
+    ConstEntrySnapshot Lookup(uint64_t fp) const {
+      return storage_->LookupInternal(fp, normal_only_);
+    }
+
+    // Accepts arbitrary `args`. Fingerprint(args) must be defined.
+    template <typename... Args>
+    ConstEntrySnapshot Lookup(Args&&... args) const {
+      return Lookup(Fingerprint(std::forward<Args>(args)...));
+    }
+
+    // Returns true if `fp` is a prediction-only entry that this view sees.
+    bool IsPredictionOnly(uint64_t fp) const {
+      return !normal_only_ && storage_->IsPredictionOnlyEntry(fp);
+    }
+
+   private:
+    const UserHistoryStorage* absl_nonnull storage_;
+    bool normal_only_;
   };
 
   ConversionView conversion_view() const { return ConversionView(this); }
@@ -305,6 +343,12 @@ class UserHistoryStorage {
   // fingerprint of (reading, surface). Normal entries are not touched.
   void PurgePredictionOnly(absl::string_view reading,
                            absl::string_view surface) const;
+
+  // Returns true if `fp` is a prediction-only entry. For the writers that
+  // decide where a link may be made: a normal entry never links to a
+  // prediction-only one (it would take a place of a link that conversion
+  // follows).
+  bool IsPredictionOnlyEntry(uint64_t fp) const;
 
   // Returns true if `fp` exists in the storage, in any kind.
   bool Contains(uint64_t fp) const;

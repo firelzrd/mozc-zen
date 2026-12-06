@@ -871,7 +871,7 @@ UserHistoryPredictor::Entry* absl_nonnull UserHistoryPredictor::AddEntry(
 
 UserHistoryPredictor::Entry* absl_nonnull
 UserHistoryPredictor::AddEntryWithNewKeyValue(
-    const ConversionRequest& request, const ConversionView& view,
+    const ConversionRequest& request, const ChainView& view,
     std::string key, std::string value,
     converter::InnerSegmentBoundarySpan inner_segment_boundary, Entry entry,
     EntryPriorityQueue& entry_queue) const {
@@ -889,13 +889,14 @@ UserHistoryPredictor::AddEntryWithNewKeyValue(
 }
 
 bool UserHistoryPredictor::GetKeyValueForExactAndRightPrefixMatch(
-    const ConversionRequest& request, const ConversionView& view,
+    const ConversionRequest& request, const ChainView& view,
     absl::string_view request_key,
     bool prefer_exact_match, const Entry& entry,
     const Entry*& result_last_entry, uint64_t& left_last_access_time,
     uint64_t& left_most_last_access_time, std::string& result_key,
     std::string& result_value,
-    converter::InnerSegmentBoundary& result_inner_segment_boundary) const {
+    converter::InnerSegmentBoundary& result_inner_segment_boundary,
+    bool& result_prediction_only) const {
   std::string key = entry.key();
   std::string value = entry.value();
   converter::InnerSegmentBoundaryBuilder inner_segment_boundary_builder;
@@ -968,6 +969,9 @@ bool UserHistoryPredictor::GetKeyValueForExactAndRightPrefixMatch(
       break;
     }
 
+    if (view.IsPredictionOnly(UserHistoryStorage::Fingerprint(*next_entry))) {
+      result_prediction_only = true;
+    }
     absl::StrAppend(&key, next_entry->key());
     absl::StrAppend(&value, next_entry->value());
     AppendInnerBoundary(request, inner_segment_boundary_builder, *next_entry);
@@ -1186,7 +1190,7 @@ bool UserHistoryPredictor::AllowLowFreqFullSentenceEntryMatch(
 }
 
 bool UserHistoryPredictor::LookupEntry(
-    const ConversionRequest& request, const ConversionView& view,
+    const ConversionRequest& request, const ChainView& view,
     absl::string_view request_key,
     absl::string_view key_base,
     const Trie<std::string>* absl_nullable key_expanded, const Entry& entry,
@@ -1195,6 +1199,9 @@ bool UserHistoryPredictor::LookupEntry(
   Entry* result = nullptr;
 
   const Entry* last_entry = nullptr;
+
+  // Mozc Zen: true when a prediction-only entry was joined to the result.
+  bool joined_prediction_only = false;
 
   // last_access_time of the left-closest content word.
   uint64_t left_last_access_time = 0;
@@ -1276,7 +1283,7 @@ bool UserHistoryPredictor::LookupEntry(
           GetKeyValueForExactAndRightPrefixMatch(
               request, view, request_key, prefer_exact_match, entry, last_entry,
               left_last_access_time, left_most_last_access_time, key, value,
-              inner_segment_boundary)) {
+              inner_segment_boundary, joined_prediction_only)) {
         result =
             AddEntryWithNewKeyValue(request, view, std::move(key), std::move(value),
                                     inner_segment_boundary, entry, entry_queue);
@@ -1307,7 +1314,7 @@ bool UserHistoryPredictor::LookupEntry(
                 request, view, request_key, prefer_exact_match, entry,
                 last_entry,
                 left_last_access_time, left_most_last_access_time, key, value,
-                inner_segment_boundary)) {
+                inner_segment_boundary, joined_prediction_only)) {
           result = AddEntryWithNewKeyValue(
               request, view, std::move(key), std::move(value),
               inner_segment_boundary,
@@ -1359,8 +1366,15 @@ bool UserHistoryPredictor::LookupEntry(
   // result with zero frequency is generated via revert operation.
   // zero frequency entry is suggested and the frequency is incremented
   // in Finish method.
+  // Mozc Zen: a result that joins a prediction-only entry ranks as one.
+  auto push_ranked = [&entry_queue](Entry* pushed, bool prediction_only) {
+    const bool was_prediction_only = entry_queue.prediction_only();
+    if (prediction_only) entry_queue.set_prediction_only(true);
+    entry_queue.Push(pushed);
+    entry_queue.set_prediction_only(was_prediction_only);
+  };
   if (!result->removed() && result->suggestion_freq() > 0) {
-    entry_queue.Push(result);
+    push_ranked(result, joined_prediction_only);
   }
 
   // For mobile or conversion mode, we don't generate joined result.
@@ -1417,7 +1431,10 @@ bool UserHistoryPredictor::LookupEntry(
           AddEntryWithNewKeyValue(request, view, std::move(key), std::move(value),
                                   inner_segment_boundary, *result, entry_queue);
       if (!result2->removed()) {
-        entry_queue.Push(result2);
+        push_ranked(result2,
+                    joined_prediction_only ||
+                        view.IsPredictionOnly(
+                            UserHistoryStorage::Fingerprint(*next_entry)));
       }
     }
   }
@@ -1638,8 +1655,12 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
 
   EntryPriorityQueue entry_queue;
 
-  // The context and the chains of entries are those of the normal entries.
+  // The context is that of the normal entries. The chains of entries (the
+  // links from an entry to the next) are followed through both kinds: a
+  // prediction-only entry has its links too, and a result that joins one ranks
+  // as a prediction-only entry.
   const ConversionView normal_view = view.normal();
+  const ChainView chain_view(view);
 
   auto scan = [&](uint64_t fp, const Entry& entry) {
     // already found enough entry_queue.
@@ -1655,7 +1676,7 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
 
     // Lookup key from elm_value and prev_entry.
     // If a new entry is found, the entry is pushed to the entry_queue.
-    if (LookupEntry(request, normal_view, request_key, base_key, expanded.get(),
+    if (LookupEntry(request, chain_view, request_key, base_key, expanded.get(),
                     entry, prev_entry, kDisableExactMatchOnly, entry_queue)) {
       return true;
     }
@@ -1680,7 +1701,7 @@ UserHistoryPredictor::CreateEntryQueueFromHistoryForPrediction(
       // Only apply when score > 0. When score < 0, we trigger literal-on-top
       // in dictionary predictor.
       if (c.score > 0.0 &&
-          LookupEntry(request, normal_view, c.correction, c.correction, nullptr,
+          LookupEntry(request, chain_view, c.correction, c.correction, nullptr,
                       entry, prev_entry, kDisableExactMatchOnly,
                       entry_queue)) {
         break;
@@ -2243,14 +2264,13 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
   // (an incognito commit), see ConversionRequest::IsModelOutputAsShown().
   if (!learning_segments.conversion_segments.empty() &&
       AllModelOutputAsShown(request, learning_segments)) {
-    // Not learned, but observed for prediction (the spans only: no link
-    // from or to the history, nothing of the normal entries changes).
-    const uint64_t last_access_time = absl::ToUnixSeconds(Clock::GetAbslTime());
-    for (const SegmentForLearning& segment :
-         learning_segments.conversion_segments) {
-      ObserveModelOutput(segment, last_access_time, revert_entries);
-    }
-    if (!revert_entries.entries.empty() || !revert_entries.staged_fps.empty()) {
+    // Not learned, but observed for prediction: the segments, the content
+    // words and the brackets, with the links from each segment to the next
+    // (InsertHistory does it for the segments the model wrote), all in the
+    // prediction-only entries. Nothing of the normal entries changes.
+    InsertHistory(request, learning_segments, revert_entries);
+    if (!revert_entries.entries.empty() || !revert_entries.staged_fps.empty() ||
+        revert_entries.history_entry.has_value()) {
       revert_entries.result = results.front();
       revert_cache_.Insert(revert_id, std::move(revert_entries));
     }
@@ -2427,6 +2447,18 @@ void UserHistoryPredictor::InsertHistoryForHistorySegments(
     return;
   }
 
+  // Mozc Zen: what the model wrote is no choice of the user. A normal entry
+  // does not link to it, and no normal entry is made for it after a space; a
+  // prediction-only entry (the model wrote the history segment, too) does link
+  // to it.
+  if (request.IsModelOutputAsShown(conversion_segment.key,
+                                   conversion_segment.value) &&
+      (learning_segments.has_space_prefix ||
+       !storage_.IsPredictionOnlyEntry(
+           LearningSegmentFingerprint(history_segment)))) {
+    return;
+  }
+
   revert_entries.history_entry = *history_entry;
 
   if (learning_segments.has_space_prefix) {
@@ -2455,23 +2487,53 @@ void UserHistoryPredictor::InsertHistoryForHistorySegments(
 }
 
 void UserHistoryPredictor::ObserveModelOutput(
-    const SegmentForLearning& segment, uint64_t last_access_time,
-    RevertEntries& revert_entries) {
-  // The span's reading is 2 to 16 characters.
+    const ConversionRequest& request, const SegmentForLearning& segment,
+    absl::Span<const uint64_t> next_fps, uint32_t entry_flags,
+    uint64_t last_access_time, RevertEntries& revert_entries) {
+  // The reading is 2 to 16 characters; an open bracket may be 1.
   constexpr size_t kMinObservedKeyLength = 2;
+  absl::string_view close_bracket;
+  const size_t min_key_length =
+      Util::IsOpenBracket(segment.key, &close_bracket) ? 1
+                                                       : kMinObservedKeyLength;
+
+  const bool has_content_kv = segment.content_key != segment.key &&
+                              segment.content_value != segment.value;
+  converter::InnerSegmentBoundary inner_segment_boundary;
+  if (has_content_kv) {
+    inner_segment_boundary = converter::BuildInnerSegmentBoundary(
+        {{segment.key.size(), segment.value.size(), segment.content_key.size(),
+          segment.content_value.size()}},
+        segment.key, segment.value);
+    // The content word alone, as Insert() does for the user's choice.
+    ObserveEntry(request, segment.key_begin, segment.value_begin,
+                 segment.content_key, segment.content_value, {}, {},
+                 entry_flags, kMinObservedKeyLength, last_access_time,
+                 revert_entries);
+  }
+  ObserveEntry(request, segment.key_begin, segment.value_begin, segment.key,
+               segment.value, inner_segment_boundary, next_fps, entry_flags,
+               min_key_length, last_access_time, revert_entries);
+}
+
+void UserHistoryPredictor::ObserveEntry(
+    const ConversionRequest& request, int32_t key_begin, int32_t value_begin,
+    absl::string_view key, absl::string_view value,
+    converter::InnerSegmentBoundarySpan inner_segment_boundary,
+    absl::Span<const uint64_t> next_fps, uint32_t entry_flags,
+    size_t min_key_length, uint64_t last_access_time,
+    RevertEntries& revert_entries) {
   constexpr size_t kMaxObservedKeyLength = 16;
 
-  const absl::string_view key = absl::StripTrailingAsciiWhitespace(segment.key);
-  const absl::string_view value =
-      absl::StripTrailingAsciiWhitespace(segment.value);
+  key = absl::StripTrailingAsciiWhitespace(key);
+  value = absl::StripTrailingAsciiWhitespace(value);
   if (!Util::IsValidUtf8(key) || !Util::IsValidUtf8(value) || key.empty() ||
       value.empty() || key.size() > kMaxStringLength ||
       value.size() > kMaxStringLength) {
     return;
   }
   const size_t key_length = Util::CharsLen(key);
-  if (key_length < kMinObservedKeyLength ||
-      key_length > kMaxObservedKeyLength) {
+  if (key_length < min_key_length || key_length > kMaxObservedKeyLength) {
     return;
   }
   // The same as Insert(): not text that ends with a punctuation.
@@ -2504,11 +2566,19 @@ void UserHistoryPredictor::ObserveModelOutput(
   // A span the user deleted from the history stays deleted.
   if (entry.removed()) return;
 
-  revert_entries.entries.emplace_back(segment.key_begin, segment.value_begin,
-                                      entry);
+  // The entry before the commit, as Revert() puts it back (without the
+  // links and the time made below).
+  revert_entries.entries.emplace_back(key_begin, value_begin, entry);
+  if (entry_flags != 0) {
+    entry.set_entry_flags(entry.entry_flags() | entry_flags);
+  }
+  MaybePopulateInnerSegmentBoundary(request, inner_segment_boundary, entry);
   entry.set_last_access_time(last_access_time);
   // The second sighting counts twice: the first one was staged.
   entry.set_suggestion_freq(admitted ? 2 : entry.suggestion_freq() + 1);
+  for (const uint64_t next_fp : next_fps) {
+    InsertNextEntry(next_fp, entry);
+  }
 }
 
 void UserHistoryPredictor::InsertHistoryForConversionSegments(
@@ -2554,16 +2624,6 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
       this_was_seen = false;
     }
 
-    // Mozc Zen: what the model showed and the user committed unchanged is
-    // not a choice of the user: nothing of it is learned (§0 of
-    // zenz_learning.md), as it would put back what a correction took away
-    // (今 of 今から for いま).
-    if (request.IsModelOutputAsShown(segment.key, segment.value)) {
-      ObserveModelOutput(segment, last_access_time, revert_entries);
-      prev_value = segment.value;
-      continue;
-    }
-
     const bool has_content_kv = segment.content_key != segment.key &&
                                 segment.content_value != segment.value;
 
@@ -2571,6 +2631,35 @@ void UserHistoryPredictor::InsertHistoryForConversionSegments(
         (Util::GetScriptType(prev_value) == Util::NUMBER)
             ? ENTRY_FLAG_LEFT_NUMBER
             : ENTRY_FLAG_NONE;
+
+    // Mozc Zen: what the model showed and the user committed unchanged is
+    // not a choice of the user: nothing of it is learned (§0 of
+    // zenz_learning.md), as it would put back what a correction took away
+    // (今 of 今から for いま). It is observed for prediction only, in the
+    // prediction-only entries, with the same links to the next segment.
+    if (request.IsModelOutputAsShown(segment.key, segment.value)) {
+      ObserveModelOutput(request, segment, next_fps_to_set, entry_flags,
+                         last_access_time, revert_entries);
+      absl::string_view close_key, close_value;
+      if (Util::IsOpenBracket(segment.key, &close_key) &&
+          Util::IsOpenBracket(segment.value, &close_value)) {
+        ObserveEntry(request, 0, 0, close_key, close_value, {}, {},
+                     ENTRY_FLAG_NONE, /*min_key_length=*/1, last_access_time,
+                     revert_entries);
+      }
+      prev_value = segment.value;
+      continue;
+    }
+
+    // A normal entry never links to what the model wrote: conversion cannot
+    // see it (the link would only take the place of one that it follows).
+    if (i + 1 < learning_segments.conversion_segments.size()) {
+      const SegmentForLearning& next_segment =
+          learning_segments.conversion_segments[i + 1];
+      if (request.IsModelOutputAsShown(next_segment.key, next_segment.value)) {
+        next_fps_to_set.clear();
+      }
+    }
 
     converter::InnerSegmentBoundary inner_segment_boundary;
     if (has_content_kv) {

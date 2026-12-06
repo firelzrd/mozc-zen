@@ -111,6 +111,7 @@ class UserHistoryPredictor : public PredictorInterface {
   using ConstEntrySnapshot = UserHistoryStorage::ConstEntrySnapshot;
   using ConversionView = UserHistoryStorage::ConversionView;
   using PredictionView = UserHistoryStorage::PredictionView;
+  using ChainView = UserHistoryStorage::ChainView;
 
   // This field is going to be serialized to storage.
   enum EntryFlag : uint32_t {
@@ -283,6 +284,7 @@ class UserHistoryPredictor : public PredictorInterface {
     void set_prediction_only(bool prediction_only) {
       prediction_only_ = prediction_only;
     }
+    bool prediction_only() const { return prediction_only_; }
 
     // How much lower, in the score (seconds of last_access_time), a result of
     // a prediction-only entry ranks: a normal entry used up to 3 days before
@@ -328,7 +330,7 @@ class UserHistoryPredictor : public PredictorInterface {
   // |request_key|. |prev_entry| is an optional field. If set nullptr, this
   // field is just ignored. This method adds a new result entry with score,
   // pair<score, entry>, to |entry_queue|.
-  bool LookupEntry(const ConversionRequest& request, const ConversionView& view,
+  bool LookupEntry(const ConversionRequest& request, const ChainView& view,
                    absl::string_view request_key, absl::string_view key_base,
                    const Trie<std::string>* absl_nullable key_expanded,
                    const Entry& entry, const Entry* absl_nullable prev_entry,
@@ -346,14 +348,17 @@ class UserHistoryPredictor : public PredictorInterface {
   // If exact match results exist, return them first when |prefer_exact_match|
   // is true.
   // TODO(taku): Cleanup the output args.
+  // Mozc Zen: |result_prediction_only| is set true when a prediction-only
+  // entry was joined (the result ranks as a prediction-only one).
   bool GetKeyValueForExactAndRightPrefixMatch(
-      const ConversionRequest& request, const ConversionView& view,
+      const ConversionRequest& request, const ChainView& view,
       absl::string_view request_key,
       bool prefer_exact_match, const Entry& entry,
       const Entry*& result_last_entry, uint64_t& left_last_access_time,
       uint64_t& left_most_last_access_time, std::string& result_key,
       std::string& result_value,
-      converter::InnerSegmentBoundary& result_inner_segment_boundary) const;
+      converter::InnerSegmentBoundary& result_inner_segment_boundary,
+      bool& result_prediction_only) const;
 
   // For the RIGHT_PREFIX match, we will generate a candidate with partially
   // matching prefixes using a realtime_decoder.
@@ -379,7 +384,7 @@ class UserHistoryPredictor : public PredictorInterface {
 
   // Adds the entry whose key and value are modified to a priority queue.
   Entry* absl_nonnull AddEntryWithNewKeyValue(
-      const ConversionRequest& request, const ConversionView& view,
+      const ConversionRequest& request, const ChainView& view,
       std::string key, std::string value,
       converter::InnerSegmentBoundarySpan inner_segment_boundary, Entry entry,
       EntryPriorityQueue& entry_queue) const;
@@ -474,9 +479,25 @@ class UserHistoryPredictor : public PredictorInterface {
   // it is only observed, for prediction (a prediction-only entry, after a
   // second sighting). Observes `segment` (a span) if its reading is 2 to 16
   // characters (a span, never a whole sentence).
-  void ObserveModelOutput(const SegmentForLearning& segment,
-                          uint64_t last_access_time,
+  // Mozc Zen: it is recorded as the user's choice is (the segment, its content
+  // word, and the links `next_fps` from it to the next segment, which are made
+  // only when the entry is made at the second sighting), but in the
+  // prediction-only entries.
+  void ObserveModelOutput(const ConversionRequest& request,
+                          const SegmentForLearning& segment,
+                          absl::Span<const uint64_t> next_fps,
+                          uint32_t entry_flags, uint64_t last_access_time,
                           RevertEntries& revert_entries);
+
+  // Observes the entry (key, value). Its reading must have `min_key_length` to
+  // 16 characters. Returns without a change when it cannot be observed.
+  void ObserveEntry(const ConversionRequest& request, int32_t key_begin,
+                    int32_t value_begin, absl::string_view key,
+                    absl::string_view value,
+                    converter::InnerSegmentBoundarySpan inner_segment_boundary,
+                    absl::Span<const uint64_t> next_fps, uint32_t entry_flags,
+                    size_t min_key_length, uint64_t last_access_time,
+                    RevertEntries& revert_entries);
 
   void InsertHistory(const ConversionRequest& request,
                      const SegmentsForLearning& learning_segments,
