@@ -93,6 +93,28 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "kinded_lru_cache",
+    hdrs = ["kinded_lru_cache.h"],
+    visibility = ["//prediction:__pkg__"],
+    deps = [
+        "@com_google_absl//absl/base:nullability",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/functional:function_ref",
+    ],
+)
+
+mozc_cc_test(
+    name = "kinded_lru_cache_test",
+    srcs = ["kinded_lru_cache_test.cc"],
+    deps = [
+        ":kinded_lru_cache",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/container:flat_hash_set",
+    ],
+)
+
+mozc_cc_library(
     name = "existence_filter",
     srcs = ["existence_filter.cc"],
     hdrs = ["existence_filter.h"],
