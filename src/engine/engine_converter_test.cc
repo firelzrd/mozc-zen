@@ -2328,9 +2328,7 @@ TEST_F(EngineConverterTest, LiveConversionShowsCandidateOfFullWidthKey) {
 // model, what is shown (Suggest) and what Space lists
 // (PredictForLiveConversion) are asked without the user history's results;
 // Tab's prediction (Predict), live conversion off, and live conversion
-// without a usable model are asked as before (these pass today and stay so).
-// The first is disabled until the converter sets the option (fails today:
-// it is never set).
+// without a usable model are asked as before.
 class UserHistoryOptionTest : public EngineConverterTest {
  protected:
   static Segments OneSegment() {
@@ -2344,7 +2342,7 @@ class UserHistoryOptionTest : public EngineConverterTest {
     return segments;
   }
 
-  enum class Action { kSuggest, kSpace, kTab };
+  enum class Action { kSuggest, kSpace, kTab, kTabAfterSuggest };
 
   // Whether the option was set in the request the action's prediction was
   // asked with (a converter of its own for each).
@@ -2384,6 +2382,13 @@ class UserHistoryOptionTest : public EngineConverterTest {
       case Action::kTab:
         EXPECT_TRUE(converter.Predict(*composer_));
         break;
+      case Action::kTabAfterSuggest:
+        // The suggestions shown while typing left the history out: Tab asks
+        // again (it would show them), with the history.
+        EXPECT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+        EXPECT_TRUE(converter.Predict(*composer_));
+        EXPECT_EQ(asked.size(), 2);
+        break;
     }
     EXPECT_FALSE(asked.empty());
     return !asked.empty() && asked.back();
@@ -2401,9 +2406,15 @@ class UserHistoryOptionTest : public EngineConverterTest {
 };
 
 TEST_F(UserHistoryOptionTest,
-       DISABLED_LiveConversionWithTheModelAsksWithoutTheUserHistory) {
+       LiveConversionWithTheModelAsksWithoutTheUserHistory) {
   EXPECT_EQ(AskedAll(/*live=*/true, /*model_loaded=*/true),
             std::vector<bool>({true, true, false}));
+}
+
+// Tab's list is the suggestions shown while typing, unless it asks again.
+TEST_F(UserHistoryOptionTest, TabAfterTheSuggestionAsksAgainWithTheHistory) {
+  EXPECT_FALSE(Asked(/*live=*/true, /*model_loaded=*/true,
+                     Action::kTabAfterSuggest));
 }
 
 TEST_F(UserHistoryOptionTest, WithoutLiveConversionTheHistoryStays) {

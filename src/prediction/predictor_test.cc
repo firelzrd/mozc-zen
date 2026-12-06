@@ -590,10 +590,9 @@ TEST_F(MixedDecodingPredictorTest, SameTextOfHistoryAndModelKeepsWhatWroteIt) {
 
 // Mozc Zen (zenz_learning.md §0): under live conversion with the model, the
 // user history's results are not mixed into what is shown and listed (the
-// request says so); Tab's prediction has them. Disabled until the predictor
-// reads the option (fails today: the history is asked and comes first).
+// request says so); Tab's prediction has them.
 TEST_F(MixedDecodingPredictorTest,
-       DISABLED_UserHistoryResultsAreLeftOutWhenTheRequestSaysSo) {
+       UserHistoryResultsAreLeftOutWhenTheRequestSaysSo) {
   auto predict = [&](bool exclude, ConversionRequest::RequestType type,
                      int expected_history_calls) {
     auto mock_dictionary_predictor = std::make_unique<MockPredictor>();

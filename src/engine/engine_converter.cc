@@ -816,6 +816,7 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   // Setup request based on the above two flags.
   options.use_actual_converter_for_realtime_conversion = true;
   options.is_keystroke_suggestion = true;
+  options.exclude_user_history_results = ModelDecidesLiveConversion();
   if (use_partial_composition) {
     // Auto partial suggestion should be activated only when we use all the
     // composition.
@@ -992,6 +993,18 @@ bool EngineConverter::Predict(const composer::Composer& composer,
   SetRequestType(ConversionRequest::PREDICTION, options);
   options.use_actual_converter_for_realtime_conversion = true;
   options.exact_key_only = exact_key_prediction_;
+  // Space's list under live conversion, not Tab's prediction.
+  options.exclude_user_history_results =
+      exact_key_prediction_ && ModelDecidesLiveConversion();
+  // Tab's list would be the suggestions shown while typing, which left the
+  // user history's results out under live conversion: it asks again, the
+  // same request as the keystroke's but with the history.
+  const bool asks_again = !exact_key_prediction_ && !CheckState(PREDICTION) &&
+                          ModelDecidesLiveConversion();
+  if (asks_again) {
+    previous_suggestions_.Clear();
+    options.is_keystroke_suggestion = true;
+  }
   const ConversionRequest conversion_request =
       ConversionRequestBuilder()
           .SetComposer(composer)
@@ -1020,6 +1033,10 @@ bool EngineConverter::Predict(const composer::Composer& composer,
       // So we can use it as the result of this prediction.
       ResetState();
       return false;
+    }
+    // As Suggest() keeps them: the list the expansion goes on from.
+    if (result && asks_again && segments_.conversion_segments_size() > 0) {
+      previous_suggestions_ = segments_.conversion_segment(0);
     }
   } else {
     converter_->PrependCandidates(conversion_request, previous_suggestions_,
@@ -2337,6 +2354,11 @@ void MaybeFillConfig(converter::Candidate::Command command,
   }
 }
 }  // namespace
+
+bool EngineConverter::ModelDecidesLiveConversion() const {
+  return request_->enable_live_conversion() &&
+         converter_->GetLoadedSupplementalModel() != nullptr;
+}
 
 const converter::Candidate* EngineConverter::GetLiveCandidate(
     const composer::Composer& composer, std::string* pending) const {

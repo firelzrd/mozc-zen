@@ -253,8 +253,13 @@ std::vector<Result> Predictor::PredictForMixedConversion(
     case ConversionRequest::PREDICTION:
       // Suggestion is triggered at every character insertion.
       // So here we should use slow predictors.
-      user_history_results =
-          user_history_predictor_->Predict(request_for_predict);
+      // Mozc Zen: live conversion with the model leaves the history's
+      // results out (zenz_learning.md §0): its learning is the conversion's
+      // only learner, and Tab's prediction still has the history.
+      if (!request.options().exclude_user_history_results) {
+        user_history_results =
+            user_history_predictor_->Predict(request_for_predict);
+      }
       dictionary_results = dictionary_predictor_->Predict(request_for_predict);
       break;
     case ConversionRequest::PARTIAL_SUGGESTION:

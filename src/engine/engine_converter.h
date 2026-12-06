@@ -282,6 +282,13 @@ class EngineConverter : public EngineConverterInterface,
   // Set while PredictForLiveConversion runs Predict().
   bool exact_key_prediction_ = false;
 
+  // Mozc Zen (zenz_learning.md §0): live conversion is on and the
+  // supplemental model is loaded, so what is shown and what Space lists is
+  // the model's, with its learning as the only conversion learner; the user
+  // history's results are left out of them. Without the model the history
+  // is the only learner and stays (the user may overrule this).
+  bool ModelDecidesLiveConversion() const;
+
   void CommitPreeditInternal(const composer::Composer& composer,
                              const commands::Context& context,
                              bool use_live_conversion, bool learn = true);
