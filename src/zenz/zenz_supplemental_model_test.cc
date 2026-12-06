@@ -42,6 +42,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
 #include "composer/composer.h"
@@ -192,9 +193,25 @@ prediction::Result AyumiBase(absl::string_view content_key) {
   return base;
 }
 
+// The zenz models to test with: MOZC_ZENZ_TEST_MODELS (paths separated by
+// ':'), else MOZC_ZENZ_TEST_MODEL. A learning test runs on every model in
+// use (xsmall and small): they differ in how sure they are.
+std::vector<std::string> TestModels() {
+  std::vector<std::string> models;
+  const char* many = std::getenv("MOZC_ZENZ_TEST_MODELS");
+  const char* one = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  std::string list = many != nullptr && *many != '\0' ? many
+                     : one != nullptr ? one : "";
+  for (absl::string_view path : absl::StrSplit(list, ':', absl::SkipEmpty())) {
+    models.emplace_back(path);
+  }
+  return models;
+}
+
 // A correction learned: 今 -> いま (nothing after it in the text typed so
 // far, or なんじ？ after it), where zenz would write 今.
-std::shared_ptr<const LearnedBias> ImaBias(std::string right) {
+std::shared_ptr<const LearnedBias> ImaBias(std::string right,
+                                           uint32_t count = 1) {
   LearnedEntry e;
   e.reading = "いま";
   e.original = "今";
@@ -204,6 +221,7 @@ std::shared_ptr<const LearnedBias> ImaBias(std::string right) {
   LearnedContext c;
   c.right = std::move(right);
   c.right_end = c.right.empty();
+  c.count = count;
   e.contexts.push_back(std::move(c));
   return std::make_shared<const LearnedBias>(std::vector<LearnedEntry>{e});
 }
@@ -225,11 +243,8 @@ prediction::Result NanjiBase(
 // With a real model: a learned span that zenz alone would not write is
 // shown as the learned entry made it, not given up for its reading by the
 // confidence gate (zenz_learning.md §6): 今何時？ corrected to いま何時？.
-TEST(ZenzSupplementalModelTest, ALearnedSpanSurvivesTheConfidenceGate) {
-  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
-  if (path == nullptr || *path == '\0') {
-    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
-  }
+void ALearnedSpanSurvivesTheConfidenceGate(const std::string& path) {
+  std::cout << "MODEL " << path << "\n";
   ZenzModel::Options model_options;
   model_options.n_threads = 4;
   auto zenz = ZenzSupplementalModel::CreateFromFile(
@@ -270,11 +285,8 @@ TEST(ZenzSupplementalModelTest, ALearnedSpanSurvivesTheConfidenceGate) {
 // confidence of its spans) of いまなんじ？ after 今何時？ was corrected to
 // いま何時？: Mozc's conversion as one segment or as several, the learned
 // span is shown, not its reading (いまなんじ？).
-TEST(ZenzSupplementalModelTest, ALearnedSpanIsShownByTheLiveDisplay) {
-  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
-  if (path == nullptr || *path == '\0') {
-    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
-  }
+void ALearnedSpanIsShownByTheLiveDisplay(const std::string& path) {
+  std::cout << "MODEL " << path << "\n";
   ZenzModel::Options model_options;
   model_options.n_threads = 4;
   auto zenz = ZenzSupplementalModel::CreateFromFile(
@@ -332,6 +344,161 @@ TEST(ZenzSupplementalModelTest, ALearnedSpanIsShownByTheLiveDisplay) {
     for (const auto& segments : bases) {
       EXPECT_EQ(shown(type, segments, "いまなんじ？"), "今何時？") << type;
     }
+  }
+}
+
+// With a real model: the live display of いまなんじ？ as the engine asks for
+// it: the query has the question mark half-width (?), the preedit shows it
+// full-width (？); the learned span is shown with it as without it.
+void ALearnedSpanIsShownBeforeAQuestionMark(const std::string& path) {
+  std::cout << "MODEL " << path << "\n";
+  ZenzModel::Options model_options;
+  model_options.n_threads = 4;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  commands::Request request;
+  request.set_enable_live_conversion(true);
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  struct Input {
+    const char* preedit;  // as shown
+    const char* query;    // as asked for
+    const char* mozc;     // Mozc's conversion of the query
+    const char* expected;
+  };
+  const Input inputs[] = {
+      {"いまなんじ", "いまなんじ", "今何時", "いま何時"},
+      {"いまなんじ？", "いまなんじ?", "今何時?", "いま何時？"},
+      {"いまなんじ？", "いまなんじ？", "今何時？", "いま何時？"},
+  };
+  zenz->SetLearnedBias(ImaBias("なんじ？"));
+  for (const auto type :
+       {ConversionRequest::SUGGESTION, ConversionRequest::PREDICTION}) {
+    for (const Input& in : inputs) {
+      composer::Composer composer;
+      composer.InsertCharacterPreedit(in.preedit);
+      const ConversionRequest conversion = ConversionRequestBuilder()
+                                               .SetComposerData(
+                                                   composer.CreateComposerData())
+                                               .SetConfig(config::Config())
+                                               .SetRequest(request)
+                                               .SetRequestType(type)
+                                               .SetKey(in.query)
+                                               .Build();
+      prediction::Result mozc = NanjiBase({{in.query, in.mozc}});
+      mozc.attributes |= converter::Attribute::REALTIME_TOP;
+      std::vector<prediction::Result> results = {mozc};
+      zenz->PostCorrect(conversion, results);
+      ASSERT_FALSE(results.empty());
+      std::cout << "type " << type << " " << in.query << ": "
+                << results.front().value << " (" << results.size() << ")\n";
+      EXPECT_EQ(results.front().value, in.expected) << type << " " << in.query;
+    }
+  }
+}
+
+TEST(ZenzSupplementalModelTest, ALearnedSpanSurvivesTheConfidenceGate) {
+  const std::vector<std::string> models = TestModels();
+  if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";
+  for (const std::string& model : models) {
+    SCOPED_TRACE(model);
+    ALearnedSpanSurvivesTheConfidenceGate(model);
+  }
+}
+
+TEST(ZenzSupplementalModelTest, ALearnedSpanIsShownByTheLiveDisplay) {
+  const std::vector<std::string> models = TestModels();
+  if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";
+  for (const std::string& model : models) {
+    SCOPED_TRACE(model);
+    ALearnedSpanIsShownByTheLiveDisplay(model);
+  }
+}
+
+TEST(ZenzSupplementalModelTest, ALearnedSpanIsShownBeforeAQuestionMark) {
+  const std::vector<std::string> models = TestModels();
+  if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";
+  for (const std::string& model : models) {
+    SCOPED_TRACE(model);
+    ALearnedSpanIsShownBeforeAQuestionMark(model);
+  }
+}
+
+// With a real model: the conflict of the user's corrections of いま (今 ->
+// いま at the end and before なんじ？, いま -> 今 before やってます): each
+// is shown where it was made, in the live display, and いまから is zenz's.
+void ConflictingCorrectionsOfIma(const std::string& path) {
+  std::cout << "MODEL " << path << "\n";
+  ZenzModel::Options model_options;
+  model_options.n_threads = 4;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  LearnedEntry to_kana;
+  to_kana.reading = "いま";
+  to_kana.original = "今";
+  to_kana.surface = "いま";
+  to_kana.kind = LearnedKind::kOrthographic;
+  to_kana.triggered = true;
+  LearnedContext end;
+  end.right_end = true;
+  LearnedContext nanji;
+  nanji.right = "なんじ？";
+  to_kana.contexts = {end, nanji};
+  LearnedEntry to_kanji;
+  to_kanji.reading = "いま";
+  to_kanji.original = "いま";
+  to_kanji.surface = "今";
+  to_kanji.kind = LearnedKind::kOrthographic;
+  to_kanji.triggered = true;
+  LearnedContext yatte;
+  yatte.right = "やってます";
+  to_kanji.contexts = {yatte};
+  zenz->SetLearnedBias(std::make_shared<const LearnedBias>(
+      std::vector<LearnedEntry>{to_kana, to_kanji}));
+  commands::Request request;
+  request.set_enable_live_conversion(true);
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  struct Case {
+    const char* query;
+    const char* mozc;
+    const char* expected;
+  };
+  const Case cases[] = {
+      {"いま", "今", "いま"},
+      {"いまなんじ？", "今何時？", "いま何時？"},
+      {"いまやってます", "今やってます", "今やってます"},
+      {"いまから", "今から", "今から"},
+  };
+  for (const Case& c : cases) {
+    const ConversionRequest conversion =
+        ConversionRequestBuilder()
+            .SetConfig(config::Config())
+            .SetRequest(request)
+            .SetRequestType(ConversionRequest::SUGGESTION)
+            .SetKey(c.query)
+            .Build();
+    prediction::Result mozc = NanjiBase({{c.query, c.mozc}});
+    mozc.attributes |= converter::Attribute::REALTIME_TOP;
+    std::vector<prediction::Result> results = {mozc};
+    zenz->PostCorrect(conversion, results);
+    ASSERT_FALSE(results.empty());
+    std::cout << "conflict " << c.query << ": " << results.front().value
+              << "\n";
+    EXPECT_EQ(results.front().value, c.expected) << c.query;
+  }
+}
+
+TEST(ZenzSupplementalModelTest, ConflictingCorrectionsOfImaAreShownWhereMade) {
+  const std::vector<std::string> models = TestModels();
+  if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";
+  for (const std::string& model : models) {
+    SCOPED_TRACE(model);
+    ConflictingCorrectionsOfIma(model);
   }
 }
 

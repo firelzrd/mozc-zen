@@ -222,6 +222,39 @@ TEST(LearnedBiasTest, StartsWhereTheReadingStartsAndFollowsTheSurface) {
   EXPECT_EQ(Targets(t), Strings{});
 }
 
+TEST(LearnedBiasTest, TheKanaAfterASurfaceArePushedOnlyAfterANameOrAWord) {
+  // After a name (歩), the kana of the reading (ちゃん) get the bonus, so a
+  // kanji is not written after it (歩美ちゃん).
+  LearnedBias::Tracker name(Bias({Name("あゆみ", "歩")}), "あゆみちゃん");
+  name.Append("歩", "");
+  EXPECT_EQ(Targets(name), Strings{"ちゃん:300"});
+  // After a spelling (今 -> いま), not: the next word may well be a kanji
+  // one (いま何時: いまなんじ was written).
+  LearnedBias::Tracker spelling(
+      Bias({Entry("いま", "いま", LearnedKind::kOrthographic, {}, "今")}),
+      "いまなんじ");
+  spelling.Append("い", "今");
+  spelling.Append("ま", "");
+  EXPECT_EQ(Targets(spelling), Strings{});
+}
+
+TEST(LearnedBiasTest, CharactersTheBiasWroteAreMarked) {
+  LearnedBias::Tracker t(
+      Bias({Entry("いま", "いま", LearnedKind::kOrthographic, {}, "今")}),
+      "いまなんじ");
+  t.Append("い", "今");  // the model's own choice was 今: the bias wrote い
+  t.Append("ま", "");
+  t.Append("何", "何");  // the model's own
+  t.Append("時", "");
+  EXPECT_EQ(t.LearnedChars(), std::vector<bool>({true, true, false, false}));
+  // The model's own choice, where it is what the entry says: not marked.
+  LearnedBias::Tracker own(
+      Bias({Entry("いま", "いま", LearnedKind::kOrthographic, {}, "今")}),
+      "いま");
+  own.Append("いま", "いま");
+  EXPECT_EQ(own.LearnedChars(), std::vector<bool>({false, false}));
+}
+
 // Conflicting corrections (ctx-learn): 今 -> いま at the end of a text, and
 // いま -> 今 before やってます.
 LearnedContext EndContext(std::string left = "") {

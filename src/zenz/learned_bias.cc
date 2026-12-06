@@ -433,6 +433,7 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
   std::vector<Match> next;
   std::vector<size_t> pins;  // the ends of the surfaces this piece completes
   double pin_bonus = 0.0;
+  bool pin_kana = false;  // a name or a dictionary word completes here
   bool piece_learned = false;
   for (Match m : Candidates(top)) {
     const absl::string_view rest =
@@ -449,6 +450,9 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
     if (piece.size() == rest.size()) {  // written to its end
       pins.push_back(m.end);
       pin_bonus = std::max(pin_bonus, m.bonus);
+      pin_kana = pin_kana ||
+                 bias_->entries_[m.entry].kind == LearnedKind::kName ||
+                 bias_->entries_[m.entry].kind == LearnedKind::kDictionary;
       if (!Written(m.entry, m.start)) written_.emplace_back(m.entry, m.start);
       continue;
     }
@@ -482,7 +486,11 @@ void LearnedBias::Tracker::Append(absl::string_view piece,
     const std::vector<size_t> ends = aligned_.Ends();
     if (ends.size() == 1 && ends[0] < plan_->offsets.size() - 1) {
       kana_from_ = ends[0];
-      kana_bonus_ = pin_bonus;
+      // Only after a name or a dictionary word, which a kanji may follow
+      // wrongly (歩美ちゃん for あゆみちゃん); after a spelling or a
+      // homophone the kana would push the next word out of its kanji
+      // (いま何時 written いまなんじ, zenz_learning.md §6).
+      kana_bonus_ = pin_kana ? pin_bonus : 0.0;
     }
   }
 }
