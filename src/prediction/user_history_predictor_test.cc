@@ -4428,6 +4428,32 @@ class PredictionOnlyHistoryTest : public UserHistoryPredictorTest {
                       revert_id);
   }
 
+  // Commits a sentence of two spans as the model wrote it, unchanged: one
+  // result with two inner segments, as the live conversion commits it.
+  void CommitSentenceAsShown(UserHistoryPredictor* predictor,
+                             absl::string_view key1, absl::string_view value1,
+                             absl::string_view key2, absl::string_view value2) {
+    SegmentsProxy segments_proxy;
+    const std::string key = absl::StrCat(key1, key2);
+    const std::string value = absl::StrCat(value1, value2);
+    const ConversionRequest base =
+        SetUpInputForPrediction(key, &composer_, &segments_proxy);
+    segments_proxy.AddCandidate(0, value);
+    segments_proxy.PushBackInnerSegmentBoundary(
+        0, 0, key1.size(), value1.size(), key1.size(), value1.size());
+    segments_proxy.PushBackInnerSegmentBoundary(
+        0, 0, key2.size(), value2.size(), key2.size(), value2.size());
+    std::vector<std::pair<std::string, std::string>> spans;
+    spans.emplace_back(std::string(key1), std::string(value1));
+    spans.emplace_back(std::string(key2), std::string(value2));
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetConversionRequestView(base)
+                                          .SetModelOutputAsShown(spans)
+                                          .Build();
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      kRevertId);
+  }
+
   // Commits (key, value) as the user's choice.
   void CommitChosen(UserHistoryPredictor* predictor, absl::string_view key,
                     absl::string_view value) {
@@ -4517,15 +4543,49 @@ TEST_F(PredictionOnlyHistoryTest, ARevertedFirstSightingIsForgotten) {
   EXPECT_TRUE(Predicts(predictor, "いまか", kValue));
 }
 
-TEST_F(PredictionOnlyHistoryTest, OnlySpansAreObserved) {
+// The sentence the user commits as it was shown is what the user types the
+// head of and wants completed: it is observed as a whole, not only by its
+// spans (a real commit of the live conversion has several spans).
+TEST_F(PredictionOnlyHistoryTest, TheSentenceAsAWholeIsObserved) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
-  // 18 characters of reading: a whole sentence, not a span.
+  constexpr absl::string_view kSentence = "今日はいい天気ですね";
+
+  CommitSentenceAsShown(predictor, "きょうは", "今日は", "いいてんきですね",
+                        "いい天気ですね");
+  EXPECT_FALSE(Predicts(predictor, "きょうは", kSentence));
+
+  CommitSentenceAsShown(predictor, "きょうは", "今日は", "いいてんきですね",
+                        "いい天気ですね");
+  EXPECT_TRUE(Predicts(predictor, "きょうは", kSentence));
+  EXPECT_TRUE(Predicts(predictor, "きょうはいいてん", kSentence));
+  // Never by conversion.
+  EXPECT_FALSE(Converts(predictor, "きょうはいいてんきですね", kSentence));
+}
+
+TEST_F(PredictionOnlyHistoryTest, ACorrectionForgetsTheSentenceToo) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  constexpr absl::string_view kSentence = "今日はいい天気ですね";
+  for (int i = 0; i < 2; ++i) {
+    CommitSentenceAsShown(predictor, "きょうは", "今日は", "いいてんきですね",
+                          "いい天気ですね");
+  }
+  ASSERT_TRUE(Predicts(predictor, "きょうは", kSentence));
+  peer.storage_().PurgePredictionOnly("きょう", "今日");
+  EXPECT_FALSE(Predicts(predictor, "きょうは", kSentence));
+}
+
+TEST_F(PredictionOnlyHistoryTest, ALongSentenceAndShortSpans) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  // 18 characters of reading: no span, but a sentence as a whole.
   constexpr absl::string_view kLongKey = "きょうはいいてんきですねあしたもあめ";
   constexpr absl::string_view kLongValue = "今日はいい天気ですね明日も雨";
   ASSERT_GT(Util::CharsLen(kLongKey), 16);
-  for (int i = 0; i < 3; ++i) CommitAsShown(predictor, kLongKey, kLongValue);
+  CommitAsShown(predictor, kLongKey, kLongValue);
   EXPECT_FALSE(Predicts(predictor, "きょうは", kLongValue));
-  // One character of reading.
+  CommitAsShown(predictor, kLongKey, kLongValue);
+  EXPECT_TRUE(Predicts(predictor, "きょうは", kLongValue));
+  // One character of reading is neither.
   for (int i = 0; i < 3; ++i) CommitAsShown(predictor, "き", "木");
   EXPECT_FALSE(Predicts(predictor, "き", "木"));
 }
