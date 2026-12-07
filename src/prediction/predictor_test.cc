@@ -588,9 +588,9 @@ TEST_F(MixedDecodingPredictorTest, SameTextOfHistoryAndModelKeepsWhatWroteIt) {
                converter::Attribute::SUPPLEMENTAL_MODEL);
 }
 
-// Mozc Zen (zenz_learning.md §0): under live conversion with the model, the
-// user history's results are not mixed into what is shown and listed (the
-// request says so); Tab's prediction has them.
+// Mozc Zen (zenz_learning.md §0): under live conversion with the model,
+// Space's list is made without the user history's results (the request says
+// so); what is typed and Tab's prediction have them (the test below).
 TEST_F(MixedDecodingPredictorTest,
        UserHistoryResultsAreLeftOutWhenTheRequestSaysSo) {
   auto predict = [&](bool exclude, ConversionRequest::RequestType type,
@@ -625,22 +625,21 @@ TEST_F(MixedDecodingPredictorTest,
     }
     return values;
   };
-  // The display (SUGGESTION and, in mixed conversion, PREDICTION) and Space.
+  // Space (and the requests that ask for it).
   EXPECT_EQ(predict(true, ConversionRequest::SUGGESTION, 0),
             std::vector<std::string>({"あずにゃん"}));
   EXPECT_EQ(predict(true, ConversionRequest::PREDICTION, 0),
             std::vector<std::string>({"あずにゃん"}));
-  // Tab's prediction: the history first, as before.
+  // Not asked to leave it out (nor to put the display first): the history
+  // first, as before.
   EXPECT_EQ(predict(false, ConversionRequest::PREDICTION, 1),
             std::vector<std::string>({"アズニャン", "あずにゃん"}));
 }
 
 // Mozc Zen (zenz_learning.md §0): the list shown while typing and Tab's list
 // have the user history's results, and the first result, the one live
-// conversion shows, is the first one that is not from the history. Disabled
-// until the predictor reads the option (fails today: the history is first).
-TEST_F(MixedDecodingPredictorTest,
-       DISABLED_LiveDisplayFirstKeepsTheHistoryAfterIt) {
+// conversion shows, is the first one that is not from the history.
+TEST_F(MixedDecodingPredictorTest, LiveDisplayFirstKeepsTheHistoryAfterIt) {
   auto predict = [&](bool live_display_first,
                      ConversionRequest::RequestType type,
                      std::vector<Result> history_results) {

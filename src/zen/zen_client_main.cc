@@ -450,8 +450,23 @@ int main(int argc, char** argv) {
               std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now() - t0)
                   .count();
+          const Output refreshed = refresh();
           std::cout << "    refreshed +" << since << "ms preedit=["
-                    << Preedit(refresh(), "") << "]\n";
+                    << Preedit(refreshed, "") << "]";
+          if (refreshed.has_candidate_window()) {
+            // What is on screen after the background result: the list Tab
+            // goes on from.
+            std::cout << " candidates="
+                      << mozc::commands::Category_Name(
+                             refreshed.candidate_window().category())
+                      << "(" << refreshed.candidate_window().size() << ") [";
+            for (const auto& c : refreshed.candidate_window().candidate()) {
+              if (c.index() >= 6) break;
+              std::cout << c.value() << " ";
+            }
+            std::cout << "]";
+          }
+          std::cout << "\n";
           lock.lock();
         }
       }

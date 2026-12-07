@@ -354,6 +354,7 @@ std::vector<Result> Predictor::MixCandidates(
     result.attributes |= converter::Attribute::NO_DELETABLE;
   }
 
+  const size_t user_history_size = user_history_results.size();
   std::vector<Result> results;
   absl::c_move(user_history_results, std::back_inserter(results));
   absl::c_move(dictionary_results, std::back_inserter(results));
@@ -377,6 +378,17 @@ std::vector<Result> Predictor::MixCandidates(
       results[i].applied = results[j].applied;
       break;
     }
+  }
+
+  // Mozc Zen: the first result is what live conversion shows, so it is the
+  // first one that does not come from the user history: what the model
+  // writes, with the learning that corrected it, is not replaced by an entry
+  // of the history (zenz_learning.md §0). The history's results keep their
+  // order after it, in the list shown while typing and in Tab's alike.
+  if (request.options().live_display_first && user_history_size > 0 &&
+      user_history_size < results.size()) {
+    std::rotate(results.begin(), results.begin() + user_history_size,
+                results.begin() + user_history_size + 1);
   }
 
   DemoteWeakUserHistory(request, absl::MakeSpan(results));

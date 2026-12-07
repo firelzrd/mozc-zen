@@ -2374,10 +2374,10 @@ TEST_F(EngineConverterTest, LiveConversionShowsCandidateOfFullWidthKey) {
 }
 
 // Mozc Zen (zenz_learning.md §0): with live conversion and the supplemental
-// model, what is shown (Suggest) and what Space lists
-// (PredictForLiveConversion) are asked without the user history's results;
-// Tab's prediction (Predict), live conversion off, and live conversion
-// without a usable model are asked as before.
+// model, what Space lists (PredictForLiveConversion) is asked without the
+// user history's results; what is typed (Suggest) and Tab's prediction
+// (Predict) have them (LiveDisplayOptionTest below), live conversion off, and
+// live conversion without a usable model are asked as before.
 class UserHistoryOptionTest : public EngineConverterTest {
  protected:
   static Segments OneSegment() {
@@ -2391,7 +2391,7 @@ class UserHistoryOptionTest : public EngineConverterTest {
     return segments;
   }
 
-  enum class Action { kSuggest, kSpace, kTab, kTabAfterSuggest };
+  enum class Action { kSuggest, kSpace, kTab };
 
   // Whether the option was set in the request the action's prediction was
   // asked with (a converter of its own for each).
@@ -2431,13 +2431,6 @@ class UserHistoryOptionTest : public EngineConverterTest {
       case Action::kTab:
         EXPECT_TRUE(converter.Predict(*composer_));
         break;
-      case Action::kTabAfterSuggest:
-        // The suggestions shown while typing left the history out: Tab asks
-        // again (it would show them), with the history.
-        EXPECT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
-        EXPECT_TRUE(converter.Predict(*composer_));
-        EXPECT_EQ(asked.size(), 2);
-        break;
     }
     EXPECT_FALSE(asked.empty());
     return !asked.empty() && asked.back();
@@ -2454,16 +2447,10 @@ class UserHistoryOptionTest : public EngineConverterTest {
   }
 };
 
-TEST_F(UserHistoryOptionTest,
-       LiveConversionWithTheModelAsksWithoutTheUserHistory) {
+// Only Space's list leaves the history out.
+TEST_F(UserHistoryOptionTest, LiveConversionWithTheModelSpaceAsksWithoutIt) {
   EXPECT_EQ(AskedAll(/*live=*/true, /*model_loaded=*/true),
-            std::vector<bool>({true, true, false}));
-}
-
-// Tab's list is the suggestions shown while typing, unless it asks again.
-TEST_F(UserHistoryOptionTest, TabAfterTheSuggestionAsksAgainWithTheHistory) {
-  EXPECT_FALSE(Asked(/*live=*/true, /*model_loaded=*/true,
-                     Action::kTabAfterSuggest));
+            std::vector<bool>({false, true, false}));
 }
 
 TEST_F(UserHistoryOptionTest, WithoutLiveConversionTheHistoryStays) {
@@ -2541,20 +2528,20 @@ class LiveDisplayOptionTest : public UserHistoryOptionTest {
 };
 
 TEST_F(LiveDisplayOptionTest,
-       DISABLED_TheKeystrokeAsksWithTheHistoryAndTheDisplayFirst) {
+       TheKeystrokeAsksWithTheHistoryAndTheDisplayFirst) {
   EXPECT_EQ(Asks(true, true, {Action::kSuggest}),
             std::vector<Ask>({{false, true}}));
 }
 
 // Tab after the suggestions: their list, asked for nothing again.
-TEST_F(LiveDisplayOptionTest, DISABLED_TabGoesOnFromTheSuggestions) {
+TEST_F(LiveDisplayOptionTest, TabGoesOnFromTheSuggestions) {
   EXPECT_EQ(Asks(true, true, {Action::kSuggest, Action::kTab}),
             std::vector<Ask>({{false, true}}));
 }
 
 // Tab without suggestions to go on from.
 TEST_F(LiveDisplayOptionTest,
-       DISABLED_TabAloneAsksWithTheHistoryAndTheDisplayFirst) {
+       TabAloneAsksWithTheHistoryAndTheDisplayFirst) {
   EXPECT_EQ(Asks(true, true, {Action::kTab}),
             std::vector<Ask>({{false, true}}));
 }

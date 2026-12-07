@@ -283,10 +283,12 @@ class EngineConverter : public EngineConverterInterface,
   bool exact_key_prediction_ = false;
 
   // Mozc Zen (zenz_learning.md §0): live conversion is on and the
-  // supplemental model is loaded, so what is shown and what Space lists is
-  // the model's, with its learning as the only conversion learner; the user
-  // history's results are left out of them. Without the model the history
-  // is the only learner and stays (the user may overrule this).
+  // supplemental model is loaded, so what is shown is the model's, with its
+  // learning as the only conversion learner: the first result of what is
+  // typed and of Tab's prediction is not an entry of the user history (which
+  // stays in the list after it), and Space's list leaves the history out.
+  // Without the model the history is the only learner and stays (the user
+  // may overrule this).
   bool ModelDecidesLiveConversion() const;
 
   // Commits the segments to Mozc's learning (Converter::FinishConversion).

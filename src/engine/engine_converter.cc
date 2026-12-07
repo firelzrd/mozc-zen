@@ -816,7 +816,9 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   // Setup request based on the above two flags.
   options.use_actual_converter_for_realtime_conversion = true;
   options.is_keystroke_suggestion = true;
-  options.exclude_user_history_results = ModelDecidesLiveConversion();
+  // The user history's results stay in the list (Tab goes on from it); the
+  // first, what is shown, is not one of them (zenz_learning.md §0).
+  options.live_display_first = ModelDecidesLiveConversion();
   if (use_partial_composition) {
     // Auto partial suggestion should be activated only when we use all the
     // composition.
@@ -993,18 +995,13 @@ bool EngineConverter::Predict(const composer::Composer& composer,
   SetRequestType(ConversionRequest::PREDICTION, options);
   options.use_actual_converter_for_realtime_conversion = true;
   options.exact_key_only = exact_key_prediction_;
-  // Space's list under live conversion, not Tab's prediction.
+  // Space's list under live conversion leaves the user history's results
+  // out; Tab's prediction has them, after the first, which is not one of
+  // them as in what is typed (zenz_learning.md §0).
   options.exclude_user_history_results =
       exact_key_prediction_ && ModelDecidesLiveConversion();
-  // Tab's list would be the suggestions shown while typing, which left the
-  // user history's results out under live conversion: it asks again, the
-  // same request as the keystroke's but with the history.
-  const bool asks_again = !exact_key_prediction_ && !CheckState(PREDICTION) &&
-                          ModelDecidesLiveConversion();
-  if (asks_again) {
-    previous_suggestions_.Clear();
-    options.is_keystroke_suggestion = true;
-  }
+  options.live_display_first =
+      !exact_key_prediction_ && ModelDecidesLiveConversion();
   const ConversionRequest conversion_request =
       ConversionRequestBuilder()
           .SetComposer(composer)
@@ -1033,10 +1030,6 @@ bool EngineConverter::Predict(const composer::Composer& composer,
       // So we can use it as the result of this prediction.
       ResetState();
       return false;
-    }
-    // As Suggest() keeps them: the list the expansion goes on from.
-    if (result && asks_again && segments_.conversion_segments_size() > 0) {
-      previous_suggestions_ = segments_.conversion_segment(0);
     }
   } else {
     converter_->PrependCandidates(conversion_request, previous_suggestions_,
