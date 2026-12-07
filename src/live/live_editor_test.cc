@@ -460,6 +460,85 @@ TEST_F(LiveEditorTest, ChoosingByIndex) {
   EXPECT_EQ(editor_.GetView().candidate, 0);
 }
 
+// F6-F10: the block they are at shown as another script of its reading.
+TEST_F(LiveEditorTest, ShowingTheFocusedBlockAsAnotherScript) {
+  editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
+  driver_.Run(false);
+  reading_ = "わたしのなまえ";
+  ASSERT_TRUE(MoveBlock(-1));  // at "の"
+  EXPECT_EQ(editor_.focus(), 1);
+  ASSERT_EQ(editor_.TransliterationTarget(), std::optional<size_t>(1));
+  EXPECT_TRUE(editor_.ShowTargetAs("ノ"));
+  driver_.Run(false);
+  Check();
+  // Only that block; it stays the focused one, and is the user's.
+  EXPECT_EQ(Joined(editor_), "私|ノ|名前");
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), 1);
+  EXPECT_EQ(editor_.blocks()[1].origin, Origin::kUser);
+  EXPECT_TRUE(editor_.blocks()[1].writer.empty());
+  EXPECT_TRUE(editor_.blocks()[1].applied.empty());
+  // What a later conversion brings does not change it (R3).
+  provider_.words["の"] = "之";
+  EXPECT_FALSE(Refresh());
+  EXPECT_EQ(Joined(editor_), "私|ノ|名前");
+  // Back to the reading (F6), then Enter commits what is shown up to it.
+  EXPECT_TRUE(editor_.ShowTargetAs("の"));
+  driver_.Run(false);
+  EXPECT_EQ(Commit().text, "私の");
+  EXPECT_EQ(Commit().text, "名前");
+}
+
+TEST_F(LiveEditorTest, ShowingTheBlockBeingCutAsAnotherScriptLeavesTheCut) {
+  StartWith("わたしのなまえ", 3);
+  ASSERT_EQ(editor_.phase(), Phase::kCutting);
+  ASSERT_EQ(editor_.TransliterationTarget(), std::optional<size_t>(0));
+  EXPECT_TRUE(editor_.ShowTargetAs("ワタシ"));
+  driver_.Run(false);
+  Check();  // R6: not cutting any more, so it need not be its reading
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_EQ(editor_.focus(), 0);
+  EXPECT_EQ(Joined(editor_), "ワタシ|の|名前");
+  // Moving the cut again starts from its reading (the rest converted again).
+  ASSERT_TRUE(MoveCut(-1, false));
+  Check();
+  EXPECT_EQ(Joined(editor_), "わた|死の|名前");
+  EXPECT_EQ(editor_.phase(), Phase::kCutting);
+}
+
+TEST_F(LiveEditorTest, ShowingAnotherScriptWhileChoosingDropsTheList) {
+  editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
+  driver_.Run(false);
+  reading_ = "わたしのなまえ";
+  ASSERT_TRUE(MoveBlock(-1));
+  ASSERT_TRUE(MoveBlock(-1));
+  ASSERT_TRUE(Convert(+1));
+  ASSERT_EQ(editor_.phase(), Phase::kChoosing);
+  EXPECT_TRUE(editor_.ShowTargetAs("ワタシ"));
+  driver_.Run(false);
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kMoving);
+  EXPECT_TRUE(editor_.GetView().candidates.empty());
+  EXPECT_EQ(Joined(editor_), "ワタシ|の|名前");
+}
+
+TEST_F(LiveEditorTest, NoTargetForTheEmptyBlockBeforeTheCut) {
+  StartWith("わたしのなまえ", 3);
+  ASSERT_TRUE(CutToStart());  // the block before the cut is empty
+  EXPECT_EQ(editor_.TransliterationTarget(), std::nullopt);
+  EXPECT_FALSE(editor_.ShowTargetAs("x"));
+  Check();
+  EXPECT_EQ(editor_.phase(), Phase::kCutting);
+}
+
+TEST_F(LiveEditorTest, ShowingAnEmptyTextChangesNothing) {
+  StartWith("わたしのなまえ", 3);
+  const std::string before = Joined(editor_);
+  EXPECT_FALSE(editor_.ShowTargetAs(""));
+  EXPECT_EQ(Joined(editor_), before);
+  EXPECT_EQ(editor_.phase(), Phase::kCutting);
+}
+
 TEST_F(LiveEditorTest, ChoosingStartsFromWhatIsShownEvenIfNotFound) {
   editor_.StartMoving(provider_.Convert("わたしのなまえ"), "", -1);
   driver_.Run(false);

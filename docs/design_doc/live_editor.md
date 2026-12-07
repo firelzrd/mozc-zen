@@ -132,10 +132,13 @@ R1 と R6 は `CheckInvariants()` で確かめます。R2〜R5 は、無作為�
 | MoveBlock(方向) | SegmentFocus*、MoveBlock* | 隣のブロックへ。区切っていたブロックは一番の候補で決まる（User） |
 | Convert(方向) | ConvertNext / Prev | 候補を開く、次／前の候補へ（User） |
 | Choose(番号) | 候補ウィンドウの数字（1〜9） | Choosing で、表示している頁のその候補へ（User）。その候補がなければ、次の文字と同じ |
+| ShowTargetAs(文字) | ConvertToHiragana・ConvertToFullKatakana・ConvertToHalfKatakana・ConvertToHalfWidth・ConvertToFullAlphanumeric・ConvertToHalfAlphanumeric・SwitchKanaType（DisplayAs…・TranslateAs… も同じ。F6〜F10） | 今いるブロック（Cutting では区切りの前のブロック）を、その読みの別の文字種で表示する（User）。Cutting・Choosing からは Moving になり、そのブロックに居る |
 | SetReading(読み) | 入力中の文字・Backspace・Delete | 区切りの位置での編集（composer が編集した後の読みを渡す） |
 | Commit | Commit（設定がオン）、CommitSegment | focus のブロックまでを確定（Reviewing ではすべて） |
 | CommitAll | Commit（設定がオフ。初期設定） | 見えているものをすべて確定 |
 | Cancel | Cancel | 模型を終え、入力中に戻る |
+
+**文字種の変換（F6〜F10）。** ブロックに居る間、これらのキーは全文ではなくそのブロックだけを変えます（ほかのブロックは見えているまま）。文字は、つなぎ役が、そのブロックの読みの範囲について composer の変換（`GetSubTransliteration`。打ったキーから作るので、ローマ字表の違いも反映されます）から作り、模型には `ShowTargetAs()` で渡します。模型は、候補を選んだときと同じく、そのブロックを User のものにします（R3）。押し続けると、英数は「打ったとおり→大文字→先頭だけ大文字」と、かなは種類（ひらがな→全角カタカナ→半角カタカナ）と、普通の変換と同じ順に進みます（今の表示から次を決めるので、状態は持ちません）。Cutting では、区切りの前のブロックは読みで表示する（R6）ので、この操作で区切りを離れ、そのブロックに居る状態（Moving）になります（`MoveBlock` と同じです）。Choosing では候補の一覧を閉じます。区切りの前が空のときは何もしません。ブロックを置いていない入力中と、Space の全文候補の中は、これまでどおり（全文、または今の文節）です。確定の学習は、候補を選んだ場合と同じ道（見せたものが直したものと違えば直し）を通ります。
 
 Enter（Commit コマンド）を Commit と CommitAll のどちらにするかは、つなぎ役が設定 `enter_commits_to_block` を押されるたびに読んで決めます。設定の変更はすぐに効き、模型は設定を知りません。
 

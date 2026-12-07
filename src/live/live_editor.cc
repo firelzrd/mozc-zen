@@ -628,6 +628,36 @@ bool LiveEditor::Choose(const size_t index) {
   if (HasInterimRest()) ConvertRest();
   return true;
 }
+std::optional<size_t> LiveEditor::TransliterationTarget() const {
+  if (!active() || blocks_.empty()) return std::nullopt;
+  const size_t index = phase_ == Phase::kReviewing ? 0 : focus_;
+  if (index >= blocks_.size() || blocks_[index].reading.empty()) {
+    return std::nullopt;
+  }
+  return index;
+}
+
+bool LiveEditor::ShowTargetAs(std::string text) {
+  const std::optional<size_t> target = TransliterationTarget();
+  if (!target.has_value() || text.empty()) return false;
+  focus_ = *target;
+  Span& block = blocks_[focus_];
+  block.display = std::move(text);
+  block.origin = Origin::kUser;
+  block.interim = false;
+  // Nobody of the model's wrote it, and no learned surface did.
+  block.writer.clear();
+  block.applied.clear();
+  // What was asked for this block (fixing it as it was left) must not come
+  // back over it.
+  pending_candidates_.reset();
+  candidates_.clear();
+  candidate_ = -1;
+  phase_ = Phase::kMoving;
+  if (HasInterimRest()) ConvertRest();
+  return true;
+}
+
 bool LiveEditor::SetReading(const std::string& reading) {
   if (!active()) return false;
   if (reading.empty()) {

@@ -34,6 +34,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,6 +58,7 @@
 #include "session/ime_context.h"
 #include "session/keymap.h"
 #include "session/session.h"
+#include "transliteration/transliteration.h"
 
 namespace mozc {
 namespace session {
@@ -366,6 +368,93 @@ void LiveConversion::CommitAndType(commands::Command* command) {
   *output->mutable_result() = std::move(committed);
 }
 
+namespace {
+
+// The strings a transliteration key goes through for the span [pos, pos +
+// size) of the composition, as the composer has them (what was typed for it),
+// without repeats (the as-typed case that is also the lower one is one).
+std::vector<std::string> TransliterationCycle(
+    const composer::Composer& composer, const size_t pos, const size_t size,
+    const std::vector<transliteration::TransliterationType>& types) {
+  std::vector<std::string> cycle;
+  for (const transliteration::TransliterationType type : types) {
+    std::string text = composer.GetSubTransliteration(type, pos, size);
+    if (text.empty() || std::find(cycle.begin(), cycle.end(), text) !=
+                            cycle.end()) {
+      continue;
+    }
+    cycle.push_back(std::move(text));
+  }
+  return cycle;
+}
+
+}  // namespace
+
+void LiveConversion::Transliterate(commands::Command* command,
+                                   const Script script) {
+  const std::optional<size_t> target = editor_->TransliterationTarget();
+  if (target.has_value()) {
+    const std::vector<live::Span>& blocks = editor_->blocks();
+    size_t pos = 0;
+    for (size_t i = 0; i < *target; ++i) {
+      pos += Util::CharsLen(blocks[i].reading);
+    }
+    const size_t size = Util::CharsLen(blocks[*target].reading);
+    const std::string& shown = blocks[*target].display;
+    using transliteration::TransliterationType;
+    std::vector<TransliterationType> types;
+    Script effective = script;
+    if (script == Script::kHalfWidth) {
+      // As the conversion does: by what is shown.
+      const bool kana = Util::ContainsScriptType(shown, Util::KATAKANA) ||
+                        Util::ContainsScriptType(shown, Util::HIRAGANA) ||
+                        Util::ContainsScriptType(shown, Util::KANJI) ||
+                        Util::IsKanaSymbolContained(shown);
+      effective = kana ? Script::kHalfKatakana : Script::kHalfAscii;
+    }
+    switch (effective) {
+      case Script::kHiragana:
+        types = {transliteration::HIRAGANA};
+        break;
+      case Script::kFullKatakana:
+        types = {transliteration::FULL_KATAKANA};
+        break;
+      case Script::kHalfKatakana:
+        types = {transliteration::HALF_KATAKANA};
+        break;
+      case Script::kFullAscii:
+        types = {transliteration::FULL_ASCII, transliteration::FULL_ASCII_UPPER,
+                 transliteration::FULL_ASCII_LOWER,
+                 transliteration::FULL_ASCII_CAPITALIZED};
+        break;
+      case Script::kHalfAscii:
+        types = {transliteration::HALF_ASCII, transliteration::HALF_ASCII_UPPER,
+                 transliteration::HALF_ASCII_LOWER,
+                 transliteration::HALF_ASCII_CAPITALIZED};
+        break;
+      case Script::kSwitchKana:
+        types = {transliteration::HIRAGANA, transliteration::FULL_KATAKANA,
+                 transliteration::HALF_KATAKANA};
+        break;
+      case Script::kHalfWidth:
+        break;  // decided above
+    }
+    const std::vector<std::string> cycle =
+        TransliterationCycle(context()->composer(), pos, size, types);
+    if (!cycle.empty()) {
+      // The next one after what is shown; the first if it is none of them.
+      const auto it = std::find(cycle.begin(), cycle.end(), shown);
+      const std::string& next =
+          it == cycle.end() || it + 1 == cycle.end() ? cycle.front() : *(it + 1);
+      editor_->ShowTargetAs(next);
+    }
+  }
+  driver_->Run(/*repeat=*/command->input().key().is_auto_repeat());
+  if (!Checked(command)) return;
+  command->mutable_output()->set_consumed(true);
+  Show(command);
+}
+
 bool LiveConversion::HandleKey(commands::Command* command) {
   if (context()->state() != ImeContext::COMPOSITION ||
       context()->composer().Empty()) {
@@ -462,6 +551,33 @@ bool LiveConversion::HandleKey(commands::Command* command) {
     case keymap::ConversionState::CONVERT_PREV:
     case keymap::ConversionState::CONVERT_PREV_PAGE:
       return done(editor_->Convert(-1));
+    case keymap::ConversionState::CONVERT_TO_HIRAGANA:
+    case keymap::ConversionState::DISPLAY_AS_HIRAGANA:
+      Transliterate(command, Script::kHiragana);
+      return true;
+    case keymap::ConversionState::CONVERT_TO_FULL_KATAKANA:
+    case keymap::ConversionState::DISPLAY_AS_FULL_KATAKANA:
+      Transliterate(command, Script::kFullKatakana);
+      return true;
+    case keymap::ConversionState::CONVERT_TO_HALF_KATAKANA:
+    case keymap::ConversionState::DISPLAY_AS_HALF_KATAKANA:
+      Transliterate(command, Script::kHalfKatakana);
+      return true;
+    case keymap::ConversionState::CONVERT_TO_HALF_WIDTH:
+    case keymap::ConversionState::TRANSLATE_HALF_WIDTH:
+      Transliterate(command, Script::kHalfWidth);
+      return true;
+    case keymap::ConversionState::CONVERT_TO_FULL_ALPHANUMERIC:
+    case keymap::ConversionState::TRANSLATE_FULL_ASCII:
+      Transliterate(command, Script::kFullAscii);
+      return true;
+    case keymap::ConversionState::CONVERT_TO_HALF_ALPHANUMERIC:
+    case keymap::ConversionState::TRANSLATE_HALF_ASCII:
+      Transliterate(command, Script::kHalfAscii);
+      return true;
+    case keymap::ConversionState::SWITCH_KANA_TYPE:
+      Transliterate(command, Script::kSwitchKana);
+      return true;
     case keymap::ConversionState::COMMIT: {
       // Enter: all that is shown, or up to the block (the rest as shown,
       // the next Enter commits it) by the user's setting; read here, so a

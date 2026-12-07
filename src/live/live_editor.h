@@ -204,6 +204,17 @@ class LiveEditor {
   // the candidate window); false if there is none such.
   bool Choose(size_t index);
 
+  // The block the transliteration keys (F6-F10) act on: the focused one (the
+  // first after Reviewing); none if it is empty (the block before the cut,
+  // when nothing is before it).
+  std::optional<size_t> TransliterationTarget() const;
+  // Shows the target block as `text` (its reading as another script): the
+  // user's choice, as a candidate chosen (origin kUser, no writer of the
+  // model's); the editor is at that block, converting (Moving) from cutting
+  // (the cut is left, as by MoveBlock) and from choosing; the other blocks
+  // stay. False if there is no target or `text` is empty.
+  bool ShowTargetAs(std::string text);
+
   // The reading after an edit at the cut, as the composer has it now: the
   // changed part is found by comparing with Reading() and goes to the block
   // being cut (or the rest, for a deletion after the cut). Deleting all

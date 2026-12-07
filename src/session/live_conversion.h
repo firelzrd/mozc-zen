@@ -93,6 +93,20 @@ class LiveConversion {
   // A key typed while choosing: commits all that is shown (whatever the
   // Enter setting), then the key starts the next text.
   void CommitAndType(commands::Command* command);
+  // F6-F10 and their relatives (live_editor.md §6): the block they are at
+  // shown as the script, from the keys typed for it (the composer's
+  // transliterations); repeated, the key goes on to the next one it has (the
+  // cases of the alphanumerics, the kana types).
+  enum class Script {
+    kHiragana,
+    kFullKatakana,
+    kHalfKatakana,
+    kHalfWidth,  // half-width katakana, or alphanumerics where there is no kana
+    kFullAscii,
+    kHalfAscii,
+    kSwitchKana,  // hiragana, full katakana, half katakana, ...
+  };
+  void Transliterate(commands::Command* command, Script script);
   // The candidate window's shortcut of `key` (1-9), or 0.
   int Shortcut(const commands::KeyEvent& key) const;
   // The rules; when one is broken, the editor ends (composing again).
