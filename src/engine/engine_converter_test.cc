@@ -2478,6 +2478,104 @@ TEST_F(UserHistoryOptionTest, WithoutTheModelTheHistoryStays) {
             std::vector<bool>({false, false, false}));
 }
 
+// Mozc Zen (zenz_learning.md §0), as asked: with live conversion and the
+// model, what is typed and Tab ask with the user history, for the first
+// result that is not from it (live_display_first); Tab goes on from the
+// suggestions shown while typing (one list), it does not ask again; Space
+// leaves the history out.
+class LiveDisplayOptionTest : public UserHistoryOptionTest {
+ protected:
+  struct Ask {
+    bool exclude;
+    bool display_first;
+    bool operator==(const Ask& other) const {
+      return exclude == other.exclude && display_first == other.display_first;
+    }
+  };
+
+  // The options of each prediction the actions ask for, on one converter.
+  std::vector<Ask> Asks(bool live, bool model_loaded,
+                        const std::vector<Action>& actions) {
+    request_->set_enable_live_conversion(live);
+    auto mock_converter = std::make_shared<MockConverter>();
+    engine::MockSupplementalModel model;
+    if (model_loaded) {
+      ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+          .WillByDefault(Return(&model));
+    }
+    EngineConverter converter(mock_converter, request_, config_);
+    std::vector<Ask> asked;
+    const Segments segments = OneSegment();
+    auto answer = [&](const ConversionRequest& request, Segments* out) {
+      asked.push_back({request.options().exclude_user_history_results,
+                       request.options().live_display_first});
+      *out = segments;
+      return true;
+    };
+    auto answer_with_previous = [&](const ConversionRequest& request,
+                                    const Segment&, Segments* out) {
+      return answer(request, out);
+    };
+    EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+        .WillRepeatedly(Invoke(answer));
+    EXPECT_CALL(*mock_converter, StartPredictionWithPreviousSuggestion(_, _, _))
+        .WillRepeatedly(Invoke(answer_with_previous));
+    composer_->InsertCharacterPreedit("あずにゃん");
+    for (const Action action : actions) {
+      switch (action) {
+        case Action::kSuggest:
+          EXPECT_TRUE(
+              converter.Suggest(*composer_, Context::default_instance()));
+          break;
+        case Action::kSpace:
+          EXPECT_TRUE(converter.PredictForLiveConversion(
+              *composer_, Context::default_instance()));
+          break;
+        default:
+          EXPECT_TRUE(converter.Predict(*composer_));
+          break;
+      }
+    }
+    return asked;
+  }
+};
+
+TEST_F(LiveDisplayOptionTest,
+       DISABLED_TheKeystrokeAsksWithTheHistoryAndTheDisplayFirst) {
+  EXPECT_EQ(Asks(true, true, {Action::kSuggest}),
+            std::vector<Ask>({{false, true}}));
+}
+
+// Tab after the suggestions: their list, asked for nothing again.
+TEST_F(LiveDisplayOptionTest, DISABLED_TabGoesOnFromTheSuggestions) {
+  EXPECT_EQ(Asks(true, true, {Action::kSuggest, Action::kTab}),
+            std::vector<Ask>({{false, true}}));
+}
+
+// Tab without suggestions to go on from.
+TEST_F(LiveDisplayOptionTest,
+       DISABLED_TabAloneAsksWithTheHistoryAndTheDisplayFirst) {
+  EXPECT_EQ(Asks(true, true, {Action::kTab}),
+            std::vector<Ask>({{false, true}}));
+}
+
+// Space's list stays as it was made: without the history's results.
+TEST_F(LiveDisplayOptionTest, SpaceStaysWithoutTheHistory) {
+  const std::vector<Ask> asked = Asks(true, true, {Action::kSpace});
+  ASSERT_FALSE(asked.empty());
+  EXPECT_TRUE(asked.back().exclude);
+}
+
+TEST_F(LiveDisplayOptionTest, WithoutLiveConversionNothingChanges) {
+  EXPECT_EQ(Asks(false, true, {Action::kSuggest, Action::kTab}),
+            std::vector<Ask>({{false, false}}));
+}
+
+TEST_F(LiveDisplayOptionTest, WithoutTheModelNothingChanges) {
+  EXPECT_EQ(Asks(true, false, {Action::kSuggest, Action::kTab}),
+            std::vector<Ask>({{false, false}}));
+}
+
 TEST_F(EngineConverterTest, SuggestAndPredict) {
   auto mock_converter = std::make_shared<MockConverter>();
   EngineConverter converter(mock_converter, request_, config_);

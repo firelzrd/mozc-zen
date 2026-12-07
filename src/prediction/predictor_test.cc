@@ -635,6 +635,67 @@ TEST_F(MixedDecodingPredictorTest,
             std::vector<std::string>({"アズニャン", "あずにゃん"}));
 }
 
+// Mozc Zen (zenz_learning.md §0): the list shown while typing and Tab's list
+// have the user history's results, and the first result, the one live
+// conversion shows, is the first one that is not from the history. Disabled
+// until the predictor reads the option (fails today: the history is first).
+TEST_F(MixedDecodingPredictorTest,
+       DISABLED_LiveDisplayFirstKeepsTheHistoryAfterIt) {
+  auto predict = [&](bool live_display_first,
+                     ConversionRequest::RequestType type,
+                     std::vector<Result> history_results) {
+    auto mock_dictionary_predictor = std::make_unique<MockPredictor>();
+    auto mock_history_predictor = std::make_unique<MockPredictor>();
+    Result model;
+    model.key = "あずにゃん";
+    model.value = "あずにゃん";
+    Result other;
+    other.key = "あずにゃん";
+    other.value = "あずにゃんぺろぺろ";
+    EXPECT_CALL(*mock_history_predictor, Predict(_))
+        .WillOnce(Return(history_results));
+    EXPECT_CALL(*mock_dictionary_predictor, Predict(_))
+        .WillOnce(Return(std::vector<Result>{model, other}));
+    const Predictor predictor(*modules_, std::move(mock_dictionary_predictor),
+                              std::move(mock_history_predictor));
+    ConversionRequest::Options options = {.request_type = type};
+    options.live_display_first = live_display_first;
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetComposer(*composer_)
+                                          .SetRequestView(*request_)
+                                          .SetContextView(context_)
+                                          .SetConfigView(*config_)
+                                          .SetOptions(std::move(options))
+                                          .Build();
+    std::vector<std::string> values;
+    for (const Result& result : predictor.Predict(convreq)) {
+      values.push_back(result.value);
+    }
+    return values;
+  };
+  Result history1;
+  history1.key = "あずにゃん";
+  history1.value = "アズニャン";
+  Result history2;
+  history2.key = "あずにゃん";
+  history2.value = "アズニャンペロペロ";
+  // Typed (SUGGESTION and, in mixed conversion, PREDICTION) and Tab: one
+  // list, the history's results in their order after the first.
+  const std::vector<std::string> expected = {
+      "あずにゃん", "アズニャン", "アズニャンペロペロ", "あずにゃんぺろぺろ"};
+  EXPECT_EQ(predict(true, ConversionRequest::SUGGESTION, {history1, history2}),
+            expected);
+  EXPECT_EQ(predict(true, ConversionRequest::PREDICTION, {history1, history2}),
+            expected);
+  // Not live conversion with the model: as before, the history first.
+  EXPECT_EQ(predict(false, ConversionRequest::PREDICTION, {history1}),
+            std::vector<std::string>(
+                {"アズニャン", "あずにゃん", "あずにゃんぺろぺろ"}));
+  // Without any result of the history there is nothing to move.
+  EXPECT_EQ(predict(true, ConversionRequest::PREDICTION, {}),
+            std::vector<std::string>({"あずにゃん", "あずにゃんぺろぺろ"}));
+}
+
 TEST_F(MixedDecodingPredictorTest, DemoteWeakUserHistoryTest) {
   const ConversionRequest convreq =
       CreateConversionRequest(ConversionRequest::SUGGESTION);

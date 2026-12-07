@@ -115,6 +115,15 @@ struct ConversionOptions {
   // (zenz_learning.md §0); Tab's prediction still has the history.
   bool exclude_user_history_results = false;
 
+  // Mozc Zen: the first result is the first one that does not come from the
+  // user history, whatever the history has to say: live conversion shows the
+  // first result, and what the model writes (with the learning) must not be
+  // replaced by an entry of the history (zenz_learning.md §0). The history's
+  // results stay in the list after it, so that the list shown while typing
+  // and Tab's list are one list. Set with live conversion and the
+  // supplemental model, for what is typed and for Tab.
+  bool live_display_first = false;
+
   // Mozc Zen: what the user commits is recorded in the user history as
   // prediction-only entries (they feed Tab's prediction, never conversion).
   // Set at a commit under live conversion with the supplemental model, where
