@@ -33,8 +33,8 @@
 //   zen_client_main --profile=DIR [--context=TEXT] [--key_interval_ms=N] INPUT...
 // INPUT: romaji; "[text]" is spoken text; "<" Backspace; {L} {R} Left /
 // Right, {SL} {SR} with Shift, {E} Enter, {SP} Space, {H} Home, {D} Delete,
-// {T} Tab, {ESC} Escape, {CD} Ctrl+Delete ("C" + a name: with Ctrl),
-// {RF} refresh, {W} wait --key_interval_ms and refresh, {X} a new session
+// {T} Tab, {ESC} Escape, {F1}..{F12} function keys, {CD} Ctrl+Delete ("C" +
+// a name: with Ctrl), {RF} refresh, {W} wait --key_interval_ms and refresh, {X} a new session
 // (context, history and learning reset), {ZT<n>} {ZON} {ZOFF} {ZW} a new
 // config for zenz in process and the wait for its model (see below). With
 // --key_interval_ms, waits that long after each key and
@@ -378,6 +378,13 @@ int main(int argc, char** argv) {
         else if (name == "D") k->set_special_key(KeyEvent::DEL);
         else if (name == "T") k->set_special_key(KeyEvent::TAB);
         else if (name == "ESC") k->set_special_key(KeyEvent::ESCAPE);
+        else if (name.size() >= 2 && name[0] == 'F' &&
+                 name.find_first_not_of("0123456789", 1) == std::string::npos &&
+                 std::atoi(name.c_str() + 1) >= 1 &&
+                 std::atoi(name.c_str() + 1) <= 12) {
+          k->set_special_key(static_cast<KeyEvent::SpecialKey>(
+              KeyEvent::F1 + std::atoi(name.c_str() + 1) - 1));
+        }
       } else {
         k->set_key_code(ch);
       }
