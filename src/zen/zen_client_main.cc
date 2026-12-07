@@ -402,8 +402,9 @@ int main(int argc, char** argv) {
                   << mozc::commands::Category_Name(
                          out.candidate_window().category())
                   << "(" << out.candidate_window().size() << ")";
-        if (out.candidate_window().category() != mozc::commands::SUGGESTION) {
-          // The first ones, the focused one marked.
+        {
+          // The first ones, the focused one marked (the suggestions shown
+          // while typing too: they are the list Tab goes on from).
           std::cout << " [";
           for (const auto& c : out.candidate_window().candidate()) {
             if (c.index() >= 6) break;
