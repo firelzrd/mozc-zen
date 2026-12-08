@@ -497,6 +497,28 @@ zenz::AppliedRef HongKong() {
       zenz::AppliedUnit{"ほんこん", "ホンコン", "香港"});
 }
 
+// A loss is counted in the context its unit's win was counted in: the bag of
+// the sentence is made without the reading of the unit that lost, not that
+// of the correction around it (the whole reading when the whole was
+// corrected: its bag would be empty and the loss would be a context of its
+// own).
+TEST(CorrectionDetectorTest, TheBagOfALossLeavesOutTheLostUnitsReading) {
+  const zenz::AppliedRef unit = std::make_shared<zenz::AppliedUnit>(
+      zenz::AppliedUnit{"いま", "いま", "今"});
+  CommitRecord record;
+  record.shown = {AppliedShown("いまなんじ", "いま何時", 0, 2, unit)};
+  record.committed = {Committed("いまなんじ", "今何時")};
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1);
+  ASSERT_EQ(corrections[0].lost_context.size(), 1);
+  EXPECT_EQ(corrections[0].lost_context[0].words,
+            zenz::ReadingGrams("いまなんじ", "いま"));
+  EXPECT_FALSE(corrections[0].lost_context[0].words.empty());
+  // The correction's own bag leaves out its own reading: all of it here.
+  EXPECT_TRUE(corrections[0].context.words.empty());
+}
+
 TEST(CorrectionDetectorTest, WhatTheLearningWroteAndTheUserChangedIsALoss) {
   const zenz::AppliedRef unit = HongKong();
   CommitRecord record;

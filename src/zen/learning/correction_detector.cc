@@ -791,8 +791,14 @@ std::vector<Correction> DetectCorrections(
       // A unit's loss is counted where the unit wrote: in its own context
       // (what stands before it, what follows its reading), the one its win
       // was counted in, not that of the correction around it (§5.2).
-      for (const auto& [first, last] : lost_at) {
+      for (size_t u = 0; u < lost_at.size(); ++u) {
+        const auto& [first, last] = lost_at[u];
         zenz::LearnedContext context = correction.context;
+        // The bag of the sentence without the reading of the unit that
+        // lost (its context is its own: the bag its win was counted with).
+        context.words = zenz::ReadingGrams(
+            correction.sentence_reading + record.following,
+            correction.lost[u]->reading, zenz::learning_policy::kMaxWords);
         if (r.size() == o.size()) {
           std::vector<std::string> after(r.begin() + last, r.end());
           std::vector<std::string> rc = Util::SplitStringToUtf8Chars(
