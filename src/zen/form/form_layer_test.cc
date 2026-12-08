@@ -38,7 +38,7 @@
 #include "testing/gunit.h"
 
 // The tests of docs/design_doc/form_layer.md §9, written before the
-// implementation: each one that needs it is DISABLED_ ("fails today": the
+// implementation: each one that needs it is  ("fails today": the
 // stubs of form_layer.cc do nothing). Enable them with
 // --gtest_also_run_disabled_tests; the implementation commit removes the
 // prefix.
@@ -106,7 +106,7 @@ static_assert(!std::is_constructible_v<CanonicalText, std::string>,
 static_assert(!std::is_convertible_v<std::string, CanonicalText>,
               "a CanonicalText must come from the layer, not from a string");
 
-TEST(FormLayerTest, DISABLED_RoundTripOverTheAsciiPairs) {
+TEST(FormLayerTest, RoundTripOverTheAsciiPairs) {
   for (const Pair& pair : AsciiPairs()) {
     for (const char* ime : {pair.variant, pair.canonical}) {
       const Folded folded = Canonicalize(ime);
@@ -117,7 +117,7 @@ TEST(FormLayerTest, DISABLED_RoundTripOverTheAsciiPairs) {
   }
 }
 
-TEST(FormLayerTest, DISABLED_RoundTripOverTheKatakanaPairs) {
+TEST(FormLayerTest, RoundTripOverTheKatakanaPairs) {
   const std::string half = kHalfKana;
   const std::string full = kFullKana;
   ASSERT_EQ(CodePoints(half), CodePoints(full));
@@ -129,7 +129,7 @@ TEST(FormLayerTest, DISABLED_RoundTripOverTheKatakanaPairs) {
   EXPECT_EQ(folded.forms.runs()[0].end, CodePoints(full));
 }
 
-TEST(FormLayerTest, DISABLED_VoicedAndSemiVoicedPairsAreOneCanonicalCharacter) {
+TEST(FormLayerTest, VoicedAndSemiVoicedPairsAreOneCanonicalCharacter) {
   const std::string base = kVoicedBase;
   const std::string full = kVoicedFull;
   ASSERT_EQ(CodePoints(base) , CodePoints(full));
@@ -166,7 +166,7 @@ TEST(FormLayerTest, DISABLED_VoicedAndSemiVoicedPairsAreOneCanonicalCharacter) {
   EXPECT_FALSE(Canonicalize("ｳﾞ").forms.empty());
 }
 
-TEST(FormLayerTest, DISABLED_ContentIsNotFolded) {
+TEST(FormLayerTest, ContentIsNotFolded) {
   for (const char* content :
        {"・", "/", "〜", "~", "、", ",", "。", ".", "「」", "[]", "ひらがな",
         "カタカナ", "漢字", "￥", "￠", "゛゜"}) {
@@ -184,7 +184,7 @@ TEST(FormLayerTest, DISABLED_ContentIsNotFolded) {
   EXPECT_EQ(Canonicalize("｡").text.str(), "。");
 }
 
-TEST(FormLayerTest, DISABLED_RoundTripOfRandomMixes) {
+TEST(FormLayerTest, RoundTripOfRandomMixes) {
   const std::vector<std::string> pieces = {
       "A", "ａ", "Z", "Ｚ", "0", "０", "9", "９", "!", "！", "?", "？", "(",
       "（", ")", "）", "~", "～", "\\", "＼", " ", "　", "ｶﾞ", "ガ", "ﾋﾟ",
@@ -217,14 +217,14 @@ TEST(FormLayerTest, DISABLED_RoundTripOfRandomMixes) {
   }
 }
 
-TEST(FormLayerTest, DISABLED_FromStoredRefusesVariantCharacters) {
+TEST(FormLayerTest, FromStoredRefusesVariantCharacters) {
   EXPECT_TRUE(CanonicalText::FromStored("ABC・ガ漢字").has_value());
   EXPECT_FALSE(CanonicalText::FromStored("ＡＢＣ").has_value());
   EXPECT_FALSE(CanonicalText::FromStored("ｺﾝﾋﾟｭｰﾀ").has_value());
   EXPECT_FALSE(CanonicalText::FromStored("　").has_value());
 }
 
-TEST(FormLayerTest, DISABLED_PositionMapOfAHalfWidthKanaString) {
+TEST(FormLayerTest, PositionMapOfAHalfWidthKanaString) {
   // ｺ0 ﾝ1 ﾋ2 ﾟ3 ｭ4 ｰ5 ﾀ6  ->  コ0 ン1 ピ2 ュ3 ー4 タ5
   const Folded folded = Canonicalize("ｺﾝﾋﾟｭｰﾀ");
   EXPECT_EQ(folded.text.str(), "コンピュータ");
@@ -262,7 +262,7 @@ TEST(FormLayerTest, DISABLED_PositionMapOfAHalfWidthKanaString) {
   EXPECT_EQ(head, "ｺﾝﾋﾟ");
 }
 
-TEST(FormLayerTest, DISABLED_PositionMapOfOneToOneStrings) {
+TEST(FormLayerTest, PositionMapOfOneToOneStrings) {
   const Folded folded = Canonicalize("ＡＢＣあ");
   EXPECT_EQ(folded.positions.canonical_size(), 4u);
   for (size_t i = 0; i <= 4; ++i) {
@@ -272,7 +272,7 @@ TEST(FormLayerTest, DISABLED_PositionMapOfOneToOneStrings) {
   }
 }
 
-TEST(FormLayerTest, DISABLED_SpliceKeepsTheFormInsideARun) {
+TEST(FormLayerTest, SpliceKeepsTheFormInsideARun) {
   const Folded folded = Canonicalize("ＡＢＣ");
   ASSERT_EQ(folded.text.str(), "ABC");
   ASSERT_EQ(folded.forms.runs().size(), 1u);
@@ -286,7 +286,7 @@ TEST(FormLayerTest, DISABLED_SpliceKeepsTheFormInsideARun) {
   EXPECT_EQ(grown.runs()[0].end, 4u);
 }
 
-TEST(FormLayerTest, DISABLED_SpliceAcrossABoundaryClears) {
+TEST(FormLayerTest, SpliceAcrossABoundaryClears) {
   const Folded folded = Canonicalize("Ａ" "B");
   ASSERT_EQ(folded.forms.runs().size(), 1u);  // [0, 1)
   // The replaced range spans the end of the run: the new text is not a
@@ -301,7 +301,7 @@ TEST(FormLayerTest, DISABLED_SpliceAcrossABoundaryClears) {
   EXPECT_EQ(after.runs()[0].end, 5u);
 }
 
-TEST(FormLayerTest, DISABLED_SliceMovesTheRunsToZero) {
+TEST(FormLayerTest, SliceMovesTheRunsToZero) {
   const Folded folded = Canonicalize("aＢＣd");
   const FormRecord part = folded.forms.Slice(1, 3);
   ASSERT_EQ(part.runs().size(), 1u);
@@ -309,7 +309,7 @@ TEST(FormLayerTest, DISABLED_SliceMovesTheRunsToZero) {
   EXPECT_EQ(part.runs()[0].end, 2u);
 }
 
-TEST(FormLayerTest, DISABLED_RulesDecideTheForm) {
+TEST(FormLayerTest, RulesDecideTheForm) {
   const CanonicalText text = Canonicalize("3人で100円").text;
   FormRules rules;
   rules.Set(FormGroup::kDigit, {FormRule::kFull, FormRule::kHalf});
@@ -325,7 +325,7 @@ TEST(FormLayerTest, DISABLED_RulesDecideTheForm) {
   EXPECT_FALSE(preedit.IsVariantAt(2));
 }
 
-TEST(FormLayerTest, DISABLED_KatakanaIsCanonicalFullWidth) {
+TEST(FormLayerTest, KatakanaIsCanonicalFullWidth) {
   const CanonicalText text = Canonicalize("コンピュータ").text;
   FormRules rules;
   const LastForms last;
@@ -337,7 +337,7 @@ TEST(FormLayerTest, DISABLED_KatakanaIsCanonicalFullWidth) {
   EXPECT_EQ(Render(text, half), "ｺﾝﾋﾟｭｰﾀ");
 }
 
-TEST(FormLayerTest, DISABLED_LastFormIsTheLastWidthOfTheGroup) {
+TEST(FormLayerTest, LastFormIsTheLastWidthOfTheGroup) {
   const CanonicalText text = Canonicalize("agi100").text;
   FormRules rules;
   rules.Set(FormGroup::kAlphabet, {FormRule::kLast, FormRule::kLast});
@@ -353,7 +353,7 @@ TEST(FormLayerTest, DISABLED_LastFormIsTheLastWidthOfTheGroup) {
             "agi100");
 }
 
-TEST(FormLayerTest, DISABLED_AnExplicitChoiceWinsInsideItsWindowOnly) {
+TEST(FormLayerTest, AnExplicitChoiceWinsInsideItsWindowOnly) {
   const CanonicalText text = Canonicalize("3人で100円").text;
   FormRules rules;
   rules.Set(FormGroup::kDigit, {FormRule::kHalf, FormRule::kHalf});
@@ -377,7 +377,7 @@ TEST(FormLayerTest, DISABLED_AnExplicitChoiceWinsInsideItsWindowOnly) {
   EXPECT_EQ(Render(text, resolved2), "3人で１００円");
 }
 
-TEST(FormLayerTest, DISABLED_AFormOnACharacterWithoutAGroupIsDropped) {
+TEST(FormLayerTest, AFormOnACharacterWithoutAGroupIsDropped) {
   const CanonicalText text = Canonicalize("漢字ab").text;
   ExplicitForm all;
   all.begin = 0;
@@ -393,13 +393,13 @@ TEST(FormLayerTest, DISABLED_AFormOnACharacterWithoutAGroupIsDropped) {
   EXPECT_TRUE(resolved.IsVariantAt(3));
 }
 
-TEST(FormLayerTest, DISABLED_F8IsTheFormOfTheKatakanaResult) {
+TEST(FormLayerTest, F8IsTheFormOfTheKatakanaResult) {
   // F8 on a block is F7's text with the variant form on its katakana: a cut
   // inside a chunk (ぴ|ゅ) cannot lose a semi-voiced mark.
   const CanonicalText f7 = Canonicalize("コンピュータ").text;
   const FormRecord half = FormRecord::FromRuns({{0, 6}});
   EXPECT_EQ(Render(f7, half), "ｺﾝﾋﾟｭｰﾀ");
-  EXPECT_EQ(Render(f7, half.Slice(0, 3)), "ｺﾝﾋﾟ");
+  EXPECT_EQ(Render(Canonicalize("コンピ").text, half.Slice(0, 3)), "ｺﾝﾋﾟ");
 }
 
 }  // namespace

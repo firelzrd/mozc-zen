@@ -35,9 +35,6 @@
 // a canonical text (width pairs folded: ASCII half-width, katakana full-width)
 // and a form record (which characters are in the other width). Zen sees only
 // the canonical text; Render puts the forms back.
-//
-// This file is the API only (test first): the functions are stubs until the
-// implementation commit.
 
 #include <array>
 #include <cstddef>
@@ -219,6 +216,11 @@ class FormRules {
 // choices only).
 class LastForms {
  public:
+  // The forms before the user has chosen any: what the live display shows
+  // today (digits and Latin letters half-width, symbols and punctuation
+  // full-width, as typed with the default settings).
+  LastForms();
+
   Width Get(FormGroup group) const {
     return forms_[static_cast<size_t>(group)];
   }
@@ -227,7 +229,7 @@ class LastForms {
   }
 
  private:
-  std::array<Width, 15> forms_{};  // all kHalf until set
+  std::array<Width, 15> forms_{};
 };
 
 enum class Stage : uint8_t { kPreedit, kConversion };
