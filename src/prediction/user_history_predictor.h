@@ -469,6 +469,11 @@ class UserHistoryPredictor : public PredictorInterface {
     // entry.key/value() starts from the result.key/value[key/value_begin].
     std::vector<std::tuple<int32_t, int32_t, Entry>> entries;
 
+    // Mozc Zen: the entries the commit admitted as new (fingerprint, key),
+    // for the others of their reading to lose a little once the commit is
+    // done (prediction_history.md §2.9).
+    std::vector<std::pair<uint64_t, std::string>> admitted;
+
     // Fingerprints the commit put in the staging table (first sightings of
     // what the model wrote); Revert() takes them out.
     std::vector<uint64_t> staged_fps;
@@ -556,6 +561,7 @@ class UserHistoryPredictor : public PredictorInterface {
   // other items of the list shown lose a little when one is chosen; none is
   // removed.
   void AddLossesToUnselected(absl::Span<const Result> results);
+  void WeakenOthersOfAdmitted(const RevertEntries& revert_entries);
   void MaybeRemoveUnselectedHistory(absl::Span<const Result> results,
                                     RevertEntries& revert_entries);
 

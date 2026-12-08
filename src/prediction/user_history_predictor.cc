@@ -2189,6 +2189,19 @@ void UserHistoryPredictor::Insert(
                << " has been inserted: " << *entry;
 }
 
+void UserHistoryPredictor::WeakenOthersOfAdmitted(
+    const RevertEntries& revert_entries) {
+  for (const auto& [fp, key] : revert_entries.admitted) {
+    storage_.ForEachMutable([&](uint64_t other_fp, Entry& other) {
+      if (other_fp != fp && other.key() == key && !other.removed() &&
+          other.has_suggestion_losses()) {
+        other.set_suggestion_losses(other.suggestion_losses() + 1);
+      }
+      return true;
+    });
+  }
+}
+
 void UserHistoryPredictor::AddLossesToUnselected(
     absl::Span<const Result> results) {
   static constexpr size_t kMaxListSize = 6;
@@ -2319,6 +2332,7 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
     // (InsertHistory does it for the segments the model wrote), all in the
     // prediction-only entries. Nothing of the normal entries changes.
     InsertHistory(request, learning_segments, revert_entries);
+    WeakenOthersOfAdmitted(revert_entries);
     if (!revert_entries.entries.empty() || !revert_entries.staged_fps.empty() ||
         revert_entries.history_entry.has_value()) {
       revert_entries.result = results.front();
@@ -2638,6 +2652,16 @@ void UserHistoryPredictor::ObserveEntry(
   for (const uint64_t next_fp : next_fps) {
     InsertNextEntry(next_fp, entry);
   }
+  // Where the model learns (prediction_history.md §2.9): the entry carries
+  // evidence, its wins (suggestion_freq) and its losses (a count of zero is
+  // still recorded); a new one makes the others of its reading lose a
+  // little (never removing them).
+  if (request.options().history_prediction_only) {
+    entry.set_suggestion_losses(entry.suggestion_losses());
+    if (admitted && key_begin == 0 && value_begin == 0) {
+      revert_entries.admitted.emplace_back(fp, std::string(key));
+    }
+  }
 }
 
 void UserHistoryPredictor::InsertHistoryForConversionSegments(
@@ -2932,17 +2956,21 @@ std::vector<uint64_t> UserHistoryPredictor::LearningSegmentFingerprints(
 // TODO(taku): better to take "frequency" into consideration
 uint32_t UserHistoryPredictor::GetScore(const Entry& entry) {
   constexpr uint32_t kBigramBoostAsTime = 7 * 24 * 60 * 60;  // 1 week.
-  // Mozc Zen: what lost against others of its list ranks lower by the
-  // logarithm of its losses (the same for all that lost: the ratios between
-  // them are kept), a day for each doubling.
-  constexpr double kLossAsTime = 24 * 60 * 60;
-  const uint32_t loss =
-      static_cast<uint32_t>(kLossAsTime * std::log2(1.0 + entry.suggestion_losses()));
-  const uint32_t base = entry.last_access_time() - Util::CharsLen(entry.value()) +
-                        ((entry.attributes() & Attribute::BIGRAM_BOOST)
-                             ? kBigramBoostAsTime
-                             : 0);
-  return base > loss ? base - loss : 0;
+  // Mozc Zen (prediction_history.md §2.9): an entry with evidence ranks by
+  // the logarithm of its wins and of its losses, a day for each doubling:
+  // what lost against others ranks lower, what was chosen higher, and the
+  // order between two holds against a few choices of the other. None of it
+  // removes an entry.
+  constexpr double kEvidenceAsTime = 24 * 60 * 60;
+  const uint32_t base =
+      entry.last_access_time() - Util::CharsLen(entry.value()) +
+      ((entry.attributes() & Attribute::BIGRAM_BOOST) ? kBigramBoostAsTime : 0);
+  if (!entry.has_suggestion_losses()) return base;
+  const double evidence =
+      std::log2(1.0 + entry.suggestion_freq()) -
+      std::log2(1.0 + entry.suggestion_losses());
+  const double shifted = base + kEvidenceAsTime * evidence;
+  return shifted > 0 ? static_cast<uint32_t>(shifted) : 0;
 }
 
 // static

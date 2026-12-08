@@ -4790,7 +4790,7 @@ TEST_F(PredictionOnlyRecordingTest, TheOthersOfTheListLoseWhenOneIsChosen) {
   for (int i = 0; i < 3; ++i) {
     CommitChosenWithList(predictor, "きかい", {"機械", "機会"});
   }
-  EXPECT_EQ(peer.storage_().MutableLookup("きかい", "機会")->suggestion_losses(), 3u);
+  EXPECT_EQ(peer.storage_().MutableLookup("きかい", "機会")->suggestion_losses(), 4u);  // 3 lists + the new 機械
   EXPECT_EQ(peer.storage_().MutableLookup("きかい", "機械")->suggestion_losses(), 0u);
   // Never removed.
   EXPECT_TRUE(Predicts(predictor, "きか", "機会"));
@@ -4798,6 +4798,54 @@ TEST_F(PredictionOnlyRecordingTest, TheOthersOfTheListLoseWhenOneIsChosen) {
 
 // The loss weighs on the rank by its logarithm, equally on every entry that
 // lost, so the order between them stays (prediction_history.md §2.9).
+// The chosen item gains evidence too, also when it is already first; the
+// evidence is logarithmic on both sides, so the order between two items
+// holds against a few choices of the other and turns after enough of them
+// (prediction_history.md §2.9).
+TEST_F(PredictionOnlyRecordingTest, WinsAndLossesAreLogarithmicEvidence) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  auto score = [&](const std::string& value) {
+    return UserHistoryPredictorTestPeer::GetScore(
+        *peer.storage_().MutableLookup("きかい", value));
+  };
+  for (int i = 0; i < 2; ++i) {
+    CommitChosenWithList(predictor, "きかい", {"機会", "機械"});
+    CommitChosenWithList(predictor, "きかい", {"機械", "機会"});
+  }
+  ASSERT_TRUE(peer.storage_().Contains("きかい", "機会"));
+  ASSERT_TRUE(peer.storage_().Contains("きかい", "機械"));
+  // 機会 is chosen over and over, 機械 once in a while: 機会 stays first.
+  for (int i = 0; i < 6; ++i) {
+    CommitChosenWithList(predictor, "きかい", {"機会", "機械"});
+  }
+  CommitChosenWithList(predictor, "きかい", {"機械", "機会"});
+  EXPECT_GT(score("機会"), score("機械"));
+  // The chosen one has evidence (a loss count of zero is still recorded).
+  EXPECT_TRUE(peer.storage_().MutableLookup("きかい", "機会")
+                  ->has_suggestion_losses());
+  // After enough choices of the weaker one, the order turns.
+  for (int i = 0; i < 40; ++i) {
+    CommitChosenWithList(predictor, "きかい", {"機械", "機会"});
+  }
+  EXPECT_GT(score("機械"), score("機会"));
+  // Neither was removed.
+  EXPECT_TRUE(Predicts(predictor, "きか", "機会"));
+  EXPECT_TRUE(Predicts(predictor, "きか", "機械"));
+}
+
+// A new item for a reading makes the entries of the same reading lose a
+// little, though it was not chosen from a list that showed them.
+TEST_F(PredictionOnlyRecordingTest, ANewCandidateWeakensTheOthersOfItsReading) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  for (int i = 0; i < 2; ++i) CommitChosenSentence(predictor, {{"きかい", "機会"}}, true);
+  EXPECT_EQ(peer.storage_().MutableLookup("きかい", "機会")->suggestion_losses(), 0u);
+  for (int i = 0; i < 2; ++i) CommitChosenSentence(predictor, {{"きかい", "機械"}}, true);
+  EXPECT_EQ(peer.storage_().MutableLookup("きかい", "機会")->suggestion_losses(), 1u);
+  EXPECT_TRUE(peer.storage_().Contains("きかい", "機会"));
+}
+
 TEST_F(PredictionOnlyRecordingTest, LossesLowerTheRankLogarithmically) {
   auto score = [](uint64_t time, uint32_t losses) {
     UserHistoryPredictor::Entry entry;
