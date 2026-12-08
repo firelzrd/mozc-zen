@@ -91,7 +91,7 @@ zen::form::ExplicitForm    // 利用者が明示的に選んだ形（範囲つ�
 
 1. **利用者が明示的に選んだ形**（`ExplicitForm`。F6〜F10、一覧で選んだ候補、学習した単位）。**その範囲だけ**に効く。
 2. **群の規則**：`FormRules` の、`Stage`（`kPreedit` が変換前文字列、`kConversion` が変換中文字列）に対応する側。`全角`／`半角` なら、それに従う（ASCII 類：全角＝変種、半角＝正規。カナ類：全角＝正規、半角＝変種）。
-3. **`学習`（LAST_FORM）**：層が持つ `LastForms`（群ごとの最後の形）。記憶がなければ、Mozc の既定と同じ初期値（未検証）。
+3. **`学習`（LAST_FORM）**：層が持つ `LastForms`（群ごとの最後の形）。記憶がないときの初期値は、**いまのライブ表示の形**（数字と英字は半角、記号と句読点は全角）にする。Mozc 本体は、記憶が空のとき数字を全角で出す（WIDTHCHK2 §3 の E）が、それに合わせると、既定の設定のライブ表示が、全角の数字に変わってしまうため。
 
 衝突時の描き方：利用者の明示は、**その範囲の文字**だけを上書きする。範囲の外は、設定のままです（`３人で100円` の `３` だけを全角にしても、`100` は設定に従う）。Zen の出力が、学習した単位の外に広がったとき、広がった部分には、明示の形を**及ぼさない**（`AppliedUnit` が、どの学習した単位が、どのトークンを書いたかを持っている）。
 
@@ -189,3 +189,13 @@ zen::form::ExplicitForm    // 利用者が明示的に選んだ形（範囲つ�
 - **Q5**：通貨記号（`￠￡￢￣￤￥`）は、1.4.0 では**畳まない**。
 
 未検証：空白の群の扱い、`LastForms` の初期値、ユーザー辞書の `LookupExact` の引き方、Windows と TIP の経路、`GetSubTransliteration` を `Render(F7)` に置き換えたときの、ローマ字の途中の切りの動作。
+
+## 13. 配線の境界（実装で分かったこと、2026-12-08）
+
+層の核（§1〜§5、`src/zen/form/`）は実装済みで、試験 17 件が通る。配線を始めて、次の点が分かった（設計の前提との差）。
+
+- Zen の内側（`CommitRecord`、`Correction`、`LearnedStore`、`LearnedBias::Tracker`、`GapQuery` の `sentence_*`、`zenz::AppliedRef`、`prediction::Result` の値）は、**文字列で組まれていて、一つの入口を通っていない**。§0 の「Zen に触る関数は `CanonicalText` を取る」は、このままでは書けない。
+- 境界の案：**(a) 入口** `CommitRecord` を作る `EngineConverter` で、`shown`、`committed`、`following`、`history` を正規形にし、文字ごとの配列（`writer`、`applied`）を `PositionMap` で作り直し、区間ごとの `FormRecord` を持たせる。**(b) 出口** zenz の結果（ライブ表示、一覧、ブロック）に、`ResolveForms`→`Render` を掛ける。zenz の内側は、正規形だけを受け取る（`Learn`、`Record` の引数を `CanonicalText` にして、型で守る）。
+- **形だけの直し**の検出は、(正規形, 形の記録) の対で比べる。これには、`CommitRecord` が区間ごとの形の記録を持つ必要がある。
+- この境界は、`CommitRecord`、`Correction`、`LearnedStore`（鍵と版 3）、`LearnedBias`（押す表記）、`GapQuery` に同時に及ぶので、**一つのコミットでは済まない**。(a)→検出と分類→保存→出口の適用、の順に、試験を先に作りながら進める。
+- 先に、エディタの読みの入口（差分 4）と、`variants_rewriter` の学習停止（差分 3）は、層を通る形で取り込み済み。
