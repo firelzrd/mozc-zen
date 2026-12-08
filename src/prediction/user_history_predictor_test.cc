@@ -4753,6 +4753,19 @@ TEST_F(PredictionOnlyRecordingTest,
   EXPECT_TRUE(Predicts(predictor, "わたし", "私の名前は"));
 }
 
+// Mozc Zen (form_layer.md section 6): the prediction store keeps the
+// canonical text, so that the widths of one text are one entry (shown in the
+// form the settings give).
+TEST_F(PredictionOnlyRecordingTest, TheEntryIsCanonicalWhateverTheWidthChosen) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  CommitChosenSentence(predictor, {{"さんにん", "３人"}},
+                       /*prediction_only=*/true);
+  CommitChosenSentence(predictor, {{"さんにん", "3人"}},
+                       /*prediction_only=*/true);
+  EXPECT_TRUE(Predicts(predictor, "さんに", "3人"));
+  EXPECT_FALSE(Predicts(predictor, "さんに", "３人"));
+}
+
 // Without the request's say-so (live conversion off, or no usable model:
 // the history is then the only learner) a choice is a normal entry as
 // before.

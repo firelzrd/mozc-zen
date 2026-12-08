@@ -130,6 +130,7 @@ mozc_cc_library(
     srcs = ["user_history_predictor.cc"],
     hdrs = ["user_history_predictor.h"],
     deps = [
+        "//zen/form:form_layer",
         ":predictor_interface",
         ":realtime_decoder",
         ":result",

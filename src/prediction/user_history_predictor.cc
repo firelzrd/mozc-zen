@@ -78,6 +78,7 @@
 #include "prediction/user_history_storage.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
+#include "zen/form/form_layer.h"
 #include "request/conversion_request.h"
 #include "transliteration/transliteration.h"
 
@@ -2114,6 +2115,19 @@ void UserHistoryPredictor::Insert(
     return;
   }
 
+  // Mozc Zen (form_layer.md): where the model learns, the entry is the
+  // canonical text (one entry for the widths of one text; the settings give
+  // the form it is shown in). Only an entry that is one segment (no inner
+  // boundaries or offsets to keep).
+  std::string canonical_key, canonical_value;
+  if (request.options().history_prediction_only &&
+      inner_segment_boundary.empty() && key_begin == 0 && value_begin == 0) {
+    canonical_key = zen::form::Canonicalize(key).text.str();
+    canonical_value = zen::form::Canonicalize(value).text.str();
+    key = canonical_key;
+    value = canonical_value;
+  }
+
   if (key.empty() || value.empty() || key.size() > kMaxStringLength ||
       value.size() > kMaxStringLength ||
       description.size() > kMaxStringLength) {
@@ -2543,6 +2557,15 @@ void UserHistoryPredictor::ObserveEntry(
 
   key = absl::StripTrailingAsciiWhitespace(key);
   value = absl::StripTrailingAsciiWhitespace(value);
+  // The canonical text (see Insert()).
+  std::string canonical_key, canonical_value;
+  if (request.options().history_prediction_only &&
+      inner_segment_boundary.empty() && key_begin == 0 && value_begin == 0) {
+    canonical_key = zen::form::Canonicalize(key).text.str();
+    canonical_value = zen::form::Canonicalize(value).text.str();
+    key = canonical_key;
+    value = canonical_value;
+  }
   if (!Util::IsValidUtf8(key) || !Util::IsValidUtf8(value) || key.empty() ||
       value.empty() || key.size() > kMaxStringLength ||
       value.size() > kMaxStringLength) {
