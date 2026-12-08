@@ -287,6 +287,11 @@ std::unique_ptr<SessionHandler> CreateZenSessionHandler(
         [switcher = g_zenz](const ZenLearning::GapQuery& query) {
           return switcher->MeasureGap(query);
         };
+    learning_options.baseline =
+        [switcher = g_zenz](const ConversionRequest& request,
+                            absl::string_view left, absl::string_view reading) {
+          return switcher->Baseline(request, left, reading);
+        };
     g_zenz->SetLearning(std::make_unique<ZenLearning>(
         (*modules)->GetDictionary(), *g_user_dictionary,
         (*modules)->GetPosMatcher(),

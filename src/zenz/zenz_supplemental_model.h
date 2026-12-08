@@ -77,6 +77,15 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     std::vector<AlignedSpan> spans;
   };
 
+  // The model's first candidate for the whole `reading` after
+  // `left_context`, as the pieces it is made of (the baseline of Tab
+  // learning, prediction_history.md §2.9), with the learning in use and the
+  // settings' widths; nullopt: no model, or it could not. Waits for the
+  // model: for a background thread.
+  std::optional<std::vector<AlignedSpan>> Baseline(
+      const ConversionRequest& request, absl::string_view left_context,
+      absl::string_view reading) const;
+
   // `a` with the widths the user chose put on it (form_layer.md §6).
   Aligned WithForms(const config::Config& config, Aligned a) const;
 

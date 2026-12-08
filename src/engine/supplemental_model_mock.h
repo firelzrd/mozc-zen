@@ -86,6 +86,10 @@ class MockSupplementalModel : public SupplementalModelInterface {
   MOCK_METHOD(void, ClearHistoryEntry,
               (absl::string_view key, absl::string_view value), (override));
   MOCK_METHOD(void, UserDictionaryReloading, (), (override));
+  MOCK_METHOD(void, LearnPrediction,
+              (const ConversionRequest& request, absl::string_view reading,
+               absl::string_view surface),
+              (const, override));
   MOCK_METHOD(void, Learn,
               (const ConversionRequest& request, const CommitRecord& record),
               (const, override));

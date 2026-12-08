@@ -1181,6 +1181,20 @@ void EngineConverter::Commit(const composer::Composer& composer,
     return;
   }
 
+  // A prediction chosen with Tab (prediction_history.md §2.9): an explicit
+  // act, compared with the model's own conversion of its reading in the
+  // background. Taken before the segments are committed.
+  std::string predicted_reading, predicted_surface;
+  if (CheckState(PREDICTION) && shown_.empty() &&
+      segments_.conversion_segments_size() == 1) {
+    const Segment& segment = segments_.conversion_segment(0);
+    const int index = GetCandidateIndexForConverter(0);
+    if (segment.is_valid_index(index)) {
+      const converter::Candidate& candidate = segment.candidate(index);
+      predicted_reading = candidate.key;
+      predicted_surface = candidate.value;
+    }
+  }
   // What zenz's learning takes (zenz_learning.md §2), as selected.
   CommitRecord record;
   if (!shown_.empty()) {
@@ -1206,6 +1220,14 @@ void EngineConverter::Commit(const composer::Composer& composer,
                                                    .SetContextView(context)
                                                    .SetConfigView(*config_)
                                                    .Build();
+  if (!predicted_reading.empty()) {
+    if (const SupplementalModelInterface* model =
+            converter_->GetLoadedSupplementalModel()) {
+      model->LearnPrediction(conversion_request,
+                             zen::form::Canonicalize(predicted_reading).text.str(),
+                             zen::form::Canonicalize(predicted_surface).text.str());
+    }
+  }
   if (!record.committed.empty()) {
     // What the model showed and the user committed unchanged: not learned as
     // a choice (also of the segments committed before, one by one).

@@ -224,6 +224,40 @@ void ZenzSwitcher::Learn(const ConversionRequest& request,
   if (learning_ != nullptr) learning_->RecordCommit(request, record);
 }
 
+void ZenzSwitcher::LearnPrediction(const ConversionRequest& request,
+                                   absl::string_view reading,
+                                   absl::string_view surface) const {
+  if (learning_ != nullptr) {
+    learning_->RecordPrediction(request, std::string(reading),
+                                std::string(surface));
+  }
+}
+
+std::optional<std::vector<engine::CommitRecord::Shown>> ZenzSwitcher::Baseline(
+    const ConversionRequest& request, absl::string_view left_context,
+    absl::string_view reading) const {
+  const std::shared_ptr<Model> model = Current();
+  if (model == nullptr) return std::nullopt;
+  const std::optional<std::vector<zenz::AlignedSpan>> spans =
+      model->Baseline(request, left_context, reading);
+  if (!spans.has_value() || spans->empty()) return std::nullopt;
+  std::vector<engine::CommitRecord::Shown> pieces;
+  for (const zenz::AlignedSpan& span : *spans) {
+    engine::CommitRecord::Shown shown;
+    shown.reading = span.key;
+    shown.surface = span.value;
+    const size_t length = Util::CharsLen(span.value);
+    for (size_t i = 0; i < length; ++i) {
+      shown.writer.push_back(i < span.unwritten.size() && span.unwritten[i]
+                                 ? live::Writer::kOther
+                                 : live::Writer::kModel);
+    }
+    shown.applied = span.applied;
+    pieces.push_back(std::move(shown));
+  }
+  return pieces;
+}
+
 bool ZenzSwitcher::IsBackgroundBusy() const {
   const std::shared_ptr<Model> model = Current();
   return model != nullptr && model->IsBackgroundBusy();

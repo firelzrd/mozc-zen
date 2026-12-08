@@ -138,6 +138,14 @@ class ZenzSwitcher : public engine::SupplementalModelInterface {
   void UserDictionaryReloading() override;
   void Learn(const ConversionRequest& request,
              const engine::CommitRecord& record) const override;
+  void LearnPrediction(const ConversionRequest& request,
+                       absl::string_view reading,
+                       absl::string_view surface) const override;
+  // The baseline of Tab learning (ZenLearning::Options::baseline), with the
+  // model in use.
+  std::optional<std::vector<engine::CommitRecord::Shown>> Baseline(
+      const ConversionRequest& request, absl::string_view left_context,
+      absl::string_view reading) const;
 
   // How many times a model (or none) was put in use; for tools and tests.
   uint64_t installs() const { return installs_.load(); }

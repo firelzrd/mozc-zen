@@ -1724,6 +1724,22 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
   return MakeResult(base, base.key, WithForms(request.config(), top));
 }
 
+std::optional<std::vector<AlignedSpan>> ZenzSupplementalModel::Baseline(
+    const ConversionRequest& request, absl::string_view left_context,
+    absl::string_view reading) const {
+  if (!model() || reading.empty()) return std::nullopt;
+  prediction::Result base;
+  base.key = std::string(reading);
+  base.value = std::string(reading);
+  const std::string key = std::string(reading);
+  Aligned top, gated;
+  if (!ConvertKeystroke(request, key, base, {key}, left_context, "",
+                        /*use_async=*/false, top, gated)) {
+    return std::nullopt;
+  }
+  return WithForms(request.config(), std::move(top)).spans;
+}
+
 std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
     const ConversionRequest& request, const prediction::Result& base) const {
   if (!model() || base.key.empty() || !Requested(request)) return std::nullopt;

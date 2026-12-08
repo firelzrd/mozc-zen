@@ -1581,6 +1581,51 @@ TEST_F(EngineConverterTest, ACommitIsHandedToTheLearning) {
   EXPECT_EQ(record.preceding_text, "今日は");
 }
 
+// A prediction chosen with Tab and committed is an explicit act: its reading
+// (the candidate's key) and surface are handed to the model's learning for
+// the comparison with its own conversion (prediction_history.md §2.9). A
+// conversion by Space is not.
+TEST_F(EngineConverterTest, APredictionChosenWithTabIsHandedToTheLearning) {
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  Segments segments;
+  {
+    Segment* segment = segments.add_segment();
+    segment->set_key("あず");
+    converter::Candidate* c = segment->add_candidate();
+    c->key = "あずにゃんぺろぺろ";
+    c->content_key = "あずにゃんぺろぺろ";
+    c->value = "アズにゃんぺろぺろ";
+  }
+  composer_->InsertCharacterPreedit("あず");
+  EXPECT_CALL(*mock_converter, StartPredictionWithPreviousSuggestion(_, _, _))
+      .WillOnce(DoAll(SetArgPointee<2>(segments), Return(true)));
+  ASSERT_TRUE(converter.Predict(*composer_));
+  EXPECT_CALL(model, Learn(_, _)).Times(0);
+  EXPECT_CALL(model, LearnPrediction(_, "あずにゃんぺろぺろ",
+                                     "アズにゃんぺろぺろ"));
+  converter.Commit(*composer_, Context::default_instance());
+}
+
+TEST_F(EngineConverterTest, AConversionIsNotAPredictionChosen) {
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  Segments segments;
+  SetKamaboko(&segments);
+  composer_->InsertCharacterPreedit("かまぼこのいんぼう");
+  EXPECT_CALL(*mock_converter, StartConversion(_, _))
+      .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+  ASSERT_TRUE(converter.Convert(*composer_));
+  EXPECT_CALL(model, LearnPrediction(_, _, _)).Times(0);
+  converter.Commit(*composer_, Context::default_instance());
+}
+
 TEST_F(EngineConverterTest, AFirstSegmentCommittedIsHandedToTheLearning) {
   auto mock_converter = std::make_shared<MockConverter>();
   engine::MockSupplementalModel model;

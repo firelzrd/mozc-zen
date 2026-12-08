@@ -81,6 +81,12 @@ class SupplementalModelInterface {
   // learning takes it (FinishConversion).
   virtual void Learn(const ConversionRequest& request,
                      const CommitRecord& record) const {}
+  // A prediction chosen with Tab was committed (prediction_history.md §2.9):
+  // its reading (the query form) and surface. For a background comparison
+  // with what the model would have written for the whole reading.
+  virtual void LearnPrediction(const ConversionRequest& request,
+                               absl::string_view reading,
+                               absl::string_view surface) const {}
 
   // Returns true if supplemental model is available.
   // Useful to run intensive operations before using supplemental model.
