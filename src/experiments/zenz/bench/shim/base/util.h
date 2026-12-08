@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 namespace mozc {
 class Util {
  public:
@@ -89,6 +90,17 @@ class Util {
     size_t bytes = 0;
     for (i = 0; i < len && !rest.empty(); ++i) { Utf8ToCodepoint(rest, &n); n = n ? n : 1; rest.remove_prefix(n); bytes += n; }
     return s.substr(0, bytes);
+  }
+  static std::vector<std::string> SplitStringToUtf8Chars(std::string_view s) {
+    std::vector<std::string> out;
+    while (!s.empty()) {
+      size_t n = 0;
+      Utf8ToCodepoint(s, &n);
+      n = n ? n : 1;
+      out.emplace_back(s.substr(0, n));
+      s.remove_prefix(n);
+    }
+    return out;
   }
   // Only what PredictReading needs (not benchmarked): all katakana or not.
   static ScriptType GetScriptType(std::string_view s) {

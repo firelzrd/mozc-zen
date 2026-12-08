@@ -32,7 +32,7 @@ load("//:build_defs.bzl", "mozc_cc_binary")
 package(default_visibility = ["//visibility:private"])
 
 # The learned bias on a set of cases (learned_bias/batch_ctx.sh), built with
-# the engine's own build (the standalone build.sh does not know abseil).
+# the engine's own build (build.sh also builds it, MAIN=learned_bias_eval.cc, with shim/ standing in for abseil).
 mozc_cc_binary(
     name = "learned_bias_eval",
     srcs = ["learned_bias_eval.cc"],
