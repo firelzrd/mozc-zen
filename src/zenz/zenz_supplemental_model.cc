@@ -59,6 +59,8 @@
 #include "prediction/result.h"
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
+#include "zen/form/form_layer.h"
+#include "zen/form/form_rules_config.h"
 #include "zenz/dictionary_reading.h"
 #include "zenz/reading_alignment.h"
 #include "zenz/zenz_model.h"
@@ -1565,9 +1567,9 @@ void ZenzSupplementalModel::PostCorrectKeystroke(
   }
   std::vector<prediction::Result> zenz_results;
   if (request.request().enable_live_conversion() && gated.value != top.value) {
-    zenz_results.push_back(MakeResult(base, key, WithForms(gated)));
+    zenz_results.push_back(MakeResult(base, key, WithForms(request.config(), gated)));
   }
-  zenz_results.push_back(MakeResult(base, key, WithForms(top)));
+  zenz_results.push_back(MakeResult(base, key, WithForms(request.config(), top)));
   std::erase_if(zenz_results, [](const prediction::Result& r) {
     return r.inner_segment_boundary.empty();
   });
@@ -1613,68 +1615,64 @@ bool ZenzSupplementalModel::SpeculationRequested(
   return request.config().zen_config().npu_speculate_space();
 }
 
-// The exit of the form layer (docs/design_doc/form_layer.md §6): the
-// widths the user chose are put on what the model wrote, where the reading
-// and the canonical text agree with a choice (a unit of the learning: a form
-// is never pushed into the decode). Anywhere else the output is as it was.
+// The exit of the form layer (docs/design_doc/form_layer.md §6): the widths
+// of what the model wrote. Where the user chose a width for (reading,
+// canonical text) it is that; anywhere else the settings' conversion rule of
+// the group (the last form of a group: the form the live display showed
+// before any choice). A form is never pushed into the decode.
 ZenzSupplementalModel::Aligned ZenzSupplementalModel::WithForms(
-    Aligned a) const {
+    const config::Config& config, Aligned a) const {
   const std::shared_ptr<const LearnedBias> bias = learned_bias();
-  if (bias == nullptr || !bias->has_forms()) return a;
+  const zen::form::FormRules rules = zen::form::FormRulesFromConfig(config);
+  const zen::form::LastForms last;
   bool changed = false;
   for (AlignedSpan& span : a.spans) {
     const std::vector<std::string> key_chars =
         Util::SplitStringToUtf8Chars(span.key);
-    zen::form::Folded folded = zen::form::Canonicalize(span.value);
+    const zen::form::Folded folded = zen::form::Canonicalize(span.value);
     const std::string text = folded.text.str();
-    zen::form::FormRecord forms = folded.forms;
-    bool span_changed = false;
-    for (size_t b = 0; b < key_chars.size(); ++b) {
-      std::string reading;
-      for (size_t e = b; e < key_chars.size(); ++e) {
-        reading += key_chars[e];
-        const auto* units = bias->FormsForReading(reading);
-        if (units == nullptr) continue;
-        std::string before, after;
-        for (size_t k = 0; k < b; ++k) before += key_chars[k];
-        for (size_t k = e + 1; k < key_chars.size(); ++k) after += key_chars[k];
-        for (const auto& [unit, unit_forms] : *units) {
-          const size_t at = text.find(unit);
-          if (at == std::string::npos) continue;
-          // The unit is where the reading is: the value aligns with the
-          // reading cut at it (before | reading | after).
-          const std::optional<std::vector<AlignedSpan>> aligned =
-              AlignToSpans(span.key, text, {before, reading, after});
-          if (!aligned.has_value()) continue;
-          size_t offset = 0;
-          bool found = false;
-          for (const AlignedSpan& piece : *aligned) {
-            if (piece.key == reading && piece.value == unit) {
-              found = true;
-              break;
+    std::vector<zen::form::ExplicitForm> chosen;
+    if (bias != nullptr && bias->has_forms()) {
+      for (size_t b = 0; b < key_chars.size(); ++b) {
+        std::string reading;
+        for (size_t e = b; e < key_chars.size(); ++e) {
+          reading += key_chars[e];
+          const auto* units = bias->FormsForReading(reading);
+          if (units == nullptr) continue;
+          std::string before, after;
+          for (size_t k = 0; k < b; ++k) before += key_chars[k];
+          for (size_t k = e + 1; k < key_chars.size(); ++k) {
+            after += key_chars[k];
+          }
+          for (const auto& [unit, unit_forms] : *units) {
+            if (text.find(unit) == std::string::npos) continue;
+            // The unit is where the reading is: the value aligns with the
+            // reading cut at it (before | reading | after).
+            const std::optional<std::vector<AlignedSpan>> aligned =
+                AlignToSpans(span.key, text, {before, reading, after});
+            if (!aligned.has_value()) continue;
+            size_t offset = 0;
+            bool found = false;
+            for (const AlignedSpan& piece : *aligned) {
+              if (piece.key == reading && piece.value == unit) {
+                found = true;
+                break;
+              }
+              offset += Util::CharsLen(piece.value);
             }
-            offset += Util::CharsLen(piece.value);
+            if (!found) continue;
+            std::vector<zen::form::FormRecord::Run> runs;
+            for (const auto& run : unit_forms.runs()) {
+              runs.push_back({offset + run.begin, offset + run.end});
+            }
+            chosen.push_back({offset, offset + Util::CharsLen(unit),
+                              zen::form::FormRecord::FromRuns(std::move(runs))});
           }
-          if (!found) continue;
-          const size_t length = Util::CharsLen(unit);
-          std::vector<zen::form::FormRecord::Run> runs;
-          for (const auto& run : forms.Slice(0, offset).runs()) {
-            runs.push_back(run);
-          }
-          for (const auto& run : unit_forms.runs()) {
-            runs.push_back({offset + run.begin, offset + run.end});
-          }
-          for (const auto& run :
-               forms.Slice(offset + length, Util::CharsLen(text)).runs()) {
-            runs.push_back({offset + length + run.begin,
-                            offset + length + run.end});
-          }
-          forms = zen::form::FormRecord::FromRuns(std::move(runs));
-          span_changed = true;
         }
       }
     }
-    if (!span_changed) continue;
+    const zen::form::FormRecord forms = zen::form::ResolveForms(
+        folded.text, zen::form::Stage::kConversion, rules, last, chosen);
     const std::string rendered = zen::form::Render(folded.text, forms);
     if (rendered == span.value) continue;
     // The per-character arrays follow the characters of the new value (a
@@ -1722,7 +1720,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
   }
   // Not gated: the context is cut short at the cut, where the model is
   // seldom sure, and kana would also wipe out what was shown before.
-  return MakeResult(base, base.key, WithForms(top));
+  return MakeResult(base, base.key, WithForms(request.config(), top));
 }
 
 std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
@@ -1740,7 +1738,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
                         /*use_async=*/true, top, gated)) {
     return std::nullopt;
   }
-  return MakeResult(base, base.key, WithForms(top));
+  return MakeResult(base, base.key, WithForms(request.config(), top));
 }
 
 void ZenzSupplementalModel::PostCorrect(
@@ -1890,7 +1888,7 @@ void ZenzSupplementalModel::PostCorrectPrediction(
     Aligned top, gated;
     if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,
                          preedit, /*use_async=*/false, top, gated)) {
-      prediction::Result r = MakeResult(base_copy, key, WithForms(top));
+      prediction::Result r = MakeResult(base_copy, key, WithForms(request.config(), top));
       if (!r.inner_segment_boundary.empty()) {
         zenz_results.push_back(std::move(r));
       }
@@ -1902,11 +1900,11 @@ void ZenzSupplementalModel::PostCorrectPrediction(
     const Aligned gated =
         GateBySpan(key, beam, options_.span_confidence_threshold, preedit);
     if (gated.value != beam.front().value) {
-      zenz_results.push_back(MakeResult(base_copy, key, WithForms(gated)));
+      zenz_results.push_back(MakeResult(base_copy, key, WithForms(request.config(), gated)));
     }
   }
   for (const Aligned& a : beam) {
-    prediction::Result r = MakeResult(base_copy, key, WithForms(a));
+    prediction::Result r = MakeResult(base_copy, key, WithForms(request.config(), a));
     if (r.inner_segment_boundary.empty() ||
         std::any_of(zenz_results.begin(), zenz_results.end(),
                     [&](const prediction::Result& z) {

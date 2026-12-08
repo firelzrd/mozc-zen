@@ -78,7 +78,7 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   };
 
   // `a` with the widths the user chose put on it (form_layer.md §6).
-  Aligned WithForms(Aligned a) const;
+  Aligned WithForms(const config::Config& config, Aligned a) const;
 
   struct Options {
     int beam_width = 5;
