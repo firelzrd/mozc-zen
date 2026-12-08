@@ -116,6 +116,14 @@ class ZenLearning {
     // with the correction's context (LearnedStore::SetGap). Empty: no gap
     // is measured, the bonus is the least one.
     std::function<std::optional<GapResult>(const GapQuery&)> measure_gap;
+    // The model's first candidate for `reading` after `left_context`, as the
+    // pieces it wrote (the baseline B of Tab learning, prediction_history.md
+    // §2.9), with the learning's own state in use; nullopt: no model, or it
+    // could not. Called on the learning's thread.
+    std::function<std::optional<std::vector<engine::CommitRecord::Shown>>(
+        const ConversionRequest& request, absl::string_view left_context,
+        absl::string_view reading)>
+        baseline;
   };
   // The engine's: user://zen_learning.db, and the modification times of
   // the user dictionary (user://user_dictionary.db) and of the profile's
@@ -144,6 +152,17 @@ class ZenLearning {
   // MayLearn(request) is false. Returns how many were stored.
   int RecordCommit(const ConversionRequest& request,
                    const engine::CommitRecord& record);
+  // A prediction chosen with Tab and committed (an explicit act of the user,
+  // prediction_history.md §2.9): in the background, compared with the
+  // baseline for its whole reading; the part that differs is learned as a
+  // correction (won), where it is the same nothing is. `reading` is the
+  // query form. Nothing is done where MayLearn(request) is false, or the
+  // model gives no baseline.
+  void RecordPrediction(const ConversionRequest& request, std::string reading,
+                        std::string surface);
+  // Waits until what was handed to the background (gaps, predictions) is
+  // done; for tests and tools.
+  void WaitForBackground();
   // A candidate deleted from the history (Converter::
   // DeleteCandidateFromHistory): the corrections to it are forgotten.
   void DeleteSurface(absl::string_view reading, absl::string_view surface);
@@ -160,6 +179,18 @@ class ZenLearning {
   // Hands `correction`'s gap to be measured on the gap thread.
   void RequestGap(const Correction& correction);
   void GapLoop();
+  // The same as Record / RecordCommit, the request's permission given.
+  bool RecordChecked(Correction correction);
+  int RecordCommitChecked(const engine::CommitRecord& record);
+  struct PredictionJob {
+    // The request's own copies: the job runs after it is gone.
+    commands::Request request;
+    config::Config config;
+    std::string left_context;
+    std::string reading;
+    std::string surface;
+  };
+  void RunPrediction(const PredictionJob& job);
   void Installed(std::shared_ptr<const zenz::LearnedBias> bias);
   // The store changed: a table for it.
   void Refresh();
@@ -197,6 +228,9 @@ class ZenLearning {
   std::mutex gap_mutex_;
   std::condition_variable gap_wake_;
   std::deque<Correction> gap_queue_;  // guarded by gap_mutex_
+  std::deque<PredictionJob> prediction_queue_;  // guarded by gap_mutex_
+  bool background_busy_ = false;                // guarded by gap_mutex_
+  std::condition_variable background_idle_;
   bool gap_stop_ = false;             // guarded by gap_mutex_
   std::thread gap_thread_;            // started under gap_mutex_
 

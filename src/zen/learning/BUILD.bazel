@@ -210,6 +210,7 @@ mozc_cc_library(
     srcs = ["zen_learning.cc"],
     hdrs = ["zen_learning.h"],
     deps = [
+        "//engine:commit_record_forms",
         "//base:util",
         ":bias_builder",
         ":classifier",

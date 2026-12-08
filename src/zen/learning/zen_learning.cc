@@ -56,6 +56,7 @@
 #include "zen/file_change_check.h"
 #include "zen/learning/bias_builder.h"
 #include "engine/commit_record.h"
+#include "engine/commit_record_forms.h"
 #include "zen/form/form_layer.h"
 #include "zen/form/last_forms_store.h"
 #include "zen/learning/classifier.h"
@@ -145,23 +146,91 @@ void ZenLearning::RequestGap(const Correction& correction) {
   gap_wake_.notify_one();
 }
 
+void ZenLearning::RecordPrediction(const ConversionRequest& request,
+                                   std::string reading, std::string surface) {
+  if (!options_.baseline || reading.empty() || surface.empty() ||
+      !MayLearn(request)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(gap_mutex_);
+  if (gap_stop_) return;
+  prediction_queue_.push_back({request.request(), request.config(),
+                               request.context().preceding_text(),
+                               std::move(reading), std::move(surface)});
+  while (prediction_queue_.size() > kMaxGapQueue) prediction_queue_.pop_front();
+  if (!gap_thread_.joinable()) gap_thread_ = std::thread([this] { GapLoop(); });
+  gap_wake_.notify_one();
+}
+
+void ZenLearning::RunPrediction(const PredictionJob& job) {
+  const ConversionRequest request = ConversionRequestBuilder()
+                                        .SetRequest(job.request)
+                                        .SetConfig(job.config)
+                                        .Build();
+  const std::optional<std::vector<engine::CommitRecord::Shown>> baseline =
+      options_.baseline(request, job.left_context, job.reading);
+  if (!baseline.has_value() || baseline->empty()) return;
+  engine::CommitRecord record;
+  record.source = engine::CommitRecord::Source::kSpace;
+  record.shown = *baseline;
+  record.preceding_text = job.left_context;
+  engine::CommitRecord::Committed committed;
+  committed.reading = job.reading;
+  committed.surface = job.surface;
+  committed.chosen = true;
+  record.committed.push_back(std::move(committed));
+  CanonicalizeForLearning(&record);
+  // The same as the baseline (as text, in canonical form): no signal.
+  std::string shown_text;
+  for (const auto& piece : record.shown) shown_text += piece.surface;
+  if (shown_text == record.committed[0].surface) return;
+  RecordCommitChecked(record);
+}
+
+void ZenLearning::WaitForBackground() {
+  std::unique_lock<std::mutex> lock(gap_mutex_);
+  background_idle_.wait(lock, [this] {
+    return gap_stop_ || (gap_queue_.empty() && prediction_queue_.empty() &&
+                         !background_busy_);
+  });
+}
+
 void ZenLearning::GapLoop() {
   for (;;) {
     Correction correction;
     {
       std::unique_lock<std::mutex> lock(gap_mutex_);
-      gap_wake_.wait(lock, [this] { return gap_stop_ || !gap_queue_.empty(); });
+      gap_wake_.wait(lock, [this] {
+        return gap_stop_ || !gap_queue_.empty() || !prediction_queue_.empty();
+      });
       if (gap_stop_) return;
+      if (!prediction_queue_.empty()) {
+        const PredictionJob job = std::move(prediction_queue_.front());
+        prediction_queue_.pop_front();
+        background_busy_ = true;
+        lock.unlock();
+        RunPrediction(job);
+        lock.lock();
+        background_busy_ = false;
+        background_idle_.notify_all();
+        continue;
+      }
       correction = std::move(gap_queue_.front());
       gap_queue_.pop_front();
+      background_busy_ = true;
     }
     const std::optional<GapResult> result = options_.measure_gap(
         {correction.sentence_left, correction.sentence_reading,
          correction.sentence_original, correction.sentence_corrected});
     // No model yet, or it could not: the entry keeps the least bonus; the
     // next time the same correction is made, it is measured again.
-    if (!result.has_value() || result->model == 0) continue;
-    if (store_.SetGap(correction, result->gap, result->model)) Refresh();
+    if (result.has_value() && result->model != 0 &&
+        store_.SetGap(correction, result->gap, result->model)) {
+      Refresh();
+    }
+    std::lock_guard<std::mutex> lock(gap_mutex_);
+    background_busy_ = false;
+    background_idle_.notify_all();
   }
 }
 
@@ -179,6 +248,10 @@ bool ZenLearning::Reads(absl::string_view reading,
 bool ZenLearning::Record(const ConversionRequest& request,
                          Correction correction) {
   if (!MayLearn(request)) return false;
+  return RecordChecked(std::move(correction));
+}
+
+bool ZenLearning::RecordChecked(Correction correction) {
   // Written past the reading (高校高校 for こうこう): never learned. The
   // texts are canonical (form_layer.md): a width does not decide it.
   if (!Reads(correction.reading, correction.chosen)) return false;
@@ -218,6 +291,10 @@ bool ZenLearning::Record(const ConversionRequest& request,
 int ZenLearning::RecordCommit(const ConversionRequest& request,
                               const engine::CommitRecord& record) {
   if (!MayLearn(request)) return 0;
+  return RecordCommitChecked(record);
+}
+
+int ZenLearning::RecordCommitChecked(const engine::CommitRecord& record) {
   int stored = 0;
   for (Correction& correction : DetectCorrections(record, dictionary_)) {
     if (options_.on_correction) {
@@ -233,7 +310,7 @@ int ZenLearning::RecordCommit(const ConversionRequest& request,
                                            ? correction.lost_context[i]
                                            : correction.context);
     }
-    if (Record(request, std::move(correction))) ++stored;
+    if (RecordChecked(std::move(correction))) ++stored;
     else if (lost) Refresh();
   }
   return stored;

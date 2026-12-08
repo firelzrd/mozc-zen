@@ -102,6 +102,13 @@ class ZenLearningTest : public ::testing::Test {
                                    absl::string_view original) {
       corrected_.emplace_back(std::string(reading), std::string(original));
     };
+    if (baseline_) {
+      options.baseline = [this](const ConversionRequest&,
+                                absl::string_view left,
+                                absl::string_view reading) {
+        return baseline_(std::string(left), std::string(reading));
+      };
+    }
     if (measure_) {
       options.measure_gap = [this](const ZenLearning::GapQuery& query) {
         return measure_(query);
@@ -172,6 +179,10 @@ class ZenLearningTest : public ::testing::Test {
   std::condition_variable changed_;
   std::vector<std::shared_ptr<const LearnedBias>> installed_;
   std::atomic<bool> overgrown_ok_{false};
+  // Options::baseline of Make() (none: no baseline).
+  std::function<std::optional<std::vector<engine::CommitRecord::Shown>>(
+      const std::string&, const std::string&)>
+      baseline_;
   // Options::measure_gap of Make() (none: no gap is measured).
   std::function<std::optional<ZenLearning::GapResult>(
       const ZenLearning::GapQuery&)>
@@ -316,6 +327,51 @@ TEST_F(ZenLearningTest, AFormOnlyCorrectionIsKeptAsTheUserSawIt) {
   ASSERT_EQ(snapshot.entries.size(), 1u);
   EXPECT_EQ(snapshot.entries[0].original, "コンピュータ");
   EXPECT_EQ(snapshot.entries[0].surface, "ｺﾝﾋﾟｭｰﾀ");
+}
+
+// Tab learning (prediction_history.md §2.9): a prediction chosen and
+// committed is compared with the model's first candidate for its whole
+// reading (the baseline B, found in the background); where they differ, the
+// differing part is a correction; where they are the same, nothing.
+TEST_F(ZenLearningTest, APredictionChosenIsLearnedWhereItDiffersFromTheBaseline) {
+  baseline_ = [](const std::string&, const std::string& reading) {
+    (void)reading;
+    engine::CommitRecord::Shown today, machine;
+    today.reading = "きょうは";
+    today.surface = "今日は";
+    today.writer.assign(3, live::Writer::kModel);
+    machine.reading = "きかい";
+    machine.surface = "機械";
+    machine.writer.assign(2, live::Writer::kModel);
+    return std::optional<std::vector<engine::CommitRecord::Shown>>(
+        std::vector<engine::CommitRecord::Shown>{today, machine});
+  };
+  auto learning = Make();
+  WaitForInstall(1);
+  // The same as the baseline: no signal.
+  learning->RecordPrediction(Request(config_), "きょうはきかい", "今日は機械");
+  learning->WaitForBackground();
+  EXPECT_TRUE(learning->store().GetSnapshot().entries.empty());
+  // Another surface: the differing part is a correction (きかい 機械 -> 機会).
+  learning->RecordPrediction(Request(config_), "きょうはきかい", "今日は機会");
+  learning->WaitForBackground();
+  const LearnedStore::Snapshot snapshot = learning->store().GetSnapshot();
+  ASSERT_EQ(snapshot.entries.size(), 1u);
+  EXPECT_EQ(snapshot.entries[0].reading, "きかい");
+  EXPECT_EQ(snapshot.entries[0].original, "機械");
+  EXPECT_EQ(snapshot.entries[0].surface, "機会");
+}
+
+// No baseline (no model, or it could not): the Zen part is skipped.
+TEST_F(ZenLearningTest, NoBaselineNoLearningFromAPrediction) {
+  baseline_ = [](const std::string&, const std::string&) {
+    return std::optional<std::vector<engine::CommitRecord::Shown>>();
+  };
+  auto learning = Make();
+  WaitForInstall(1);
+  learning->RecordPrediction(Request(config_), "きかい", "機会");
+  learning->WaitForBackground();
+  EXPECT_TRUE(learning->store().GetSnapshot().entries.empty());
 }
 
 // The last form of a group (LAST_FORM) moves only with the user's explicit
