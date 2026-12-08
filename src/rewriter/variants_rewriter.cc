@@ -60,6 +60,7 @@
 #include "rewriter/rewriter_interface.h"
 #include "zen/form/form_layer.h"
 #include "zen/form/form_rules_config.h"
+#include "zen/form/last_forms_store.h"
 
 namespace mozc {
 namespace {
@@ -624,7 +625,7 @@ bool LayerAlternatives(absl::string_view value, std::string* primary,
   const std::optional<zen::form::FormAlternatives> alternatives =
       zen::form::Alternatives(folded.text,
                               zen::form::FormRulesFromConfig(*layer_config),
-                              zen::form::LastForms());
+                              zen::form::LastFormsStore::Global().Get());
   if (!alternatives.has_value()) return false;
   *primary = alternatives->primary;
   *secondary = alternatives->secondary;

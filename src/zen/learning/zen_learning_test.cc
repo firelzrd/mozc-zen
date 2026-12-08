@@ -57,6 +57,7 @@
 #include "zen/engine_settings.h"
 #include "zen/file_change_check.h"
 #include "zen/form/form_layer.h"
+#include "zen/form/last_forms_store.h"
 #include "zen/learning/classifier.h"
 #include "zen/learning/fake_user_dictionary.h"
 #include "zen/learning/learned_store.h"
@@ -315,6 +316,36 @@ TEST_F(ZenLearningTest, AFormOnlyCorrectionIsKeptAsTheUserSawIt) {
   ASSERT_EQ(snapshot.entries.size(), 1u);
   EXPECT_EQ(snapshot.entries[0].original, "コンピュータ");
   EXPECT_EQ(snapshot.entries[0].surface, "ｺﾝﾋﾟｭｰﾀ");
+}
+
+// The last form of a group (LAST_FORM) moves only with the user's explicit
+// choice of a width, even where the choice is not kept as a correction
+// (digits), and is saved and cleared with the learning.
+TEST_F(ZenLearningTest, TheLastFormMovesOnlyWithAnExplicitChoice) {
+  form::LastFormsStore::Global().Clear();
+  auto learning = Make();
+  WaitForInstall(1);
+  EXPECT_EQ(form::LastFormsStore::Global().Get().Get(form::FormGroup::kDigit),
+            form::Width::kHalf);
+  Correction digits;
+  digits.reading = "ひゃく";
+  digits.original = "100";
+  digits.chosen = "100";
+  digits.chosen_forms = form::FormRecord::FromRuns({{0, 3}});
+  EXPECT_FALSE(learning->Record(Request(config_), digits));  // not kept
+  EXPECT_EQ(form::LastFormsStore::Global().Get().Get(form::FormGroup::kDigit),
+            form::Width::kFull);
+  // The same widths are no choice.
+  form::LastFormsStore::Global().Clear();
+  Correction same = digits;
+  same.original_forms = same.chosen_forms;
+  learning->Record(Request(config_), same);
+  EXPECT_EQ(form::LastFormsStore::Global().Get().Get(form::FormGroup::kDigit),
+            form::Width::kHalf);
+  learning->Record(Request(config_), digits);
+  learning->Clear();
+  EXPECT_EQ(form::LastFormsStore::Global().Get().Get(form::FormGroup::kDigit),
+            form::Width::kHalf);
 }
 
 // The table is built from canonical text: a form-only correction is not

@@ -172,6 +172,7 @@ class ZenLearning {
   const Classifier classifier_;
   const Options options_;
   const Install install_;
+  void NoteChosenWidths(const Correction& correction);
   LearnedStore store_;
 
   std::mutex mutex_;

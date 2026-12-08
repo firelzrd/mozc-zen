@@ -131,6 +131,24 @@ def main():
             print("%s %s preedit=%s live off: typed %s" % (
                 "PASS" if ok else "FAIL", name, NAMES[preedit], typed[:1]))
             failed += 0 if ok else 1
+    # LAST_FORM (the default of the digits' conversion): the last form moves
+    # only with an explicit choice: choosing the full-width sentence from the
+    # Space list makes it the first of the two widths in the next process.
+    for model in models:
+        name = os.path.basename(model)
+        with tempfile.TemporaryDirectory() as profile:
+            probe = run(client, model, profile,
+                        ["3ninde100enn"] + W8 + ["{SP}"] * 6)
+            shown = re.findall(r"key 'SP' \S+ preedit=\[(.*?)\]", probe)
+            n = shown.index("３人で１００円") + 1 if "３人で１００円" in shown else 0
+            run(client, model, profile,
+                ["3ninde100enn"] + W8 + ["{SP}"] * n + W8 + ["{E}"] + W8 * 4)
+            after = run(client, model, profile, ["3ninde100enn"] + W8 + ["{SP}"])
+        lists = re.findall(r"key 'SP' \S+ preedit=\[(.*?)\] candidates", after)
+        ok = bool(lists) and lists[-1].startswith("３")
+        print("%s %s: last form of the digits after choosing the full-width "
+              "sentence: %s" % ("PASS" if ok else "FAIL", name, lists[-1:]))
+        failed += 0 if ok else 1
     sys.exit(1 if failed else 0)
 
 

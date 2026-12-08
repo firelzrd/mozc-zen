@@ -61,6 +61,7 @@
 #include "rewriter/rewriter_interface.h"
 #include "zen/form/form_layer.h"
 #include "zen/form/form_rules_config.h"
+#include "zen/form/last_forms_store.h"
 #include "zenz/dictionary_reading.h"
 #include "zenz/reading_alignment.h"
 #include "zenz/zenz_model.h"
@@ -1624,7 +1625,7 @@ ZenzSupplementalModel::Aligned ZenzSupplementalModel::WithForms(
     const config::Config& config, Aligned a) const {
   const std::shared_ptr<const LearnedBias> bias = learned_bias();
   const zen::form::FormRules rules = zen::form::FormRulesFromConfig(config);
-  const zen::form::LastForms last;
+  const zen::form::LastForms last = zen::form::LastFormsStore::Global().Get();
   bool changed = false;
   for (AlignedSpan& span : a.spans) {
     const std::vector<std::string> key_chars =

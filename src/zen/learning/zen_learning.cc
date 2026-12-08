@@ -47,6 +47,7 @@
 #include "absl/strings/string_view.h"
 #include "base/config_file_stream.h"
 #include "base/file_util.h"
+#include "base/util.h"
 #include "dictionary/dictionary_interface.h"
 #include "dictionary/pos_matcher.h"
 #include "dictionary/user_dictionary_selection.h"
@@ -56,6 +57,7 @@
 #include "zen/learning/bias_builder.h"
 #include "engine/commit_record.h"
 #include "zen/form/form_layer.h"
+#include "zen/form/last_forms_store.h"
 #include "zen/learning/classifier.h"
 #include "zen/learning/correction_detector.h"
 #include "zen/learning/learned_store.h"
@@ -112,6 +114,10 @@ ZenLearning::ZenLearning(const dictionary::DictionaryInterface& dictionary,
           [this](std::shared_ptr<const zenz::LearnedBias> bias) {
             Installed(std::move(bias));
           }) {
+  // The last forms (form_layer.md) of this profile.
+  if (!options_.store_path.empty()) {
+    zen::form::LastFormsStore::Global().Load(options_.store_path + ".forms");
+  }
   // The first table: the user dictionary's files are new to the check.
   CheckUserDictionary();
 }
@@ -180,6 +186,7 @@ bool ZenLearning::Record(const ConversionRequest& request,
   if (form_only && correction.original_forms == correction.chosen_forms) {
     return false;  // nothing changed
   }
+  if (form_only) NoteChosenWidths(correction);
   if (!correction.lid.has_value()) {
     correction.lid =
         LookupLid(dictionary_, correction.reading, correction.chosen);
@@ -238,7 +245,36 @@ void ZenLearning::DeleteSurface(absl::string_view reading,
   Refresh();
 }
 
+// The user chose another width of a text zenz wrote: the last form of each
+// group it touches (form_layer.md: only an explicit choice moves it).
+void ZenLearning::NoteChosenWidths(const Correction& correction) {
+  const std::string text =
+      zen::form::Canonicalize(correction.chosen).text.str();
+  size_t i = 0;
+  bool moved = false;
+  for (const char32_t c : Util::Utf8ToUtf32(text)) {
+    const bool was = correction.original_forms.IsVariantAt(i);
+    const bool now = correction.chosen_forms.IsVariantAt(i);
+    ++i;
+    const zen::form::FormGroup group = zen::form::GroupOf(c);
+    if (was == now || group == zen::form::FormGroup::kNone) continue;
+    const zen::form::Width canonical = zen::form::CanonicalWidth(group);
+    const zen::form::Width other = canonical == zen::form::Width::kHalf
+                                       ? zen::form::Width::kFull
+                                       : zen::form::Width::kHalf;
+    zen::form::LastFormsStore::Global().Choose(group, now ? other : canonical);
+    moved = true;
+  }
+  if (moved && !options_.store_path.empty()) {
+    zen::form::LastFormsStore::Global().Save(options_.store_path + ".forms");
+  }
+}
+
 void ZenLearning::Clear() {
+  zen::form::LastFormsStore::Global().Clear();
+  if (!options_.store_path.empty()) {
+    FileUtil::UnlinkIfExists(options_.store_path + ".forms").IgnoreError();
+  }
   store_.Clear();
   Refresh();
 }

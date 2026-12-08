@@ -54,6 +54,30 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_library(
+    name = "last_forms_store",
+    srcs = ["last_forms_store.cc"],
+    hdrs = ["last_forms_store.h"],
+    deps = [
+        ":form_layer",
+        "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/synchronization",
+    ],
+)
+
+mozc_cc_test(
+    name = "last_forms_store_test",
+    size = "small",
+    srcs = ["last_forms_store_test.cc"],
+    deps = [
+        ":form_layer",
+        ":last_forms_store",
+        "//base:file_util",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+    ],
+)
+
 mozc_cc_test(
     name = "form_rules_config_test",
     size = "small",

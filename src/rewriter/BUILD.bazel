@@ -628,6 +628,7 @@ mozc_cc_library(
     deps = [
         "//zen/form:form_layer",
         "//zen/form:form_rules_config",
+        "//zen/form:last_forms_store",
         ":rewriter_interface",
         "//base:japanese_util",
         "//base:number_util",

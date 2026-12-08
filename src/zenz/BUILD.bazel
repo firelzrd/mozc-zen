@@ -293,6 +293,7 @@ mozc_cc_library(
         ":learned_bias",
         "//zen/form:form_layer",
         "//zen/form:form_rules_config",
+        "//zen/form:last_forms_store",
         ":reading_alignment",
         ":zenz_model",
         "//base:util",
