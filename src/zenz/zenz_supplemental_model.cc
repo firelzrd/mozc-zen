@@ -1628,6 +1628,9 @@ ZenzSupplementalModel::Aligned ZenzSupplementalModel::WithForms(
   const zen::form::LastForms last = zen::form::LastFormsStore::Global().Get();
   bool changed = false;
   for (AlignedSpan& span : a.spans) {
+    // Spoken text (and a completion) is shown as it is, in the widths it
+    // was recognized in (voice_segments.md V6).
+    if (span.fixed) continue;
     const std::vector<std::string> key_chars =
         Util::SplitStringToUtf8Chars(span.key);
     const zen::form::Folded folded = zen::form::Canonicalize(span.value);
