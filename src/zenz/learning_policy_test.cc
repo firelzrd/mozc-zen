@@ -48,6 +48,12 @@ TEST(LearningPolicyTest, ACorrectionMadeOnceIsOneUnit) {
   EXPECT_NEAR(Bonus({1, 0}, 1.0), 3.0, 1e-12);
   EXPECT_NEAR(Bonus({1, 0}, 5.0), 5.5, 1e-12);
   EXPECT_NEAR(Bonus({1, 0}, 20.0), 8.5, 1e-12);
+  // A gap far above the cap (51.4: the width audit's ｺﾝﾋﾟｭｰﾀ on XSmall) is
+  // counted as the cap, and no support lifts the push past the largest.
+  EXPECT_NEAR(Bonus({1, 0}, 51.4), 8.5, 1e-12);
+  EXPECT_NEAR(Bonus({1, 0}, 1e9), 8.5, 1e-12);
+  EXPECT_LE(Bonus({10, 0}, 51.4), kMaxBonus);
+  EXPECT_LE(Bonus({10, 0}, 1e9), kMaxBonus);
 }
 
 TEST(LearningPolicyTest, AsManyLossesAsWinsPushesNothing) {
