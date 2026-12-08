@@ -34,6 +34,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -138,6 +139,71 @@ bool IsFunctionWordsOnly(absl::string_view reading) {
   return ok[reading.size()];
 }
 
+namespace {
+uint32_t HashGram(const char32_t* c) {
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < 3; ++i) {
+    h ^= static_cast<uint32_t>(c[i]);
+    h *= 16777619u;
+  }
+  return h;
+}
+
+// The hashes of the trigrams of `r` that are not made of function words,
+// none of them over a position marked in `cut`.
+std::vector<uint32_t> TrigramHashes(const std::vector<char32_t>& r,
+                                    const std::vector<bool>& cut) {
+  std::vector<uint32_t> out;
+  for (size_t i = 0; i + 3 <= r.size(); ++i) {
+    if (cut[i] || cut[i + 1] || cut[i + 2]) continue;
+    std::string gram;
+    for (int k = 0; k < 3; ++k) Util::CodepointToUtf8Append(r[i + k], &gram);
+    if (IsFunctionWordsOnly(gram)) continue;
+    out.push_back(HashGram(r.data() + i));
+  }
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+}  // namespace
+
+std::vector<uint32_t> ReadingGrams(absl::string_view reading,
+                                   absl::string_view own, size_t limit) {
+  const std::vector<char32_t> r = HiraganaCodepoints(reading);
+  const std::vector<char32_t> o = HiraganaCodepoints(own);
+  // Where the unit's own reading stands, none of its positions is in a
+  // trigram, nor is any that crosses its edge: what the sentence has beside
+  // the unit is the same for any reading that stands there.
+  std::vector<bool> cut(r.size(), false);
+  if (!o.empty()) {
+    for (size_t i = 0; i + o.size() <= r.size(); ++i) {
+      if (std::equal(o.begin(), o.end(), r.begin() + i)) {
+        std::fill(cut.begin() + i, cut.begin() + i + o.size(), true);
+      }
+    }
+  }
+  std::vector<uint32_t> all = TrigramHashes(r, cut);
+  if (limit > 0 && all.size() > limit) all.resize(limit);
+  return all;
+}
+
+size_t SharedWords(const std::vector<uint32_t>& a,
+                   const std::vector<uint32_t>& b) {
+  size_t n = 0;
+  for (size_t i = 0, j = 0; i < a.size() && j < b.size();) {
+    if (a[i] < b[j]) {
+      ++i;
+    } else if (b[j] < a[i]) {
+      ++j;
+    } else {
+      ++n;
+      ++i;
+      ++j;
+    }
+  }
+  return n;
+}
+
 double StrengthPolicy(const LearnedEntry& entry,
                       absl::Span<const ContextMatch> matches, uint64_t model) {
   // How well a context matches sets the weight of the least push
@@ -179,9 +245,10 @@ double StrengthPolicy(const LearnedEntry& entry,
   // A right context of function words only does not count. Of the contexts
   // that match best, the one with the most wins (then the larger gap, with
   // `model`) gives the evidence.
-  enum Level { kNoMatch, kRight, kLeftMatch, kBothMatch };
+  enum Level { kNoMatch, kWords, kRight, kLeftMatch, kBothMatch };
   Level best = kNoMatch;
   int best_context = -1;
+  uint32_t best_shared = 0;
   auto gap_of = [&](const LearnedContext& c) {
     return model != 0 && c.gap_model == model ? std::max(c.gap, 0.0) : 0.0;
   };
@@ -192,18 +259,30 @@ double StrengthPolicy(const LearnedEntry& entry,
     none_evidence.losses += c.losses;
     const ContextMatch& m = matches[i];
     const bool right = m.right && !IsFunctionWordsOnly(c.right);
+    // A context that matches by its words alone (the context tree): the
+    // input has enough of the words of the sentence it was made in.
+    const bool words = m.shared_words >= learning_policy::kMinSharedWords;
     const Level level = (m.left && right) || m.left2 ? kBothMatch
                         : m.left                     ? kLeftMatch
                         : right                      ? kRight
+                        : words                      ? kWords
                                                      : kNoMatch;
     if (level == kNoMatch) continue;
     if (level > best) {
       best = level;
       best_context = static_cast<int>(i);
+      best_shared = m.shared_words;
     } else if (level == best) {
+      // The more words it shares, the more specific the context is that
+      // matches (the same left and right made in another sentence: the
+      // sentence that the input is like decides); then the more wins.
       const LearnedContext& b = entry.contexts[best_context];
-      if (c.count > b.count || (c.count == b.count && gap_of(c) > gap_of(b))) {
+      if (m.shared_words > best_shared ||
+          (m.shared_words == best_shared &&
+           (c.count > b.count ||
+            (c.count == b.count && gap_of(c) > gap_of(b))))) {
         best_context = static_cast<int>(i);
+        best_shared = m.shared_words;
       }
     }
   }
@@ -221,6 +300,7 @@ double StrengthPolicy(const LearnedEntry& entry,
       matched = kLeft;
       break;
     case kRight:
+    case kWords:
       matched = kRightOnly;
       break;
     case kNoMatch:
@@ -243,6 +323,7 @@ double StrengthPolicy(const LearnedEntry& entry,
 namespace {
 std::atomic<double> g_right_weight{1.5};
 std::atomic<double> g_left_weight{1.0};
+std::atomic<double> g_word_weight{0.5};
 
 bool IsEndPunctuation(char32_t c) {
   switch (c) {
@@ -257,9 +338,11 @@ bool IsEndPunctuation(char32_t c) {
 // The score of `entry`'s best context where it ends at the reading's `rest`
 // (hiragana code points after it) and `text` is the text before.
 double ConflictScore(const LearnedEntry& entry, absl::string_view text,
-                     const std::vector<char32_t>& rest) {
+                     const std::vector<char32_t>& rest,
+                     const std::vector<uint32_t>& grams) {
   const double wr = g_right_weight.load();
   const double wl = g_left_weight.load();
+  const double ww = g_word_weight.load();
   const bool at_end = std::all_of(rest.begin(), rest.end(), IsEndPunctuation);
   double best = 0.0;
   for (const LearnedContext& c : entry.contexts) {
@@ -281,7 +364,10 @@ double ConflictScore(const LearnedEntry& entry, absl::string_view text,
         left += static_cast<double>(Util::CharsLen(c.left2));
       }
     }
-    best = std::max(best, wr * right + wl * left);
+    const double words =
+        c.words.empty() ? 0.0
+                        : static_cast<double>(SharedWords(c.words, grams));
+    best = std::max(best, wr * right + wl * left + ww * words);
   }
   return best;
 }
@@ -290,6 +376,7 @@ double ConflictScore(const LearnedEntry& entry, absl::string_view text,
 void SetConflictScoring(const ConflictScoring& s) {
   g_right_weight = s.right_weight;
   g_left_weight = s.left_weight;
+  g_word_weight = s.word_weight;
 }
 
 const std::vector<std::pair<std::string, zen::form::FormRecord>>*
@@ -358,11 +445,15 @@ struct LearnedBias::Tracker::Plan {
     // Per context of the entry: whether the reading after the entry's
     // starts with its `right`.
     std::vector<bool> right;
+    // Per context of the entry: how many words of its bag the input's bag
+    // has too.
+    std::vector<uint32_t> shared;
   };
   // Per reading position: the entries whose reading starts there.
   std::vector<std::vector<Start>> starts;
   std::string hiragana;         // the reading
   std::vector<size_t> offsets;  // its bytes per position (and the end)
+  std::vector<uint32_t> grams;  // its bag of words (ReadingGrams)
 };
 
 LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
@@ -381,6 +472,7 @@ LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
     Util::CodepointToUtf8Append(c, &plan->hiragana);
   }
   plan->offsets.push_back(plan->hiragana.size());
+  plan->grams = ReadingGrams(plan->hiragana, "");
   plan->starts.resize(r.size() + 1);
   for (size_t p = 0; p < r.size(); ++p) {
     const auto it = bias_->by_first_.find(r[p]);
@@ -408,6 +500,10 @@ LearnedBias::Tracker::Tracker(std::shared_ptr<const LearnedBias> bias,
         start.right.push_back(
             !right.empty() && q + right.size() <= r.size() &&
             std::equal(right.begin(), right.end(), r.begin() + q));
+        start.shared.push_back(
+            c.words.empty()
+                ? 0
+                : static_cast<uint32_t>(SharedWords(c.words, plan->grams)));
       }
       plan->starts[p].push_back(std::move(start));
     }
@@ -459,11 +555,11 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
         const size_t q = p + bias_->readings_[s.entry].size();
         const std::vector<char32_t> rest = HiraganaCodepoints(
             absl::string_view(plan_->hiragana).substr(plan_->offsets[q]));
-        const double mine = ConflictScore(e, text, rest);
+        const double mine = ConflictScore(e, text, rest, plan_->grams);
         bool wins = mine > 0.0;
         for (const int r : bias_->conflicts_[s.entry]) {
           const double theirs =
-              ConflictScore(bias_->entries_[r], text, rest);
+              ConflictScore(bias_->entries_[r], text, rest, plan_->grams);
           if (theirs > mine || (theirs == mine && r > s.entry)) wins = false;
         }
         if (!wins) continue;
@@ -494,6 +590,7 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
                   EndsWith(text.substr(0, text.size() - c.left.size()),
                            c.left2);
         m.right = s.right[i];
+        m.shared_words = s.shared[i];
         context.push_back(m);
       }
       const double bonus = StrengthPolicy(e, context, model_);

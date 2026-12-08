@@ -46,6 +46,7 @@
 #include "zen/learning/classifier.h"
 #include "zen/learning/learned_store.h"
 #include "zenz/learned_bias.h"
+#include "zenz/learning_policy.h"
 #include "zenz/reading_alignment.h"
 
 namespace mozc::zen {
@@ -781,6 +782,12 @@ std::vector<Correction> DetectCorrections(
         }
         correction.sentence_left = record.preceding_text;
       }
+      // The bag of the sentence (the context tree): the words of the whole
+      // reading, what follows the committed text too, that the unit's own
+      // reading is not (zenz_learning.md section 10.3).
+      correction.context.words = zenz::ReadingGrams(
+          correction.sentence_reading + record.following, correction.reading,
+          zenz::learning_policy::kMaxWords);
       // A unit's loss is counted where the unit wrote: in its own context
       // (what stands before it, what follows its reading), the one its win
       // was counted in, not that of the correction around it (§5.2).

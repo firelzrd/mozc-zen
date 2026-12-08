@@ -50,6 +50,7 @@
 //   s0    = max(kLeastPush * floor_weight, min(gap, kGapCap) + kMargin)
 //           (the gap not measured: kLeastPush * floor_weight)
 
+#include <cstddef>
 #include <cstdint>
 
 namespace mozc::zenz {
@@ -74,6 +75,11 @@ inline constexpr double kMargin = 0.5;
 inline constexpr double kGapCap = 8.0;
 // The most a push is.
 inline constexpr double kMaxBonus = 15.0;
+// The bag of words of a context (the context tree): at most this many
+// trigram hashes are kept for a context, and a context that matches by its
+// words alone needs at least this many of them in the input's bag.
+inline constexpr size_t kMaxWords = 128;
+inline constexpr uint32_t kMinSharedWords = 2;
 
 // psi: the support of `evidence`, in [0, kMaxSupport].
 double Support(Evidence evidence);

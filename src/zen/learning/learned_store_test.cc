@@ -389,6 +389,43 @@ TEST_F(LearnedStoreTest, ALossIsCountedInItsContextOnly) {
   EXPECT_EQ(entries[0].contexts[1].losses, 2);
 }
 
+// The context tree (zenz_learning.md section 10.4): the bag of words of the
+// sentence is part of the context.
+TEST_F(LearnedStoreTest, TheSameLeftAndRightInAnotherSentenceIsAnotherContext) {
+  std::vector<LearnedEntry> entries;
+  {
+    LearnedStore store(path_);
+    Correction geininn = Fix("ほんこん", "香港", "ホンコン", "");
+    geininn.context.right = "はきのうのまえにみた";
+    geininn.context.words = {3, 5, 9};
+    store.Record(geininn, {LearnedKind::kOrthographic, true});
+    // The opposite correction in the same left and right, in a sentence of
+    // other words: the first is kept (without the bag it would be removed).
+    Correction machi = Fix("ほんこん", "ホンコン", "香港", "");
+    machi.context.right = "はきのうのまえにみた";
+    machi.context.words = {4, 5, 11};
+    store.Record(machi, {LearnedKind::kOrthographic, true});
+    EXPECT_EQ(Keys(store).size(), 2);
+    // The same sentence again: the opposite is removed there, as before.
+    Correction again = Fix("ほんこん", "香港", "ホンコン", "");
+    again.context.right = "はきのうのまえにみた";
+    again.context.words = {4, 5, 11};
+    store.Record(again, {LearnedKind::kOrthographic, true});
+    entries = store.GetSnapshot().entries;
+    ASSERT_EQ(entries.size(), 1);
+    EXPECT_EQ(entries[0].surface, "ホンコン");
+    ASSERT_EQ(entries[0].contexts.size(), 2);
+    EXPECT_EQ(entries[0].contexts[0].words, (std::vector<uint32_t>{3, 5, 9}));
+    EXPECT_EQ(entries[0].contexts[1].words, (std::vector<uint32_t>{4, 5, 11}));
+  }
+  // Kept in the file, sorted.
+  LearnedStore reread(path_);
+  entries = reread.GetSnapshot().entries;
+  ASSERT_EQ(entries.size(), 1);
+  ASSERT_EQ(entries[0].contexts.size(), 2);
+  EXPECT_EQ(entries[0].contexts[1].words, (std::vector<uint32_t>{4, 5, 11}));
+}
+
 TEST_F(LearnedStoreTest, AFileOfTheFormatBefore140IsNotRead) {
   // The 1.3.x file (version 1) is never read: the learning is reset once
   // when Mozc Zen is updated (ZenMigration), whatever was left.

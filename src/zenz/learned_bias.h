@@ -90,7 +90,27 @@ struct LearnedContext {
   // the bonus (StrengthPolicy) for the model it was measured with only.
   double gap = 0.0;
   uint64_t gap_model = 0;
+  // The bag of the sentence the correction was made in: ReadingGrams of
+  // its reading without the entry's own reading (the sentence's words
+  // beyond what `right` reaches too; zenz_learning.md section 10). Sorted;
+  // empty: a context made before the bag, which matches by left and right
+  // only.
+  std::vector<uint32_t> words;
 };
+
+// The bag of words of a reading (hiragana; katakana is taken as hiragana):
+// the hashes of its character trigrams, sorted and without repeats, the
+// trigrams made of function words only left out, and the trigrams of
+// `own` (the reading of the learned entry itself) left out: the same
+// bag at the time of the correction and of the conversion, whatever the
+// segmentation was. At most learning_policy::kMaxWords (the smallest
+// hashes), for a stored bag; `limit` 0: all.
+std::vector<uint32_t> ReadingGrams(absl::string_view reading,
+                                   absl::string_view own, size_t limit = 0);
+
+// How many of two sorted bags' hashes are the same.
+size_t SharedWords(const std::vector<uint32_t>& a,
+                   const std::vector<uint32_t>& b);
 
 // ctx-learn (conflicting corrections): how a conflicted entry's contexts
 // are scored. score = right_weight * (chars of the common prefix of the
@@ -100,6 +120,9 @@ struct LearnedContext {
 struct ConflictScoring {
   double right_weight = 1.5;
   double left_weight = 1.0;
+  // Per word (trigram) of the context's bag that the input's bag has too
+  // (zenz_learning.md section 10.5).
+  double word_weight = 0.5;
 };
 void SetConflictScoring(const ConflictScoring& scoring);
 
@@ -139,6 +162,8 @@ struct ContextMatch {
   bool left = false;   // the text before ends with its `left`
   bool left2 = false;  // ... with its `left2` followed by its `left`
   bool right = false;  // the reading after the entry's starts with `right`
+  // How many words of the context's bag the input's bag has too.
+  uint32_t shared_words = 0;
 };
 
 // The strength policy (§5), the one place that decides how strongly an

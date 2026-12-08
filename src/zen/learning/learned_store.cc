@@ -53,6 +53,7 @@
 #include "zen/learning/classifier.h"
 #include "zen/learning/learned_store.pb.h"
 #include "zenz/learned_bias.h"
+#include "zenz/learning_policy.h"
 
 namespace mozc::zen {
 namespace {
@@ -62,8 +63,10 @@ using zenz::LearnedEntry;
 using zenz::LearnedKind;
 
 bool SameContext(const LearnedContext& a, const LearnedContext& b) {
+  // The bag of the sentence is part of the context: the same left and right
+  // in another sentence is another context (zenz_learning.md section 10.4).
   return a.left == b.left && a.left2 == b.left2 && a.right == b.right &&
-         a.right_end == b.right_end;
+         a.right_end == b.right_end && a.words == b.words;
 }
 
 LearnedRecord::Kind ToProto(LearnedKind kind) {
@@ -164,7 +167,14 @@ void LearnedStore::LoadLocked() const {
            std::min<uint32_t>(context.has_count() ? context.count() : 1,
                               kMaxCount),
            std::min<uint32_t>(context.losses(), kMaxCount),
-           std::max(context.gap(), 0.0), context.gap_model()});
+           std::max(context.gap(), 0.0), context.gap_model(),
+           {context.words().begin(), context.words().end()}});
+      std::vector<uint32_t>& words = entry.contexts.back().words;
+      std::sort(words.begin(), words.end());
+      words.erase(std::unique(words.begin(), words.end()), words.end());
+      if (words.size() > zenz::learning_policy::kMaxWords) {
+        words.resize(zenz::learning_policy::kMaxWords);
+      }
     }
     if (entry.contexts.size() > kMaxContexts) {
       entry.contexts.erase(
@@ -374,6 +384,7 @@ std::string LearnedStore::SerializeLocked() const {
         c.set_gap(context.gap);
         c.set_gap_model(context.gap_model);
       }
+      for (const uint32_t word : context.words) c.add_words(word);
     }
     record.set_last_used_us(absl::ToUnixMicros(stored.last_used));
   }

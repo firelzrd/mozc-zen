@@ -452,6 +452,35 @@ TEST(CorrectionDetectorTest, TheRightContextReachesBeyondTheNextSpan) {
             Texts_({"ほんこん 香港>ホンコン ||はいいげいにんです"}));
 }
 
+// The context tree (zenz_learning.md section 10.3): a correction carries the
+// bag of words of its sentence, its own reading left out, and two sentences
+// that differ beyond the right context have different bags.
+TEST(CorrectionDetectorTest, ACorrectionCarriesTheWordsOfItsSentence) {
+  auto bag = [](const char* tail) {
+    const std::string rest =
+        std::string("はきのうのまえにみたあのおもしろい") + tail;
+    CommitRecord record;
+    record.shown = {Shown("ほんこん", "香港"), Shown(rest.c_str(), rest.c_str())};
+    record.committed = {Committed("ほんこん", "ホンコン"),
+                        Committed(rest.c_str(), rest.c_str())};
+    const std::vector<Correction> corrections =
+        DetectCorrections(record, Dictionary());
+    return corrections.empty() ? std::vector<uint32_t>()
+                               : corrections[0].context.words;
+  };
+  const std::vector<uint32_t> geininn = bag("げいにん");
+  const std::vector<uint32_t> machi = bag("まち");
+  EXPECT_FALSE(geininn.empty());
+  EXPECT_TRUE(std::is_sorted(geininn.begin(), geininn.end()));
+  EXPECT_NE(geininn, machi);
+  // What the two sentences have in common is most of the bag.
+  EXPECT_GT(zenz::SharedWords(geininn, machi), geininn.size() / 2);
+  // The unit's own reading is in none of it: no trigram of ほんこん, and none
+  // over its edge.
+  EXPECT_TRUE(zenz::SharedWords(geininn, zenz::ReadingGrams("ほんこんは", "")) ==
+              0);
+}
+
 // What wrote part of a span shown (the learning's own output) and the
 // user did not keep is a loss for it (§5.2).
 CommitRecord::Shown AppliedShown(const char* reading, const char* surface,
