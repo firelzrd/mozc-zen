@@ -1085,6 +1085,37 @@ TEST_F(VariantsRewriterTest, LearningLevel) {
   EXPECT_NE(manager->GetConversionCharacterForm("0"), Config::HALF_WIDTH);
 }
 
+// With the model learning (live conversion with the model: Mozc's history is
+// prediction-only), the character form is not learned: a half-width number
+// chosen leaves the form as it was, the lists keep both forms.
+TEST_F(VariantsRewriterTest, FinishLearnsNoCharacterFormWhenTheModelLearns) {
+  std::unique_ptr<VariantsRewriter> rewriter(CreateVariantsRewriter());
+  auto* manager = CharacterFormManager::GetCharacterFormManager();
+  manager->SetCharacterForm("0", Config::FULL_WIDTH);
+
+  Segments segments;
+  Segment* segment = segments.push_back_segment();
+  segment->set_key("いちにさん");
+  segment->set_segment_type(Segment::FIXED_VALUE);
+  converter::Candidate* cand = segment->add_candidate();
+  cand->key = "いちにさん";
+  cand->content_key = cand->key;
+  cand->value = "123";
+  cand->content_value = cand->value;
+  cand->style = NumberUtil::NumberString::NUMBER_SEPARATED_ARABIC_HALFWIDTH;
+
+  ConversionOptions options;
+  options.history_prediction_only = true;
+  const ConversionRequest model_learns =
+      ConversionRequestBuilder().SetOptions(options).Build();
+  rewriter->Finish(model_learns, segments);
+  EXPECT_EQ(manager->GetConversionCharacterForm("0"), Config::FULL_WIDTH);
+
+  // The history learns as before otherwise.
+  rewriter->Finish(ConversionRequest(), segments);
+  EXPECT_EQ(manager->GetConversionCharacterForm("0"), Config::HALF_WIDTH);
+}
+
 TEST_F(VariantsRewriterTest, Finish) {
   std::unique_ptr<VariantsRewriter> rewriter(CreateVariantsRewriter());
   auto* manager = CharacterFormManager::GetCharacterFormManager();

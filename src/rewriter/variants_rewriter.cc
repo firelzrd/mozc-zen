@@ -675,6 +675,15 @@ void VariantsRewriter::Finish(const ConversionRequest& request,
     MOZC_VLOG(2) << "history_learning_level is not DEFAULT_HISTORY";
     return;
   }
+  // Mozc Zen: where the model's learning is the only conversion learner
+  // (live conversion with the model), the full-width and the half-width form
+  // of a word are candidates of their own and what the user chooses is
+  // learned by the model as chosen; the character form is not learned here,
+  // so that it does not drop the other form from the lists.
+  if (request.options().history_prediction_only) {
+    MOZC_VLOG(2) << "the model learns";
+    return;
+  }
 
   // save character form
   for (const Segment& segment : segments.conversion_segments()) {
