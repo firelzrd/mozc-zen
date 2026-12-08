@@ -113,6 +113,24 @@ def main():
                 "PASS" if ok else "FAIL", label, typed[:1],
                 lists[-1][1][:80] if lists else None))
             failed += 0 if ok else 1
+    # Live conversion off: the typed digits are the composer's, and follow the
+    # preedit rule (with live conversion the display is the conversion's, in
+    # the conversion form: Q1).
+    for model in models:
+        name = os.path.basename(model)
+        for preedit in (FULL, HALF):
+            with tempfile.TemporaryDirectory() as profile:
+                with open(os.path.join(profile, "config1.db"), "wb") as f:
+                    # zen_config (field 500) { live_conversion (1) = false }
+                    f.write(rule("0", preedit, LAST) +
+                            varint(500 << 3 | 2) + b"\x02\x08\x00")
+                out = run(client, model, profile, ["3ninde"])
+            typed = re.findall(r"key '3' \S+ preedit=\[(.*?)\]", out)
+            want = "３" if preedit == FULL else "3"
+            ok = bool(typed) and typed[0].startswith(want)
+            print("%s %s preedit=%s live off: typed %s" % (
+                "PASS" if ok else "FAIL", name, NAMES[preedit], typed[:1]))
+            failed += 0 if ok else 1
     sys.exit(1 if failed else 0)
 
 
