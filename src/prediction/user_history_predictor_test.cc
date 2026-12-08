@@ -4696,6 +4696,25 @@ class PredictionOnlyRecordingTest : public PredictionOnlyHistoryTest {
  protected:
   // Commits the sentence's segments as the user's choice, the request asking
   // for prediction-only recording or not.
+  // Commits `values`[0] of `key` from a list that showed all of `values`.
+  void CommitChosenWithList(UserHistoryPredictor* predictor,
+                            const std::string& key,
+                            const std::vector<std::string>& values) {
+    SegmentsProxy segments_proxy;
+    const ConversionRequest base =
+        SetUpInputForConversion(key, &composer_, &segments_proxy);
+    for (const std::string& value : values) {
+      segments_proxy.AddCandidate(0, value);
+    }
+    ConversionRequest::Options options = base.options();
+    options.history_prediction_only = true;
+    const ConversionRequest convreq = ConversionRequestBuilder()
+                                          .SetConversionRequestView(base)
+                                          .SetOptions(std::move(options))
+                                          .Build();
+    predictor->Finish(convreq, segments_proxy.MakeLearningResults(),
+                      kRevertId);
+  }
   void CommitChosenSentence(
       UserHistoryPredictor* predictor,
       const std::vector<std::pair<std::string, std::string>>& segments,
@@ -4756,6 +4775,49 @@ TEST_F(PredictionOnlyRecordingTest,
 // Mozc Zen (form_layer.md section 6): the prediction store keeps the
 // canonical text, so that the widths of one text are one entry (shown in the
 // form the settings give).
+// What was shown in the list and not chosen loses a little (a count, never
+// a removal); what was chosen does not (prediction_history.md §2.9).
+TEST_F(PredictionOnlyRecordingTest, TheOthersOfTheListLoseWhenOneIsChosen) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer peer(*predictor);
+  for (int i = 0; i < 2; ++i) {
+    CommitChosenSentence(predictor, {{"きかい", "機会"}}, true);
+    CommitChosenSentence(predictor, {{"きかい", "機械"}}, true);
+  }
+  ASSERT_TRUE(peer.storage_().Contains("きかい", "機会"));
+  ASSERT_TRUE(peer.storage_().Contains("きかい", "機械"));
+  // 機械 chosen from a list that also showed 機会, three times.
+  for (int i = 0; i < 3; ++i) {
+    CommitChosenWithList(predictor, "きかい", {"機械", "機会"});
+  }
+  EXPECT_EQ(peer.storage_().MutableLookup("きかい", "機会")->suggestion_losses(), 3u);
+  EXPECT_EQ(peer.storage_().MutableLookup("きかい", "機械")->suggestion_losses(), 0u);
+  // Never removed.
+  EXPECT_TRUE(Predicts(predictor, "きか", "機会"));
+}
+
+// The loss weighs on the rank by its logarithm, equally on every entry that
+// lost, so the order between them stays (prediction_history.md §2.9).
+TEST_F(PredictionOnlyRecordingTest, LossesLowerTheRankLogarithmically) {
+  auto score = [](uint64_t time, uint32_t losses) {
+    UserHistoryPredictor::Entry entry;
+    entry.set_value("機会");
+    entry.set_last_access_time(time);
+    entry.set_suggestion_losses(losses);
+    return UserHistoryPredictorTestPeer::GetScore(entry);
+  };
+  const uint64_t kNow = 1000000000;
+  EXPECT_EQ(score(kNow, 0), kNow - 2);
+  EXPECT_LT(score(kNow, 1), score(kNow, 0));
+  EXPECT_LT(score(kNow, 3), score(kNow, 1));
+  // A logarithm: the third loss costs less than the first.
+  EXPECT_LT(score(kNow, 0) - score(kNow, 1) , 2 * 86400u + 1);
+  EXPECT_GT(score(kNow, 1) - score(kNow, 3), 0u);
+  EXPECT_LT(score(kNow, 1) - score(kNow, 3), score(kNow, 0) - score(kNow, 1) + 86400u);
+  // Entries that lost alike keep their order.
+  EXPECT_GT(score(kNow + 10, 2), score(kNow, 2));
+}
+
 TEST_F(PredictionOnlyRecordingTest, TheEntryIsCanonicalWhateverTheWidthChosen) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   CommitChosenSentence(predictor, {{"さんにん", "３人"}},

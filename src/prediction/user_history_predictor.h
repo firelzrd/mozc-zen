@@ -552,6 +552,10 @@ class UserHistoryPredictor : public PredictorInterface {
   // Removes history entries when the selected ratio is under the threshold.
   // Selected ratio:
   //  (# of candidate committed) / (# of candidate shown on commit event)
+  // Mozc Zen (prediction_history.md §2.9): where the model learns, the
+  // other items of the list shown lose a little when one is chosen; none is
+  // removed.
+  void AddLossesToUnselected(absl::Span<const Result> results);
   void MaybeRemoveUnselectedHistory(absl::Span<const Result> results,
                                     RevertEntries& revert_entries);
 

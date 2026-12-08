@@ -85,6 +85,12 @@ message UserHistory {
     // Persistent context attributes learned at commit time.
     optional uint32 entry_flags = 27 [default = 0];
 
+    // Mozc Zen (prediction_history.md §2.9): how many times another entry of
+    // the list was chosen while this one was shown (prediction-only entries).
+    // Weighs on the rank by its logarithm, the same for every entry that
+    // lost, so the ratios between them are kept; never removes the entry.
+    optional uint32 suggestion_losses = 28 [default = 0];
+
     reserved 9;  // Deprecated entry_type
     reserved 20; // Deprecated bigram_boost
     reserved 21; // Deprecated spelling_correction

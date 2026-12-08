@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
@@ -2188,6 +2189,19 @@ void UserHistoryPredictor::Insert(
                << " has been inserted: " << *entry;
 }
 
+void UserHistoryPredictor::AddLossesToUnselected(
+    absl::Span<const Result> results) {
+  static constexpr size_t kMaxListSize = 6;
+  for (size_t i = 1; i < std::min(results.size(), kMaxListSize); ++i) {
+    // The entries are canonical where the model learns.
+    EntrySnapshot entry = storage_.MutableLookup(
+        zen::form::Canonicalize(results[i].key).text.str(),
+        zen::form::Canonicalize(results[i].value).text.str());
+    if (!entry) continue;
+    entry->set_suggestion_losses(entry->suggestion_losses() + 1);
+  }
+}
+
 void UserHistoryPredictor::MaybeRemoveUnselectedHistory(
     absl::Span<const Result> results,
     UserHistoryPredictor::RevertEntries& revert_entries) {
@@ -2287,6 +2301,12 @@ void UserHistoryPredictor::Finish(const ConversionRequest& request,
 
   const SegmentsForLearning learning_segments =
       MakeLearningSegments(request, results);
+
+  // Where the model learns, a choice from a list counts against the others
+  // of the list (not their removal; prediction_history.md §2.9).
+  if (request.options().history_prediction_only) {
+    AddLossesToUnselected(results);
+  }
 
   // What the model showed and the user committed unchanged, and with the
   // request's say-so (live conversion with the model) everything the user
@@ -2912,9 +2932,17 @@ std::vector<uint64_t> UserHistoryPredictor::LearningSegmentFingerprints(
 // TODO(taku): better to take "frequency" into consideration
 uint32_t UserHistoryPredictor::GetScore(const Entry& entry) {
   constexpr uint32_t kBigramBoostAsTime = 7 * 24 * 60 * 60;  // 1 week.
-  return entry.last_access_time() - Util::CharsLen(entry.value()) +
-         ((entry.attributes() & Attribute::BIGRAM_BOOST) ? kBigramBoostAsTime
-                                                         : 0);
+  // Mozc Zen: what lost against others of its list ranks lower by the
+  // logarithm of its losses (the same for all that lost: the ratios between
+  // them are kept), a day for each doubling.
+  constexpr double kLossAsTime = 24 * 60 * 60;
+  const uint32_t loss =
+      static_cast<uint32_t>(kLossAsTime * std::log2(1.0 + entry.suggestion_losses()));
+  const uint32_t base = entry.last_access_time() - Util::CharsLen(entry.value()) +
+                        ((entry.attributes() & Attribute::BIGRAM_BOOST)
+                             ? kBigramBoostAsTime
+                             : 0);
+  return base > loss ? base - loss : 0;
 }
 
 // static
