@@ -106,6 +106,9 @@ def main():
                                              block, (len(tail), block))
                     print("  correction %s -> %s: shown %s (%s)" %
                           (typed, block, before, how))
+                if os.environ.get("VERBOSE"):
+                    for line in ml.entries(profile):
+                        print("    " + line)
                 for typed, expected in probes:
                     shown = ml.probe(client, model, profile, typed)
                     ok = shown is not None and shown.startswith(expected)

@@ -166,6 +166,10 @@ TEST(LearnedBiasTest, AContextMatchesByItsWordsAlone) {
   EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのまち"),
                       "香")
                   .empty());
+  EXPECT_EQ(Surfaces(Targets(
+                LearnedBias::Tracker(bias, "ほんこんはげいにんのような"),
+                "香")),
+            "ホンコン|");
 }
 
 // A word or two in common is chance, not a match: a context with the right
