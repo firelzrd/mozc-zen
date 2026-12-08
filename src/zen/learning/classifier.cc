@@ -156,7 +156,10 @@ std::optional<Classified> Classifier::Classify(
   if (reading_chars < kMinReadingChars || reading_chars > kMaxReadingChars) {
     return std::nullopt;
   }
-  if (IsDigitsOrAscii(chosen)) return std::nullopt;
+  // Digits and ASCII are not recorded (a password, a number), except as the
+  // other way to write what zenz wrote in kana (あぎ -> agi: its width, full
+  // or half, is the form layer's, form_layer.md §6).
+  if (IsDigitsOrAscii(chosen) && !IsAllKana(original)) return std::nullopt;
   if (WithoutSymbols(original) == WithoutSymbols(chosen)) return std::nullopt;
 
   // 2. A proper noun; never a choice all in kana (kana can write any word:
@@ -189,6 +192,17 @@ std::optional<Classified> Classifier::Classify(
 
   // 4. Any other.
   return Classified{LearnedKind::kHomophone, /*triggered=*/true};
+}
+
+std::optional<Classified> Classifier::ClassifyForm(
+    absl::string_view reading, absl::string_view surface) const {
+  const size_t reading_chars = strings::Utf8ToUtf32(reading).size();
+  if (reading_chars < kMinReadingChars || reading_chars > kMaxReadingChars) {
+    return std::nullopt;
+  }
+  if (IsDigitsOrAscii(surface)) return std::nullopt;
+  // Not triggered: zenz writes this text already; only its width is learned.
+  return Classified{LearnedKind::kOrthographic, /*triggered=*/false};
 }
 
 std::optional<uint16_t> LookupLid(

@@ -57,6 +57,7 @@
 #include "absl/time/time.h"
 #include "engine/commit_record.h"
 #include "request/conversion_request.h"
+#include "zen/form/form_layer.h"
 #include "zen/learning/classifier.h"
 #include "zenz/learned_bias.h"
 
@@ -74,8 +75,16 @@ bool MayLearn(const ConversionRequest& request);
 // committed instead, in its context.
 struct Correction {
   std::string reading;   // hiragana
-  std::string original;  // what zenz wrote (S0's span)
-  std::string chosen;    // what was committed
+  // What zenz wrote (S0's span) and what was committed, as canonical text
+  // (docs/design_doc/form_layer.md): width pairs folded. Their widths are
+  // `original_forms` and `chosen_forms`; a correction whose texts are the
+  // same and whose forms differ is a form-only correction (the user chose
+  // another width of the same text). The store keeps both as the user saw
+  // them (ZenLearning::Record renders them).
+  std::string original;
+  std::string chosen;
+  zen::form::FormRecord original_forms;
+  zen::form::FormRecord chosen_forms;
   // The original is a reading the confidence gate left in kana (not what
   // the model would write there: it was not sure): the entry does not wait
   // for the model to write it (not triggered).

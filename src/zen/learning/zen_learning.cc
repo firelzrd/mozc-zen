@@ -55,6 +55,7 @@
 #include "zen/file_change_check.h"
 #include "zen/learning/bias_builder.h"
 #include "engine/commit_record.h"
+#include "zen/form/form_layer.h"
 #include "zen/learning/classifier.h"
 #include "zen/learning/correction_detector.h"
 #include "zen/learning/learned_store.h"
@@ -172,19 +173,38 @@ bool ZenLearning::Reads(absl::string_view reading,
 bool ZenLearning::Record(const ConversionRequest& request,
                          Correction correction) {
   if (!MayLearn(request)) return false;
-  // Written past the reading (高校高校 for こうこう): never learned.
+  // Written past the reading (高校高校 for こうこう): never learned. The
+  // texts are canonical (form_layer.md): a width does not decide it.
   if (!Reads(correction.reading, correction.chosen)) return false;
+  const bool form_only = correction.original == correction.chosen;
+  if (form_only && correction.original_forms == correction.chosen_forms) {
+    return false;  // nothing changed
+  }
   if (!correction.lid.has_value()) {
     correction.lid =
         LookupLid(dictionary_, correction.reading, correction.chosen);
   }
   const std::optional<Classified> classified =
-      classifier_.Classify(correction.reading, correction.original,
-                           correction.chosen, correction.lid);
+      form_only ? classifier_.ClassifyForm(correction.reading,
+                                           correction.chosen)
+                : classifier_.Classify(correction.reading,
+                                       correction.original, correction.chosen,
+                                       correction.lid);
   if (!classified.has_value()) return false;
+  // The gap of a correction of the content (what zenz measures is the
+  // canonical text); a form-only one has none (it is not pushed).
+  const Correction measured = correction;
+  // The store keeps the texts as the user saw them: the identity of a
+  // correction is the text and its widths, exactly.
+  correction.original =
+      zen::form::Render(zen::form::Canonicalize(correction.original).text,
+                        correction.original_forms);
+  correction.chosen =
+      zen::form::Render(zen::form::Canonicalize(correction.chosen).text,
+                        correction.chosen_forms);
   store_.Record(correction, *classified);
   Refresh();
-  RequestGap(correction);
+  if (!form_only) RequestGap(measured);
   return true;
 }
 

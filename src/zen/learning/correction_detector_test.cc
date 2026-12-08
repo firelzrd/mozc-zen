@@ -38,6 +38,7 @@
 #include "dictionary/dictionary_token.h"
 #include "engine/commit_record.h"
 #include "testing/gunit.h"
+#include "zen/form/form_layer.h"
 #include "zen/learning/fake_user_dictionary.h"
 #include "zen/learning/learned_store.h"
 
@@ -160,6 +161,61 @@ TEST(CorrectionDetectorTest, OnlyFunctionWordsAtTheEndAreLeftOut) {
   EXPECT_EQ(OneCorrection("かんじ", "感じ", "かんじ"), "かんじ 感じ>かんじ ||");
   // Nothing at the start.
   EXPECT_EQ(OneCorrection("おちゃ", "お茶", "おチャ"), "おちゃ お茶>おチャ ||");
+}
+
+// The widths of the form layer (docs/design_doc/form_layer.md): the texts of
+// a record are canonical; a width the user chose is a correction of its own.
+zen::form::FormRecord Runs(std::vector<zen::form::FormRecord::Run> runs) {
+  return zen::form::FormRecord::FromRuns(std::move(runs));
+}
+
+TEST(CorrectionDetectorTest, AnotherWidthOfTheSameTextIsAFormOnlyCorrection) {
+  CommitRecord record;
+  record.shown = {Shown("こんぴゅーた", "コンピュータ")};
+  record.committed = {Committed("こんぴゅーた", "コンピュータ")};
+  record.committed[0].forms = Runs({{0, 6}});  // F8: half-width katakana
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1u);
+  EXPECT_EQ(corrections[0].original, "コンピュータ");
+  EXPECT_EQ(corrections[0].chosen, "コンピュータ");
+  EXPECT_TRUE(corrections[0].original_forms.empty());
+  EXPECT_EQ(corrections[0].chosen_forms, Runs({{0, 6}}));
+}
+
+TEST(CorrectionDetectorTest, TheSameWidthIsNoCorrection) {
+  CommitRecord record;
+  record.shown = {Shown("にせんにじゅうろくねん", "2026年")};
+  record.shown[0].forms = Runs({{0, 4}});
+  record.committed = {Committed("にせんにじゅうろくねん", "2026年")};
+  record.committed[0].forms = Runs({{0, 4}});
+  EXPECT_TRUE(DetectCorrections(record, Dictionary()).empty());
+}
+
+TEST(CorrectionDetectorTest, TheWidthIsComparedWhereTheTextIsTheSame) {
+  CommitRecord record;
+  // Shown in full-width digits, committed in half-width: a form-only
+  // correction of the width the user wanted, not of the text.
+  record.shown = {Shown("にせんにじゅうろくねん", "2026年")};
+  record.shown[0].forms = Runs({{0, 4}});
+  record.committed = {Committed("にせんにじゅうろくねん", "2026年")};
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1u);
+  EXPECT_EQ(corrections[0].original_forms, Runs({{0, 4}}));
+  EXPECT_TRUE(corrections[0].chosen_forms.empty());
+}
+
+TEST(CorrectionDetectorTest, AChangedTextCarriesItsWidths) {
+  CommitRecord record;
+  record.shown = {Shown("あぎ", "アギ")};
+  record.committed = {Committed("あぎ", "agi")};
+  record.committed[0].forms = Runs({{0, 3}});  // ａｇｉ
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1u);
+  EXPECT_EQ(corrections[0].chosen, "agi");
+  EXPECT_EQ(corrections[0].chosen_forms, Runs({{0, 3}}));
 }
 
 TEST(CorrectionDetectorTest, NothingWhereTheCommitIsWhatWasShown) {

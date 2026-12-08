@@ -142,6 +142,24 @@ TEST_F(ClassifierTest, Table) {
   }
 }
 
+// ASCII is not recorded (a password), except as the other way to write what
+// zenz wrote in kana; a width of the same text has its own classification.
+TEST_F(ClassifierTest, AsciiOnlyWhereTheOriginalIsKana) {
+  const std::optional<uint16_t> none;
+  EXPECT_EQ(classifier_.Classify("あぎ", "アギ", "agi", none),
+            (Classified{LearnedKind::kOrthographic, true}));
+  EXPECT_EQ(classifier_.Classify("いち", "一", "1", none), std::nullopt);
+  EXPECT_EQ(classifier_.Classify("ぱすわーど", "パスワード", "pw123", none),
+            (Classified{LearnedKind::kOrthographic, true}));
+}
+
+TEST_F(ClassifierTest, AFormOnlyCorrection) {
+  EXPECT_EQ(classifier_.ClassifyForm("こんぴゅーた", "コンピュータ"),
+            (Classified{LearnedKind::kOrthographic, false}));
+  EXPECT_EQ(classifier_.ClassifyForm("ひゃく", "100"), std::nullopt);
+  EXPECT_EQ(classifier_.ClassifyForm("あ", "ア"), std::nullopt);  // 1 char
+}
+
 TEST_F(ClassifierTest, NoVariantsWithoutTheTable) {
   const Classifier classifier(pos_matcher_, KanjiVariants());
   EXPECT_EQ(classifier.Classify("たかはし", "高橋", "髙橋", std::nullopt),

@@ -42,6 +42,7 @@
 #include "base/util.h"
 #include "dictionary/dictionary_interface.h"
 #include "engine/commit_record.h"
+#include "zen/form/form_layer.h"
 #include "zen/learning/classifier.h"
 #include "zen/learning/learned_store.h"
 #include "zenz/learned_bias.h"
@@ -83,6 +84,8 @@ struct Span {
   std::string reading;
   std::string surface;
   bool chosen = false;
+  // The widths of `surface` (CommitRecord::Committed::forms).
+  zen::form::FormRecord forms;
 };
 
 // Whether the characters [begin, begin + length) of the surface of `shown`
@@ -406,10 +409,18 @@ void Reconcile(std::vector<Piece>& pieces, std::vector<Span>& spans) {
       shown += pieces[k].surface;
     }
     bool any_chosen = false;
+    // The widths of the chosen text of the group.
+    std::vector<zen::form::FormRecord::Run> chosen_runs;
     for (size_t k = is; k <= js; ++k) {
+      for (const auto& run : spans[k].forms.runs()) {
+        const size_t at = Util::CharsLen(chosen);
+        chosen_runs.push_back({at + run.begin, at + run.end});
+      }
       chosen += spans[k].surface;
       any_chosen = any_chosen || spans[k].chosen;
     }
+    const zen::form::FormRecord chosen_forms =
+        zen::form::FormRecord::FromRuns(std::move(chosen_runs));
     // The text of the pieces / the spans up to a reading position that is
     // a boundary of them: nullopt where it is not.
     auto spans_to = [&](size_t x) -> std::optional<std::string> {
@@ -551,14 +562,19 @@ void Reconcile(std::vector<Piece>& pieces, std::vector<Span>& spans) {
       }
       return piece;
     };
-    auto part_span = [&](size_t from, size_t to, std::string surface) {
+    // `first_char`: where the surface starts in the chosen text of the
+    // group, for its widths.
+    auto part_span = [&](size_t from, size_t to, std::string surface,
+                         size_t first_char) {
+      const size_t chars = Util::CharsLen(surface);
       return Span{from, to, Chars(reading, from - begin, to - from),
-                  std::move(surface), any_chosen};
+                  std::move(surface), any_chosen,
+                  chosen_forms.Slice(first_char, first_char + chars)};
     };
     if (cut_begin > begin) {
       const std::string text = Chars(shown, 0, head_chars);
       out_pieces.push_back(part_piece(begin, cut_begin, text, 0));
-      Span unchanged = part_span(begin, cut_begin, text);
+      Span unchanged = part_span(begin, cut_begin, text, 0);
       unchanged.chosen = false;
       out_spans.push_back(std::move(unchanged));
     }
@@ -568,12 +584,13 @@ void Reconcile(std::vector<Piece>& pieces, std::vector<Span>& spans) {
         head_chars));
     out_spans.push_back(part_span(
         cut_begin, cut_end,
-        Chars(chosen, head_chars, chosen_chars - head_chars - tail_chars)));
+        Chars(chosen, head_chars, chosen_chars - head_chars - tail_chars),
+        head_chars));
     if (cut_end < end) {
       const std::string text = Chars(shown, shown_chars - tail_chars);
       out_pieces.push_back(
           part_piece(cut_end, end, text, shown_chars - tail_chars));
-      Span unchanged = part_span(cut_end, end, text);
+      Span unchanged = part_span(cut_end, end, text, chosen_chars - tail_chars);
       unchanged.chosen = false;
       out_spans.push_back(std::move(unchanged));
     }
@@ -597,12 +614,33 @@ std::vector<Correction> DetectCorrections(
   size_t pos = record.shown_offset;
   for (const CommitRecord::Committed& c : record.committed) {
     const size_t length = Util::CharsLen(c.reading);
-    spans.push_back({pos, pos + length, c.reading, c.surface, c.chosen});
+    spans.push_back(
+        {pos, pos + length, c.reading, c.surface, c.chosen, c.forms});
     pos += length;
     cuts.push_back(pos);
   }
   std::vector<Piece> pieces = CutShown(record, cuts, dictionary);
   Reconcile(pieces, spans);
+
+  // The widths of S0 (CommitRecord::Shown::forms) by character of the whole
+  // surface, usable where the pieces are S0's surface cut and nothing else.
+  zen::form::FormRecord shown_forms;
+  bool forms_usable = true;
+  {
+    std::string shown_surface, pieces_surface;
+    std::vector<zen::form::FormRecord::Run> runs;
+    size_t at = 0;
+    for (const CommitRecord::Shown& shown : record.shown) {
+      for (const auto& run : shown.forms.runs()) {
+        runs.push_back({at + run.begin, at + run.end});
+      }
+      shown_surface += shown.surface;
+      at += Util::CharsLen(shown.surface);
+    }
+    for (const Piece& piece : pieces) pieces_surface += piece.surface;
+    forms_usable = shown_surface == pieces_surface;
+    shown_forms = zen::form::FormRecord::FromRuns(std::move(runs));
+  }
 
   // The surfaces committed before, for the left context: the history where
   // the text before the input still ends with it.
@@ -626,6 +664,7 @@ std::vector<Correction> DetectCorrections(
     const size_t end = committed.end;
     std::optional<std::string> original;
     std::vector<zenz::AppliedRef> original_applied;
+    zen::form::FormRecord original_forms;
     bool gated = false;
     if (committed.chosen && begin < end) {
       // What was shown over the same reading: whole pieces, all the
@@ -634,8 +673,14 @@ std::vector<Correction> DetectCorrections(
       std::vector<zenz::AppliedRef> applied;  // per character of `surface`
       bool by_model = true;
       size_t at = begin;
+      size_t surface_begin = 0;  // where the first piece starts in S0
+      bool began = false;
       for (const Piece& piece : pieces) {
-        if (piece.end <= begin) continue;
+        if (piece.end <= begin) {
+          surface_begin += Util::CharsLen(piece.surface);
+          continue;
+        }
+        began = true;
         if (piece.begin != at || piece.end > end) break;
         reading += piece.reading;
         surface += piece.surface;
@@ -648,11 +693,22 @@ std::vector<Correction> DetectCorrections(
         if (at == end) break;
       }
       if (at == end && by_model && reading == committed.reading) {
+        if (forms_usable && began) {
+          original_forms = shown_forms.Slice(
+              surface_begin, surface_begin + Util::CharsLen(surface));
+        }
         original = std::move(surface);
         original_applied = std::move(applied);
       }
     }
-    if (original.has_value() && *original != committed.surface) {
+    // The widths of the committed surface, of the same text as what was
+    // shown: only that is a form-only correction (a canonical text that
+    // changed is a correction of the content, whatever its widths).
+    const bool form_only = original.has_value() && forms_usable &&
+                           committed.chosen &&
+                           *original == committed.surface &&
+                           original_forms != committed.forms;
+    if (original.has_value() && (*original != committed.surface || form_only)) {
       // Only what differs: the longest run of function words both end
       // with that the reading ends with too, after a word, is left out and
       // starts the right context (never okurigana, never a part of a word,
@@ -673,6 +729,14 @@ std::vector<Correction> DetectCorrections(
       correction.reading = Join(r);
       correction.original = Join(o);
       correction.chosen = Join(c);
+      correction.original_forms = original_forms.Slice(0, o.size());
+      correction.chosen_forms = committed.forms.Slice(0, c.size());
+      if (correction.original == correction.chosen &&
+          correction.original_forms == correction.chosen_forms) {
+        // The widths that differ were in the function words left out.
+        before.push_back(committed.surface);
+        continue;
+      }
       correction.unconverted = gated;
       std::vector<std::pair<size_t, size_t>> lost_at;
       correction.lost = LostBy(o, c, original_applied, &lost_at);

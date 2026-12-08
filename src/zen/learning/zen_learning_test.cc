@@ -56,6 +56,7 @@
 #include "testing/gunit.h"
 #include "zen/engine_settings.h"
 #include "zen/file_change_check.h"
+#include "zen/form/form_layer.h"
 #include "zen/learning/classifier.h"
 #include "zen/learning/fake_user_dictionary.h"
 #include "zen/learning/learned_store.h"
@@ -286,6 +287,50 @@ TEST_F(ZenLearningTest, ASurfaceThatDoesNotReadAsItsReadingIsNotLearned) {
   overgrown_ok_ = true;
   EXPECT_TRUE(learning->Record(Request(config_),
                                Fix("こうこう", "高校", "高校高校")));
+}
+
+// A form-only correction (the user chose another width of the text zenz
+// wrote) is kept as the user saw it, so that its identity is the text and
+// its widths; digits and ASCII only are not kept.
+TEST_F(ZenLearningTest, AFormOnlyCorrectionIsKeptAsTheUserSawIt) {
+  auto learning = Make();
+  WaitForInstall(1);
+  Correction half_kana;
+  half_kana.reading = "こんぴゅーた";
+  half_kana.original = "コンピュータ";
+  half_kana.chosen = "コンピュータ";
+  half_kana.chosen_forms = form::FormRecord::FromRuns({{0, 6}});
+  EXPECT_TRUE(learning->Record(Request(config_), half_kana));
+  Correction digits;
+  digits.reading = "ひゃく";
+  digits.original = "100";
+  digits.chosen = "100";
+  digits.chosen_forms = form::FormRecord::FromRuns({{0, 3}});
+  EXPECT_FALSE(learning->Record(Request(config_), digits));
+  // The same widths are no correction.
+  Correction same = half_kana;
+  same.original_forms = same.chosen_forms;
+  EXPECT_FALSE(learning->Record(Request(config_), same));
+  const LearnedStore::Snapshot snapshot = learning->store().GetSnapshot();
+  ASSERT_EQ(snapshot.entries.size(), 1u);
+  EXPECT_EQ(snapshot.entries[0].original, "コンピュータ");
+  EXPECT_EQ(snapshot.entries[0].surface, "ｺﾝﾋﾟｭｰﾀ");
+}
+
+// A half-width katakana word reads as its reading (the text is canonical:
+// the width is not the alignment's business).
+TEST_F(ZenLearningTest, AnotherWidthOfTheTextThatChangedIsKeptWithItsWidth) {
+  auto learning = Make();
+  WaitForInstall(1);
+  Correction fix;
+  fix.reading = "あぎ";
+  fix.original = "アギ";
+  fix.chosen = "agi";
+  fix.chosen_forms = form::FormRecord::FromRuns({{0, 3}});
+  EXPECT_TRUE(learning->Record(Request(config_), fix));
+  const LearnedStore::Snapshot snapshot = learning->store().GetSnapshot();
+  ASSERT_EQ(snapshot.entries.size(), 1u);
+  EXPECT_EQ(snapshot.entries[0].surface, "ａｇｉ");
 }
 
 TEST_F(ZenLearningTest, NothingRecordedWhereMozcLearnsNothing) {

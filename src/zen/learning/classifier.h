@@ -112,6 +112,14 @@ class Classifier {
                                      absl::string_view chosen,
                                      std::optional<uint16_t> lid) const;
 
+  // A form-only correction (the same canonical text, another width):
+  // learned as another way to write it, never triggered (the model writes
+  // the text already; the width is put on it at the exit). Not recorded
+  // where the reading is too short or too long, or the text is digits and
+  // ASCII only.
+  std::optional<Classified> ClassifyForm(absl::string_view reading,
+                                         absl::string_view surface) const;
+
  private:
   dictionary::PosMatcher pos_matcher_;
   KanjiVariants variants_;
