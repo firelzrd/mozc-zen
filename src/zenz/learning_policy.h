@@ -84,6 +84,10 @@ inline constexpr double kMaxBonus = 15.0;
 inline constexpr size_t kGramChars = 4;
 inline constexpr size_t kMaxWords = 128;
 inline constexpr uint32_t kMinSharedWords = 4;
+// The weight of the least push (kLeastPush * weight) of a context that
+// matches by its words alone: the smallest of 0.5 .. 2.0 that passes every
+// probe of e2e_context_tree on both models (zenz_learning.md section 10.9).
+inline constexpr double kWordsMatchWeight = 1.33;
 
 // psi: the support of `evidence`, in [0, kMaxSupport].
 double Support(Evidence evidence);

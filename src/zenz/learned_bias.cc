@@ -220,7 +220,7 @@ double StrengthPolicy(const LearnedEntry& entry,
   constexpr double kBoth = 1.33;  // left and right, or two to the left
   constexpr double kLeft = 1.0;
   constexpr double kRightOnly = 0.67;
-  constexpr double kWordsOnly = 1.33;  // the words of the sentence match
+  constexpr double kWordsOnly = learning_policy::kWordsMatchWeight;
   // No context matches: by kind; for kHomophone, a surface committed after
   // this many different left contexts is a preference regardless of the
   // context, with kNonePromoted.

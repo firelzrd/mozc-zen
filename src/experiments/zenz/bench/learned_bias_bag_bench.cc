@@ -248,5 +248,18 @@ int main(int argc, char** argv) {
       learning_policy::kMinSharedWords, applies_words, applies_nowords,
       applies_total, applies_words - applies_nowords,
       100.0 * (applies_words - applies_nowords) / applies_total);
+  // The weight of a words-only match (learned_bias.cc kWordsOnly) scales the
+  // least push, the push where the gap is smaller; it does not change which
+  // sentences match (the rates above). The push in nats (log probability)
+  // for the weights swept, for a correction made once, with no gap known
+  // and with gaps of 1, 3 and 6 nats the model found.
+  std::printf("push in nats of a words-only match (1 win), by weight:\n");
+  std::printf("weight  no gap   gap 1   gap 3   gap 6\n");
+  for (const double w : {0.5, 0.67, 1.0, 1.33, 1.67, 2.0}) {
+    using learning_policy::Bonus;
+    std::printf("%5.2f  %6.2f  %6.2f  %6.2f  %6.2f\n", w,
+                Bonus({1, 0}, 0.0, w), Bonus({1, 0}, 1.0, w),
+                Bonus({1, 0}, 3.0, w), Bonus({1, 0}, 6.0, w));
+  }
   return 0;
 }
