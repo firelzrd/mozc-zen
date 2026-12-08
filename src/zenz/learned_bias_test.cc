@@ -362,6 +362,31 @@ TEST(LearnedBiasTest, ALossInAContextSwitchesTheEntryOffThereOnly) {
   EXPECT_FALSE(Targets(ahead, "ホ").empty());
 }
 
+// A correction made on the bare reading (no left and no right: the whole
+// text) is of that very situation: it applies there, with its gap, and not
+// to the same reading inside a longer text (a homophone's choice is of the
+// context; a bare one has none to carry over).
+TEST(LearnedBiasTest, ABareCorrectionAppliesToTheBareReadingWithItsGap) {
+  constexpr uint64_t kModel = 77;
+  LearnedContext bare = Context("", "");
+  bare.right_end = true;
+  bare.gap = 6.0;
+  bare.gap_model = kModel;
+  const std::shared_ptr<const LearnedBias> bias = Bias(
+      {Entry("きしゃ", "帰社", LearnedKind::kHomophone, {bare}, "記者")});
+  const LearnedBias::Tracker alone(bias, "きしゃ", "", {}, kModel);
+  EXPECT_EQ(Targets(alone, "記"), Strings({"帰社:650"}));
+  const LearnedBias::Tracker longer(bias, "きしゃがくる", "", {}, kModel);
+  EXPECT_TRUE(Targets(longer, "記").empty());
+  const LearnedBias::Tracker after(bias, "きしゃ", "今日の", {}, kModel);
+  EXPECT_TRUE(Targets(after, "記").empty());
+  // An orthographic one: the gap measured on the bare reading is used there.
+  const std::shared_ptr<const LearnedBias> ortho = Bias(
+      {Entry("あぎ", "agi", LearnedKind::kOrthographic, {bare}, "あぎ")});
+  const LearnedBias::Tracker agi(ortho, "あぎ", "", {}, kModel);
+  EXPECT_EQ(Targets(agi, "あ"), Strings({"agi:650"}));
+}
+
 // あず -> アズ was learned before にゃんぺろぺろ and the output アズ was
 // committed as あず there (a loss): where no context matches, the entry has
 // as many losses as wins and pushes nothing (the model decides: あずにゃん).

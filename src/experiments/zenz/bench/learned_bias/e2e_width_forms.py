@@ -64,18 +64,6 @@ FORMS = [
 ]
 
 
-# XSmall's own preference, not a defect: an orthographic correction of a bare
-# reading (no left or right context) matches no context, so the gap measured
-# is not used (zenz_learning.md section 6) and the least push is too weak
-# for XSmall, which writes アギ for あぎ whatever the user chose (Small
-# writes it, with the same least push). The learned form is stored right
-# (the width forms test of the table passes); it is not shown on XSmall.
-XSMALL_KEEPS_KANA = {
-    "F9 full-width letters": "アギ",
-    "F10 half-width letters": "アギ",
-}
-
-
 def run(client, model, profile, keys):
     env = dict(os.environ)
     env["MOZC_ZENZ_MODEL"] = model
@@ -115,11 +103,7 @@ def main():
                 run(client, model, profile,
                     [typed] + W8 + ["{SP}"] * 2 + W + [key] + W + ["{E}"] + W8)
                 again = shown(run(client, model, profile, [typed] + W8))
-            if again != want and again == XSMALL_KEEPS_KANA.get(label) and \
-                    "xsmall" in name:
-                print("EXPECTED %s %s: %s shows %s (see XSMALL_KEEPS_KANA)" %
-                      (name, label, typed, again))
-            elif again == want:
+            if again == want:
                 print("PASS %s %s: %s again shows %s" %
                       (name, label, typed, again))
             else:

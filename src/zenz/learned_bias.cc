@@ -483,7 +483,13 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
       for (size_t i = 0; i < e.contexts.size(); ++i) {
         const LearnedContext& c = e.contexts[i];
         ContextMatch m;
-        m.left = !c.left.empty() && EndsWith(text, c.left);
+        // The bare correction (nothing before, nothing after) matches the
+        // bare text: nothing before this reading either.
+        const bool bare = c.left.empty() && c.right.empty() && c.right_end &&
+                          text.empty() && p == 0 &&
+                          p + bias_->readings_[s.entry].size() + 1 ==
+                              plan_->offsets.size();
+        m.left = bare || (!c.left.empty() && EndsWith(text, c.left));
         m.left2 = m.left && !c.left2.empty() &&
                   EndsWith(text.substr(0, text.size() - c.left.size()),
                            c.left2);
