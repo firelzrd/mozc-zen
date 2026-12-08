@@ -7234,10 +7234,10 @@ TEST_F(UserHistoryPredictorTest, EmptyInnerSegmentBoundaryAttributeTest) {
   }
 }
 
-// Mozc Zen: disabled. It asserts the whole-sentence entry (all_key/all_value)
-// that Mozc Zen does not make: a sentence in the Tab list fills the screen and
-// shows what the user usually types (prediction_history.md section 2.3).
-TEST_F(UserHistoryPredictorTest, DISABLED_CharacterFormNormalization) {
+// Mozc Zen: the entry is of one segment (a committed sentence is not an entry
+// of its own, prediction_history.md section 2.3), so the normalization is of
+// the value; the inner segment boundaries of a sentence entry are not made.
+TEST_F(UserHistoryPredictorTest, CharacterFormNormalization) {
   UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
   auto* char_form_manager =
       config::CharacterFormManager::GetCharacterFormManager();
@@ -7249,10 +7249,6 @@ TEST_F(UserHistoryPredictorTest, DISABLED_CharacterFormNormalization) {
     const ConversionRequest convreq =
         SetUpInputForConversion("すうじ", &composer_, &segments_proxy);
     segments_proxy.AddCandidate(0, "０１２３");
-    segments_proxy.PushBackInnerSegmentBoundary(
-        0, 0, strlen("すう"), strlen("０１"), strlen("すう"), strlen("０１"));
-    segments_proxy.PushBackInnerSegmentBoundary(
-        0, 0, strlen("じ"), strlen("２３"), strlen("じ"), strlen("２３"));
     predictor->Finish(convreq, segments_proxy.MakeLearningResults(), kRevertId);
   }
 
@@ -7273,11 +7269,6 @@ TEST_F(UserHistoryPredictorTest, DISABLED_CharacterFormNormalization) {
     const std::vector<Result> convert_results = predictor->Convert(conv_req);
     ASSERT_FALSE(convert_results.empty());
     EXPECT_EQ(convert_results[0].value, "0123");
-    EXPECT_EQ(convert_results[0].inner_segment_boundary,
-              converter::BuildInnerSegmentBoundary(
-                  {{strlen("すう"), strlen("01"), strlen("すう"), strlen("01")},
-                   {strlen("じ"), strlen("23"), strlen("じ"), strlen("23")}},
-                  "すうじ", "0123"));
   }
 
   // 3. When CharacterFormManager preferences are set to FULL_WIDTH,
@@ -7297,12 +7288,6 @@ TEST_F(UserHistoryPredictorTest, DISABLED_CharacterFormNormalization) {
     const std::vector<Result> convert_results = predictor->Convert(conv_req);
     ASSERT_FALSE(convert_results.empty());
     EXPECT_EQ(convert_results[0].value, "０１２３");
-    EXPECT_EQ(
-        convert_results[0].inner_segment_boundary,
-        converter::BuildInnerSegmentBoundary(
-            {{strlen("すう"), strlen("０１"), strlen("すう"), strlen("０１")},
-             {strlen("じ"), strlen("２３"), strlen("じ"), strlen("２３")}},
-            "すうじ", "０１２３"));
   }
 
   // 4. UserHistoryPredictor::Finish() does not modify CharacterFormManager
