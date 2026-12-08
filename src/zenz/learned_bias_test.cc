@@ -100,6 +100,104 @@ Strings Targets(const LearnedBias::Tracker& t, absl::string_view top = "") {
   return out;
 }
 
+// The context tree (zenz_learning.md section 10): a context carries the bag
+// of words of the sentence it was made in.
+constexpr char kFarCommon[] = "はきのうのまえにみたあのおもしろい";
+
+LearnedContext FarContext(const std::string& sentence_reading) {
+  // The right context of what follows ほんこん: 12 characters, the same for
+  // both sentences; the words beyond it tell them apart.
+  LearnedContext c = Context("", std::string(kFarCommon).substr(0, 36));
+  c.words = ReadingGrams(sentence_reading, "ほんこん", 128);
+  return c;
+}
+
+std::string Surfaces(const Strings& targets) {
+  std::string out;
+  for (const std::string& t : targets) {
+    out += t.substr(0, t.rfind(':')) + "|";
+  }
+  return out;
+}
+
+// ホンコン -> 香港 and 香港 -> ホンコン were made in the same left and right
+// context (the first 12 characters after the reading are the same), one in
+// a sentence about 芸人, the other about 街: only the words beyond tell. Each
+// applies where the input has the words of its sentence.
+TEST(LearnedBiasTest, WordsBeyondTheRightContextDecideBetweenRivalEntries) {
+  const std::string geininn = std::string("ほんこん") + kFarCommon + "げいにん";
+  const std::string machi = std::string("ほんこん") + kFarCommon + "まち";
+  const std::shared_ptr<const LearnedBias> bias = Bias(
+      {Entry("ほんこん", "ホンコン", LearnedKind::kOrthographic,
+             {FarContext(geininn)}, "香港"),
+       Entry("ほんこん", "香港", LearnedKind::kOrthographic,
+             {FarContext(machi)}, "ホンコン")});
+  EXPECT_EQ(Surfaces(Targets(LearnedBias::Tracker(bias, geininn), "香")),
+            "ホンコン|");
+  EXPECT_EQ(Surfaces(Targets(LearnedBias::Tracker(bias, machi), "ホ")),
+            "香港|");
+}
+
+// A correction made in one sentence applies to another that has the same
+// content word (the correction is a concept, not a sentence) where the
+// output was committed as something else in a sentence of other words (a
+// loss there): the words tell the two contexts apart, one shared word is
+// enough, and the sentence the input is like decides.
+TEST(LearnedBiasTest, WordsTellAContextFromOneThatSaysOtherwise) {
+  const std::string geininn = std::string("ほんこん") + kFarCommon + "げいにん";
+  const std::string machi = std::string("ほんこん") + kFarCommon + "まち";
+  LearnedContext won = FarContext(geininn);
+  LearnedContext lost = FarContext(machi);
+  lost.count = 0;
+  lost.losses = 1;
+  const std::shared_ptr<const LearnedBias> bias = Bias(
+      {Entry("ほんこん", "ホンコン", LearnedKind::kOrthographic, {won, lost},
+             "香港")});
+  // The very sentences.
+  EXPECT_EQ(Surfaces(Targets(LearnedBias::Tracker(bias, geininn), "香")),
+            "ホンコン|");
+  EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, machi), "香").empty());
+  // Other sentences: the content word of the first sentence is in one (and
+  // none of the other's).
+  EXPECT_EQ(Surfaces(Targets(
+                LearnedBias::Tracker(bias, "ほんこんはあさからのげいにん"),
+                "香")),
+            "ホンコン|");
+  EXPECT_EQ(Surfaces(Targets(
+                LearnedBias::Tracker(bias, "ほんこんはげいにんのような"),
+                "香")),
+            "ホンコン|");
+  EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのまち"),
+                      "香")
+                  .empty());
+}
+
+// With nothing to tell the context from (a correction that only won), a
+// word or two in common is chance, not a match: a homophone's context made
+// of words alone needs kMinSharedWords of them (1,229 sentences measured:
+// zenz_learning.md section 10.9).
+TEST(LearnedBiasTest, AFewWordsInCommonAreNotAMatchWithoutARival) {
+  const std::string geininn = std::string("ほんこん") + kFarCommon + "げいにん";
+  LearnedContext won = FarContext(geininn);
+  won.right.clear();  // only its words could match
+  const std::shared_ptr<const LearnedBias> bias = Bias(
+      {Entry("ほんこん", "ホンコン", LearnedKind::kHomophone, {won},
+             "香港")});
+  // One word in common (げいにん): not enough.
+  EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのげいにん"),
+                      "香")
+                  .empty());
+  // The whole sentence, or a long stretch of it: enough.
+  EXPECT_FALSE(
+      Targets(LearnedBias::Tracker(bias, geininn), "香").empty());
+  EXPECT_FALSE(
+      Targets(LearnedBias::Tracker(
+                  bias, std::string("ほんこんはあさに") + kFarCommon +
+                            "げいにん"),
+              "香")
+          .empty());
+}
+
 TEST(StrengthPolicyTest, Table) {
   const LearnedKind kName = LearnedKind::kName;
   const LearnedKind kDictionary = LearnedKind::kDictionary;

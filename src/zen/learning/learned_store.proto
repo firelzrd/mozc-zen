@@ -70,6 +70,11 @@ message LearnedRecord {
     // against it; zenz::LearnedContext::losses). At most
     // LearnedStore::kMaxCount.
     optional uint32 losses = 8;
+    // The bag of the sentence this context was made in (zenz::ReadingGrams
+    // of its reading, the entry's own reading left out; zenz_learning.md
+    // section 10): hashes, never the text. Sorted, at most
+    // learning_policy::kMaxWords; not set in a file written before.
+    repeated fixed32 words = 9;
   }
 
   // The key.

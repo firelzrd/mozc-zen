@@ -452,6 +452,35 @@ TEST(CorrectionDetectorTest, TheRightContextReachesBeyondTheNextSpan) {
             Texts_({"ほんこん 香港>ホンコン ||はいいげいにんです"}));
 }
 
+// The context tree (zenz_learning.md section 10.3): a correction carries the
+// bag of words of its sentence, its own reading left out, and two sentences
+// that differ beyond the right context have different bags.
+TEST(CorrectionDetectorTest, ACorrectionCarriesTheWordsOfItsSentence) {
+  auto bag = [](const char* tail) {
+    const std::string rest =
+        std::string("はきのうのまえにみたあのおもしろい") + tail;
+    CommitRecord record;
+    record.shown = {Shown("ほんこん", "香港"), Shown(rest.c_str(), rest.c_str())};
+    record.committed = {Committed("ほんこん", "ホンコン"),
+                        Committed(rest.c_str(), rest.c_str())};
+    const std::vector<Correction> corrections =
+        DetectCorrections(record, Dictionary());
+    return corrections.empty() ? std::vector<uint32_t>()
+                               : corrections[0].context.words;
+  };
+  const std::vector<uint32_t> geininn = bag("げいにん");
+  const std::vector<uint32_t> machi = bag("まち");
+  EXPECT_FALSE(geininn.empty());
+  EXPECT_TRUE(std::is_sorted(geininn.begin(), geininn.end()));
+  EXPECT_NE(geininn, machi);
+  // What the two sentences have in common is most of the bag.
+  EXPECT_GT(zenz::SharedWords(geininn, machi), geininn.size() / 2);
+  // The unit's own reading is in none of it: no trigram of ほんこん, and none
+  // over its edge.
+  EXPECT_TRUE(zenz::SharedWords(geininn, zenz::ReadingGrams("ほんこんは", "")) ==
+              0);
+}
+
 // What wrote part of a span shown (the learning's own output) and the
 // user did not keep is a loss for it (§5.2).
 CommitRecord::Shown AppliedShown(const char* reading, const char* surface,
@@ -466,6 +495,28 @@ CommitRecord::Shown AppliedShown(const char* reading, const char* surface,
 zenz::AppliedRef HongKong() {
   return std::make_shared<zenz::AppliedUnit>(
       zenz::AppliedUnit{"ほんこん", "ホンコン", "香港"});
+}
+
+// A loss is counted in the context its unit's win was counted in: the bag of
+// the sentence is made without the reading of the unit that lost, not that
+// of the correction around it (the whole reading when the whole was
+// corrected: its bag would be empty and the loss would be a context of its
+// own).
+TEST(CorrectionDetectorTest, TheBagOfALossLeavesOutTheLostUnitsReading) {
+  const zenz::AppliedRef unit = std::make_shared<zenz::AppliedUnit>(
+      zenz::AppliedUnit{"いま", "いま", "今"});
+  CommitRecord record;
+  record.shown = {AppliedShown("いまなんじですか", "いま何時ですか", 0, 2, unit)};
+  record.committed = {Committed("いまなんじですか", "今何時ですか")};
+  const std::vector<Correction> corrections =
+      DetectCorrections(record, Dictionary());
+  ASSERT_EQ(corrections.size(), 1);
+  ASSERT_EQ(corrections[0].lost_context.size(), 1);
+  EXPECT_EQ(corrections[0].lost_context[0].words,
+            zenz::ReadingGrams("いまなんじですか", "いま"));
+  EXPECT_FALSE(corrections[0].lost_context[0].words.empty());
+  // The correction's own bag leaves out its own reading: all of it here.
+  EXPECT_TRUE(corrections[0].context.words.empty());
 }
 
 TEST(CorrectionDetectorTest, WhatTheLearningWroteAndTheUserChangedIsALoss) {

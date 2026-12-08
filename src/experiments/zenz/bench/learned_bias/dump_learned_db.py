@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026, Masahito Suzuki.
-"""Prints a zen_learning.db (learned_store.proto, version 2) without the
+"""Prints a zen_learning.db (learned_store.proto) without the
 generated bindings: the wire format is read directly.
 
   dump_learned_db.py zen_learning.db
@@ -34,6 +34,9 @@ def fields(b):
             n, i = varint(b, i)
             v = b[i:i + n]
             i += n
+        elif t == 5:
+            v = struct.unpack('<I', b[i:i + 4])[0]
+            i += 4
         else:
             raise ValueError('wire type %d' % t)
         yield f, v
@@ -64,8 +67,12 @@ for r in records:
         rec.get('trig', False)))
     for c in rec['ctx']:
         d = {1: '', 2: '', 3: '', 4: 0, 5: 1, 6: 0.0, 7: 0, 8: 0}
+        words = 0
         for f, v in fields(c):
+            if f == 9:
+                words += 1
+                continue
             d[f] = v.decode() if f in (1, 2, 3) else v
         print('    left=%r left2=%r right=%r end=%s wins=%d losses=%d '
-              'gap=%.2f model=%x' % (d[1], d[2], d[3], bool(d[4]), d[5],
-                                     d[8], d[6], d[7]))
+              'gap=%.2f model=%x words=%d' % (d[1], d[2], d[3], bool(d[4]),
+                                               d[5], d[8], d[6], d[7], words))

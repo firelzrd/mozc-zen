@@ -42,3 +42,15 @@ mozc_cc_binary(
         "//zenz:zenz_model",
     ],
 )
+
+# How often the bag of words of a context makes a learned correction apply
+# in unrelated sentences (zenz_learning.md section 10.9).
+mozc_cc_binary(
+    name = "learned_bias_bag_bench",
+    srcs = ["learned_bias_bag_bench.cc"],
+    deps = [
+        "//base:util",
+        "//zenz:learned_bias",
+        "//zenz:learning_policy",
+    ],
+)
