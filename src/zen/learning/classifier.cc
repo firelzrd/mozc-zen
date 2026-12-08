@@ -88,6 +88,25 @@ bool IsAllKana(absl::string_view s) {
   return true;
 }
 
+size_t SymbolCount(absl::string_view s) {
+  size_t n = 0;
+  for (const char32_t c : Utf8AsChars32(s)) n += IsSymbol(c) ? 1 : 0;
+  return n;
+}
+
+std::u32string WithoutSymbols(absl::string_view s);
+
+// Symbols put in or taken out (the period of ですね。, the dot of
+// ジョン・スミス): not a choice of the user's among forms of the word, and
+// not in the reading. The same number of symbols written another way
+// (、 and ，) is another candidate, learned as chosen; the same symbol in
+// another width is the form layer's (form_layer.md).
+bool OnlySymbolsPutInOrOut(absl::string_view original,
+                           absl::string_view chosen) {
+  return WithoutSymbols(original) == WithoutSymbols(chosen) &&
+         SymbolCount(original) != SymbolCount(chosen);
+}
+
 std::u32string WithoutSymbols(absl::string_view s) {
   std::u32string out;
   for (const char32_t c : Utf8AsChars32(s)) {
@@ -160,7 +179,7 @@ std::optional<Classified> Classifier::Classify(
   // other way to write what zenz wrote in kana (あぎ -> agi: its width, full
   // or half, is the form layer's, form_layer.md §6).
   if (IsDigitsOrAscii(chosen) && !IsAllKana(original)) return std::nullopt;
-  if (WithoutSymbols(original) == WithoutSymbols(chosen)) return std::nullopt;
+  if (OnlySymbolsPutInOrOut(original, chosen)) return std::nullopt;
 
   // 2. A proper noun; never a choice all in kana (kana can write any word:
   // the POS does not establish which).

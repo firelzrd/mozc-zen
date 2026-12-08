@@ -115,6 +115,10 @@ TEST_F(ClassifierTest, Table) {
       {"まさひと", "正仁", "マサヒト", first_name, kana_ortho},
       // 3. kOrthographic: the kanji of one side in the other's, in order.
       {"とりあつかい", "取り扱い", "取扱い", none, ortho},
+      // The same symbol written another way: another candidate (、 and ，
+      // are not widths of one character); symbols put in or out are not.
+      {"きょう", "今日、", "今日，", none, ortho},
+      {"きょう", "今日、", "今日", none, no},
       {"こども", "子供", "子ども", none, ortho},
       {"こども", "子ども", "子供", general_noun, ortho},
       // variants (異体字, both ways of 叱 / 𠮟)
