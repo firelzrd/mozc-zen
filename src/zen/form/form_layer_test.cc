@@ -409,5 +409,35 @@ TEST(FormLayerTest, VariantFormsOfTheKatakanaGroups) {
   EXPECT_EQ(Render(text, record), "ｺﾝﾋﾟｭｰﾀ､Aの");
 }
 
+// The Space list (form_layer.md Q3): the layer builds both widths of a
+// candidate; the primary is the one the settings give, the other the
+// alternative.
+TEST(FormLayerTest, AlternativesOfTheSpaceList) {
+  const LastForms last;
+  FormRules rules;  // everything full-width
+  auto of = [&](const char* text) {
+    return Alternatives(Canonicalize(text).text, rules, last);
+  };
+  EXPECT_FALSE(of("漢字かな").has_value());
+  auto digits = of("3人で100円");
+  ASSERT_TRUE(digits.has_value());
+  EXPECT_EQ(digits->primary, "３人で１００円");
+  EXPECT_EQ(digits->secondary, "3人で100円");
+  auto kana = of("コンピュータ");
+  ASSERT_TRUE(kana.has_value());
+  EXPECT_EQ(kana->primary, "コンピュータ");
+  EXPECT_EQ(kana->secondary, "ｺﾝﾋﾟｭｰﾀ");
+  rules.Set(FormGroup::kDigit, {FormRule::kHalf, FormRule::kHalf});
+  digits = of("3人で100円");
+  EXPECT_EQ(digits->primary, "3人で100円");
+  EXPECT_EQ(digits->secondary, "３人で１００円");
+  rules.Set(FormGroup::kDigit, {FormRule::kLast, FormRule::kLast});
+  digits = of("3人で100円");  // last form of the digits: half-width at first
+  EXPECT_EQ(digits->primary, "3人で100円");
+  EXPECT_EQ(digits->secondary, "３人で１００円");
+  // The text given in a variant form is the same text.
+  EXPECT_EQ(of("３人で１００円")->primary, of("3人で100円")->primary);
+}
+
 }  // namespace
 }  // namespace mozc::zen::form

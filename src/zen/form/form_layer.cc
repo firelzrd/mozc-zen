@@ -457,4 +457,36 @@ FormRecord ResolveForms(const CanonicalText& text, Stage stage,
   return FormRecord::FromRuns(std::move(runs));
 }
 
+std::optional<FormAlternatives> Alternatives(const CanonicalText& text,
+                                             const FormRules& rules,
+                                             const LastForms& last) {
+  const std::vector<char32_t> chars = Decode(text.str());
+  std::vector<bool> flippable(chars.size(), false);
+  bool any = false;
+  for (size_t i = 0; i < chars.size(); ++i) {
+    if (HasVariant(chars[i]) && GroupOf(chars[i]) != FormGroup::kNone) {
+      flippable[i] = true;
+      any = true;
+    }
+  }
+  if (!any) return std::nullopt;
+  const FormRecord primary_forms =
+      ResolveForms(text, Stage::kConversion, rules, last, {});
+  std::vector<FormRecord::Run> runs;
+  for (size_t i = 0; i < chars.size(); ++i) {
+    if (!flippable[i] || primary_forms.IsVariantAt(i)) continue;
+    // The primary has the canonical form here: the alternative is the variant.
+    if (!runs.empty() && runs.back().end == i) {
+      ++runs.back().end;
+    } else {
+      runs.push_back({i, i + 1});
+    }
+  }
+  // Where the primary has the variant, the alternative is the canonical form.
+  FormAlternatives out;
+  out.primary = Render(text, primary_forms);
+  out.secondary = Render(text, FormRecord::FromRuns(std::move(runs)));
+  return out;
+}
+
 }  // namespace mozc::zen::form

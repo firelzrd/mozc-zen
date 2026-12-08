@@ -34,6 +34,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <optional>
 #include <vector>
 
 #include "absl/log/check.h"
@@ -57,6 +58,8 @@
 #include "protocol/commands.pb.h"
 #include "request/conversion_request.h"
 #include "rewriter/rewriter_interface.h"
+#include "zen/form/form_layer.h"
+#include "zen/form/form_rules_config.h"
 
 namespace mozc {
 namespace {
@@ -601,6 +604,35 @@ bool VariantsRewriter::RewriteSegment(RewriteType type, Segment* seg) const {
 
 // Try generating default and alternative character forms.  Inner segment
 // boundary is taken into account.  When no rewrite happens, false is returned.
+namespace {
+
+// Mozc Zen (form_layer.md Q3): where the model is the only conversion
+// learner, the layer builds the two widths of a candidate, from its
+// canonical text; set by Rewrite() for the duration of one call.
+thread_local const config::Config* layer_config = nullptr;
+
+class LayerScope {
+ public:
+  explicit LayerScope(const config::Config* config) { layer_config = config; }
+  ~LayerScope() { layer_config = nullptr; }
+};
+
+// primary/secondary of `value` by the layer; false: no other width.
+bool LayerAlternatives(absl::string_view value, std::string* primary,
+                       std::string* secondary) {
+  const zen::form::Folded folded = zen::form::Canonicalize(value);
+  const std::optional<zen::form::FormAlternatives> alternatives =
+      zen::form::Alternatives(folded.text,
+                              zen::form::FormRulesFromConfig(*layer_config),
+                              zen::form::LastForms());
+  if (!alternatives.has_value()) return false;
+  *primary = alternatives->primary;
+  *secondary = alternatives->secondary;
+  return true;
+}
+
+}  // namespace
+
 bool VariantsRewriter::GenerateAlternatives(
     const Candidate& original, std::string* primary_value,
     std::string* secondary_value, std::string* primary_content_value,
@@ -628,8 +660,12 @@ bool VariantsRewriter::GenerateAlternatives(
   for (const auto& iter : original.inner_segments()) {
     inner_primary_value.clear();
     inner_secondary_value.clear();
-    if (!manager->ConvertConversionStringWithAlternative(
-            iter.GetValue(), &inner_primary_value, &inner_secondary_value)) {
+    if (!(layer_config != nullptr
+              ? LayerAlternatives(iter.GetValue(), &inner_primary_value,
+                                  &inner_secondary_value)
+              : manager->ConvertConversionStringWithAlternative(
+                    iter.GetValue(), &inner_primary_value,
+                    &inner_secondary_value))) {
       inner_primary_value = iter.GetValue();
       inner_secondary_value = iter.GetValue();
     } else {
@@ -638,9 +674,14 @@ bool VariantsRewriter::GenerateAlternatives(
     if (iter.GetValue() != iter.GetContentValue()) {
       inner_primary_content_value.clear();
       inner_secondary_content_value.clear();
-      manager->ConvertConversionStringWithAlternative(
-          iter.GetContentValue(), &inner_primary_content_value,
-          &inner_secondary_content_value);
+      if (layer_config != nullptr) {
+        LayerAlternatives(iter.GetContentValue(), &inner_primary_content_value,
+                          &inner_secondary_content_value);
+      } else {
+        manager->ConvertConversionStringWithAlternative(
+            iter.GetContentValue(), &inner_primary_content_value,
+            &inner_secondary_content_value);
+      }
     } else {
       inner_primary_content_value = inner_primary_value;
       inner_secondary_content_value = inner_secondary_value;
@@ -744,6 +785,8 @@ bool VariantsRewriter::Rewrite(const ConversionRequest& request,
                                Segments* segments) const {
   CHECK(segments);
   bool modified = false;
+  const LayerScope layer_scope(
+      request.options().history_prediction_only ? &request.config() : nullptr);
 
   // NOTE:
   // 1. In realtime conversion, conversion segments are already aggregated into

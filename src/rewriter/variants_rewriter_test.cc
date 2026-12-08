@@ -1116,6 +1116,33 @@ TEST_F(VariantsRewriterTest, FinishLearnsNoCharacterFormWhenTheModelLearns) {
   EXPECT_EQ(manager->GetConversionCharacterForm("0"), Config::HALF_WIDTH);
 }
 
+// With the model learning, the form layer builds the two widths of a
+// candidate (form_layer.md Q3): both, whichever width the candidate had.
+TEST_F(VariantsRewriterTest, TheFormLayerBuildsTheWidthsWhenTheModelLearns) {
+  std::unique_ptr<VariantsRewriter> rewriter(CreateVariantsRewriter());
+  ConversionOptions options;
+  options.history_prediction_only = true;
+  const ConversionRequest model_learns =
+      ConversionRequestBuilder().SetOptions(options).Build();
+  for (const char* value : {"コンピュータ", "ｺﾝﾋﾟｭｰﾀ"}) {
+    Segments segments;
+    Segment* segment = segments.push_back_segment();
+    segment->set_key("こんぴゅーた");
+    converter::Candidate* cand = segment->add_candidate();
+    cand->key = "こんぴゅーた";
+    cand->content_key = cand->key;
+    cand->value = value;
+    cand->content_value = cand->value;
+    ASSERT_TRUE(rewriter->Rewrite(model_learns, &segments)) << value;
+    std::vector<std::string> values;
+    for (size_t i = 0; i < segment->candidates_size(); ++i) {
+      values.push_back(segment->candidate(i).value);
+    }
+    // The settings' form first (full-width katakana), the other after it.
+    EXPECT_THAT(values, ::testing::ElementsAre("コンピュータ", "ｺﾝﾋﾟｭｰﾀ")) << value;
+  }
+}
+
 TEST_F(VariantsRewriterTest, Finish) {
   std::unique_ptr<VariantsRewriter> rewriter(CreateVariantsRewriter());
   auto* manager = CharacterFormManager::GetCharacterFormManager();

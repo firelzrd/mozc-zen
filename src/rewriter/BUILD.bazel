@@ -626,6 +626,8 @@ mozc_cc_library(
     srcs = ["variants_rewriter.cc"],
     hdrs = ["variants_rewriter.h"],
     deps = [
+        "//zen/form:form_layer",
+        "//zen/form:form_rules_config",
         ":rewriter_interface",
         "//base:japanese_util",
         "//base:number_util",

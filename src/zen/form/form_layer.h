@@ -254,6 +254,17 @@ FormRecord ResolveForms(const CanonicalText& text, Stage stage,
                         const FormRules& rules, const LastForms& last,
                         absl::Span<const ExplicitForm> explicit_forms);
 
+// The two forms of a candidate of the Space list: the one the settings give
+// (conversion stage) and the other width of every character that has one.
+// nullopt: nothing in the text has another width.
+struct FormAlternatives {
+  std::string primary;
+  std::string secondary;
+};
+std::optional<FormAlternatives> Alternatives(const CanonicalText& text,
+                                             const FormRules& rules,
+                                             const LastForms& last);
+
 }  // namespace mozc::zen::form
 
 #endif  // MOZC_ZEN_FORM_FORM_LAYER_H_
