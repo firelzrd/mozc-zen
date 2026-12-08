@@ -73,6 +73,7 @@
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
 #include "transliteration/transliteration.h"
+#include "zen/form/form_layer.h"
 #include "zenz/reading_alignment.h"
 
 namespace mozc {
@@ -1703,9 +1704,30 @@ bool EngineConverter::GetLivePrefix(const composer::Composer& composer,
 
 namespace {
 
+// The reading as Zen sees it: the canonical text of the form layer
+// (docs/design_doc/form_layer.md), which is the composer's query form (the
+// ASCII in half width). Where the layer would change the length of the
+// reading (a half-width voiced kana is two characters of the preedit and one
+// of the canonical text), the spans could not keep the reading's characters,
+// one for one, so the reading is left as it is: readings are hiragana, this
+// does not happen.
+std::string QueryFormOfReading(const std::string& reading) {
+  const zen::form::Folded folded = zen::form::Canonicalize(reading);
+  if (folded.positions.canonical_size() != folded.positions.ime_size()) {
+    return reading;
+  }
+  return folded.text.str();
+}
+
 // A conversion request for `key` after `left` (the client's following text
 // as the right context), Mozc's conversion alone (the live editor asks the
-// supplemental model itself).
+// supplemental model itself). The key has the ASCII in half width, as the
+// composer's query has it (GetQueryForConversion: what the typing-time
+// display converts): the editor's reading is the preedit, whose digits and
+// letters may be full width, and a conversion of ２０２６ねん is not the
+// display's of 2026ねん (the learning would take the difference for a
+// correction of the user's). The spans keep the reading's characters, one
+// for one.
 ConversionRequest LiveConversionRequest(
     const commands::Request& request, const config::Config& config,
     commands::Context context, const std::string& left,
@@ -1728,7 +1750,7 @@ ConversionRequest LiveConversionRequest(
       .SetContext(context)
       .SetConfig(config)
       .SetOptions(std::move(options))
-      .SetKey(key)
+      .SetKey(QueryFormOfReading(key))
       .Build();
 }
 
@@ -2133,7 +2155,7 @@ std::vector<std::string> EngineConverter::Candidates(
       for (size_t i = 0; i < segment.candidates_size(); ++i) {
         const converter::Candidate& c = segment.candidate(i);
         if ((c.attributes & converter::Attribute::USER_DICTIONARY) &&
-            c.key == reading) {
+            c.key == request.key()) {
           add(c.value);
         }
       }

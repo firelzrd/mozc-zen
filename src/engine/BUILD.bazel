@@ -515,6 +515,7 @@ mozc_cc_library(
         ":engine_output",
         ":voice_segmenter",
         "//converter:inner_segment",
+        "//zen/form:form_layer",
         "//zenz:reading_alignment",
         "//base:port",
         "//base:text_normalizer",
