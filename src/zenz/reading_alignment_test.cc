@@ -101,6 +101,52 @@ TEST(ReadingAlignmentTest, MatchSymbolForms) {
   EXPECT_EQ(MatchSymbolForms("A-B", "えー"), "A-B");
 }
 
+// Half-width katakana (F8) are the reading's kana, the marks of ﾞ ﾟ in no
+// reading of their own: ｺﾝﾋﾟｭｰﾀ is こんぴゅーた, not seven characters of a
+// reading of six.
+TEST(ReadingAlignmentTest, HalfWidthKatakanaAreKana) {
+  auto spans = AlignToSpans("こんぴゅーた", "ｺﾝﾋﾟｭｰﾀ", {"こんぴゅーた"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ(Values(spans), (std::vector<std::string>{"こんぴゅーた=ｺﾝﾋﾟｭｰﾀ"}));
+  // Split where the reading is: the mark stays with its kana.
+  spans = AlignToSpans("がぎぐ", "ｶﾞｷﾞｸﾞ", {"が", "ぎぐ"});
+  ASSERT_TRUE(spans.has_value());
+  EXPECT_EQ(Values(spans),
+            (std::vector<std::string>{"が=ｶﾞ", "ぎぐ=ｷﾞｸﾞ"}));
+  // Another kana does not match.
+  EXPECT_FALSE(AlignToSpans("こんぴゅーた", "ｺﾝﾋﾟｭｰｶ", {"こんぴゅーた"})
+                   .has_value());
+  // A mark only after a half-width kana, once.
+  EXPECT_FALSE(AlignToSpans("こん", "ﾞｺﾝ", {"こん"}).has_value());
+  EXPECT_FALSE(AlignToSpans("が", "ｶﾞﾞ", {"が"}).has_value());
+  // And of a reading voiced so (the model's stray ﾞ after ﾀ).
+  EXPECT_FALSE(AlignToSpans("た", "ﾀﾞ", {"た"}).has_value());
+  EXPECT_FALSE(AlignToSpans("ぴ", "ﾋﾞ", {"ぴ"}).has_value());
+  EXPECT_TRUE(AlignToSpans("だ", "ﾀﾞ", {"だ"}).has_value());
+  EXPECT_TRUE(AlignToSpans("ぴ", "ﾋﾟ", {"ぴ"}).has_value());
+}
+
+TEST(ReadingPrefixTest, HalfWidthKatakanaGoOnWithTheReading) {
+  ReadingPrefix prefix("こんぴゅーた");
+  for (const char* piece : {"ｺ", "ﾝ", "ﾋ", "ﾟ", "ｭ", "ｰ"}) {
+    ASSERT_TRUE(prefix.CanAppend(piece)) << piece;
+    prefix.Append(piece);
+  }
+  // The last kana fits, one more does not.
+  EXPECT_TRUE(prefix.CanAppend("ﾀ"));
+  prefix.Append("ﾀ");
+  EXPECT_FALSE(prefix.CanAppend("ｱ"));
+  // A mark is only the voicing of a kana before it: not after the reading
+  // is covered, not first, not twice.
+  EXPECT_FALSE(prefix.CanAppend("ﾞ"));
+  EXPECT_FALSE(ReadingPrefix("こんぴゅーた").CanAppend("ﾞ"));
+  ReadingPrefix twice("が");
+  twice.Append("ｶ");
+  EXPECT_TRUE(twice.CanAppend("ﾞ"));
+  twice.Append("ﾞ");
+  EXPECT_FALSE(twice.CanAppend("ﾞ"));
+}
+
 TEST(ReadingAlignmentTest, FailsOnMismatchedKana) {
   EXPECT_FALSE(AlignToSpans("いれた", "入れる", {"いれた"}).has_value());
 }

@@ -88,9 +88,51 @@ std::vector<char32_t> ToCodepoints(absl::string_view s) {
   return out;
 }
 
+// Half-width katakana (U+FF66 ｦ .. U+FF9D ﾝ, with ｰ) and the two marks that
+// follow them (U+FF9E ﾞ, U+FF9F ﾟ): ｺﾝﾋﾟｭｰﾀ is こんぴゅーた in seven
+// characters, the two marks standing for no reading of their own.
+bool IsHalfWidthKana(char32_t c) { return c >= 0xFF66 && c <= 0xFF9D; }
+bool IsHalfWidthMark(char32_t c) { return c == 0xFF9E || c == 0xFF9F; }
+
+// The hiragana of a half-width katakana, without the mark (ﾋ for ひ, び, ぴ).
+char32_t HalfWidthKanaBase(char32_t c) {
+  static constexpr char32_t kBase[] =
+      U"をぁぃぅぇぉゃゅょっーあいうえおかきくけこさしすせそたちつてと"
+      U"なにぬねのはひふへほまみむめもやゆよらりるれろわん";
+  static_assert(sizeof(kBase) / sizeof(kBase[0]) == 0xFF9D - 0xFF66 + 2);
+  return kBase[c - 0xFF66];
+}
+
+// A voiced or half-voiced hiragana as its plain one (が as か, ぱ as は).
+char32_t Unvoiced(char32_t c) {
+  if (c >= 0x304C && c <= 0x3062 && c % 2 == 0) return c - 1;  // が .. ぢ
+  switch (c) {
+    case 0x3065: case 0x3067: case 0x3069: return c - 1;  // づ で ど
+    case 0x3070: case 0x3071: return 0x306F;              // ば ぱ
+    case 0x3073: case 0x3074: return 0x3072;              // び ぴ
+    case 0x3076: case 0x3077: return 0x3075;              // ぶ ぷ
+    case 0x3079: case 0x307A: return 0x3078;              // べ ぺ
+    case 0x307C: case 0x307D: return 0x307B;              // ぼ ぽ
+    case 0x3094: return 0x3046;                           // ゔ
+    default: return c;
+  }
+}
+
+// Whether `mark` (ﾞ or ﾟ) is the voicing of `reading_char`: が and not か
+// take ﾞ, ぱ and not は take ﾟ.
+bool VoicedBy(char32_t mark, char32_t reading_char) {
+  const char32_t h = reading_char >= 0x30A1 && reading_char <= 0x30F6
+                         ? reading_char - 0x60
+                         : reading_char;
+  const bool half_voiced = h == 0x3071 || h == 0x3074 || h == 0x3077 ||
+                           h == 0x307A || h == 0x307D;
+  return mark == 0xFF9F ? half_voiced : (Unvoiced(h) != h && !half_voiced);
+}
+
 bool IsKana(char32_t c) {
   return (c >= 0x3041 && c <= 0x309F) || (c >= 0x30A1 && c <= 0x30FA) ||
-         c == 0x30FC;  // ー
+         c == 0x30FC ||  // ー
+         IsHalfWidthKana(c) || IsHalfWidthMark(c);
 }
 
 char32_t ToHiragana(char32_t c) {
@@ -148,6 +190,12 @@ int MinConsumed(char32_t c, size_t& run) {
 
 // The value character stands for the reading character itself.
 bool Matches(char32_t value_char, char32_t reading_char) {
+  // A half-width katakana stands for the plain, voiced or half-voiced kana
+  // (its mark follows it and consumes no reading: see Step).
+  if (IsHalfWidthKana(value_char)) {
+    return HalfWidthKanaBase(value_char) ==
+           Unvoiced(ToHiragana(reading_char));
+  }
   return FoldWidth(ToHiragana(value_char)) ==
          FoldWidth(ToHiragana(reading_char));
 }
@@ -190,8 +238,23 @@ ReadingPrefix::State ReadingPrefix::Step(const State& from,
   const size_t R = reading_.size();
   State state = from;
   for (const char32_t c : ToCodepoints(text)) {
+    if (IsHalfWidthMark(c)) {
+      // The mark of the half-width kana before it (once), no reading of its
+      // own: nowhere else, and only for a reading that is voiced so.
+      std::vector<bool> reach(R + 1, false);
+      if (state.half_kana) {
+        for (size_t i = 1; i <= R; ++i) {
+          reach[i] = state.reach[i] && VoicedBy(c, reading_[i - 1]);
+        }
+      }
+      state.reach = std::move(reach);
+      state.trail.assign(R + 1, false);
+      state.half_kana = false;
+      continue;
+    }
     State next{std::vector<bool>(R + 1, false), std::vector<bool>(R + 1, false),
                state.run};
+    next.half_kana = IsHalfWidthKana(c);
     const int min_consumed = MinConsumed(c, next.run);
     for (size_t i = 0; i <= R; ++i) {
       if (!state.reach[i]) continue;
@@ -308,7 +371,11 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
     for (size_t j = V; j-- > 0;) {
       const char32_t c = v[j];
       bool good = false;
-      if (i < R && Matches(c, r[i]) && ok[i + 1][j + 1]) {
+      if (IsHalfWidthMark(c)) {
+        // Consumes no reading; only after a half-width kana.
+        good = j > 0 && IsHalfWidthKana(v[j - 1]) && i > 0 &&
+               VoicedBy(c, r[i - 1]) && ok[i][j + 1];
+      } else if (i < R && Matches(c, r[i]) && ok[i + 1][j + 1]) {
         good = true;
       } else if (min_consumed[j] >= 0) {
         // k == 0 reads ok[i][j + 1], already set (j goes down).
@@ -336,7 +403,9 @@ std::optional<std::vector<AlignedSpan>> AlignToSpans(
   while (j < V) {
     const char32_t c = v[j];
     bool consuming = false;
-    if (i < R && Matches(c, r[i]) && ok[i + 1][j + 1]) {
+    if (IsHalfWidthMark(c)) {
+      // The mark of the kana before it: no reading of its own.
+    } else if (i < R && Matches(c, r[i]) && ok[i + 1][j + 1]) {
       // Keep the typed width of symbols, digits and Latin letters (zenz
       // outputs half-width, the composer may give full-width).
       if (!IsKana(c)) v[j] = r[i];

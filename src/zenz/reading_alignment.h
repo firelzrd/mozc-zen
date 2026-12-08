@@ -132,6 +132,8 @@ class ReadingPrefix {
     std::vector<bool> trail;
     // Characters of the Latin run the output ends with (0: none).
     size_t run = 0;
+    // The output ends with a half-width kana (a mark of voicing may follow).
+    bool half_kana = false;
     bool Empty() const;
   };
   // `natural`: at most three reading characters per character, and no
