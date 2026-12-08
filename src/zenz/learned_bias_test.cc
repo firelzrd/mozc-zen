@@ -139,11 +139,11 @@ TEST(LearnedBiasTest, WordsBeyondTheRightContextDecideBetweenRivalEntries) {
 }
 
 // A correction made in one sentence applies to another that has the same
-// content words (the correction is a concept, not a sentence), and where the
-// output was committed as something else in a sentence with other words (a
-// loss there), it pushes nothing: the words of the sentence the input is
-// like decide, with the same left and right.
-TEST(LearnedBiasTest, AContextMatchesByItsWordsAlone) {
+// content word (the correction is a concept, not a sentence) where the
+// output was committed as something else in a sentence of other words (a
+// loss there): the words tell the two contexts apart, one shared word is
+// enough, and the sentence the input is like decides.
+TEST(LearnedBiasTest, WordsTellAContextFromOneThatSaysOtherwise) {
   const std::string geininn = std::string("ほんこん") + kFarCommon + "げいにん";
   const std::string machi = std::string("ほんこん") + kFarCommon + "まち";
   LearnedContext won = FarContext(geininn);
@@ -163,31 +163,39 @@ TEST(LearnedBiasTest, AContextMatchesByItsWordsAlone) {
                 LearnedBias::Tracker(bias, "ほんこんはあさからのげいにん"),
                 "香")),
             "ホンコン|");
-  EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのまち"),
-                      "香")
-                  .empty());
   EXPECT_EQ(Surfaces(Targets(
                 LearnedBias::Tracker(bias, "ほんこんはげいにんのような"),
                 "香")),
             "ホンコン|");
+  EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのまち"),
+                      "香")
+                  .empty());
 }
 
-// A word or two in common is chance, not a match: a context with the right
-// and the left of another sentence and no word in common with the input
-// does not match by its words.
-TEST(LearnedBiasTest, AFewWordsInCommonAreNotAMatch) {
+// With nothing to tell the context from (a correction that only won), a
+// word or two in common is chance, not a match: a homophone's context made
+// of words alone needs kMinSharedWords of them (1,229 sentences measured:
+// zenz_learning.md section 10.9).
+TEST(LearnedBiasTest, AFewWordsInCommonAreNotAMatchWithoutARival) {
   const std::string geininn = std::string("ほんこん") + kFarCommon + "げいにん";
   LearnedContext won = FarContext(geininn);
   won.right.clear();  // only its words could match
   const std::shared_ptr<const LearnedBias> bias = Bias(
       {Entry("ほんこん", "ホンコン", LearnedKind::kHomophone, {won},
              "香港")});
-  EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのいにん"),
+  // One word in common (げいにん): not enough.
+  EXPECT_TRUE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのげいにん"),
                       "香")
                   .empty());
-  EXPECT_FALSE(Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのげいにん"),
-                       "香")
-                   .empty());
+  // The whole sentence, or a long stretch of it: enough.
+  EXPECT_FALSE(
+      Targets(LearnedBias::Tracker(bias, geininn), "香").empty());
+  EXPECT_FALSE(
+      Targets(LearnedBias::Tracker(
+                  bias, std::string("ほんこんはあさに") + kFarCommon +
+                            "げいにん"),
+              "香")
+          .empty());
 }
 
 TEST(StrengthPolicyTest, Table) {

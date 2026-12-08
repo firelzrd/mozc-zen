@@ -222,6 +222,17 @@ mozc_cc_library(
 )
 
 mozc_cc_test(
+    name = "learned_bias_cost_test",
+    srcs = ["learned_bias_cost_test.cc"],
+    deps = [
+        ":learned_bias",
+        ":learning_policy",
+        "//base:util",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_test(
     name = "learned_bias_test",
     srcs = ["learned_bias_test.cc"],
     deps = [

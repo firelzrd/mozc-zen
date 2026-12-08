@@ -506,14 +506,14 @@ TEST(CorrectionDetectorTest, TheBagOfALossLeavesOutTheLostUnitsReading) {
   const zenz::AppliedRef unit = std::make_shared<zenz::AppliedUnit>(
       zenz::AppliedUnit{"いま", "いま", "今"});
   CommitRecord record;
-  record.shown = {AppliedShown("いまなんじ", "いま何時", 0, 2, unit)};
-  record.committed = {Committed("いまなんじ", "今何時")};
+  record.shown = {AppliedShown("いまなんじですか", "いま何時ですか", 0, 2, unit)};
+  record.committed = {Committed("いまなんじですか", "今何時ですか")};
   const std::vector<Correction> corrections =
       DetectCorrections(record, Dictionary());
   ASSERT_EQ(corrections.size(), 1);
   ASSERT_EQ(corrections[0].lost_context.size(), 1);
   EXPECT_EQ(corrections[0].lost_context[0].words,
-            zenz::ReadingGrams("いまなんじ", "いま"));
+            zenz::ReadingGrams("いまなんじですか", "いま"));
   EXPECT_FALSE(corrections[0].lost_context[0].words.empty());
   // The correction's own bag leaves out its own reading: all of it here.
   EXPECT_TRUE(corrections[0].context.words.empty());

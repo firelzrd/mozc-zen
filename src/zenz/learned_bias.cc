@@ -142,22 +142,29 @@ bool IsFunctionWordsOnly(absl::string_view reading) {
 namespace {
 uint32_t HashGram(const char32_t* c) {
   uint32_t h = 2166136261u;
-  for (int i = 0; i < 3; ++i) {
+  for (size_t i = 0; i < learning_policy::kGramChars; ++i) {
     h ^= static_cast<uint32_t>(c[i]);
     h *= 16777619u;
   }
   return h;
 }
 
-// The hashes of the trigrams of `r` that are not made of function words,
-// none of them over a position marked in `cut`.
-std::vector<uint32_t> TrigramHashes(const std::vector<char32_t>& r,
+// The hashes of the grams (learning_policy::kGramChars characters) of `r`
+// that are not made of function words, none of them over a position marked
+// in `cut`.
+std::vector<uint32_t> GramHashes(const std::vector<char32_t>& r,
                                     const std::vector<bool>& cut) {
+  constexpr size_t kN = learning_policy::kGramChars;
   std::vector<uint32_t> out;
-  for (size_t i = 0; i + 3 <= r.size(); ++i) {
-    if (cut[i] || cut[i + 1] || cut[i + 2]) continue;
+  for (size_t i = 0; i + kN <= r.size(); ++i) {
+    if (std::any_of(cut.begin() + i, cut.begin() + i + kN,
+                    [](bool b) { return b; })) {
+      continue;
+    }
     std::string gram;
-    for (int k = 0; k < 3; ++k) Util::CodepointToUtf8Append(r[i + k], &gram);
+    for (size_t k = 0; k < kN; ++k) {
+      Util::CodepointToUtf8Append(r[i + k], &gram);
+    }
     if (IsFunctionWordsOnly(gram)) continue;
     out.push_back(HashGram(r.data() + i));
   }
@@ -172,7 +179,7 @@ std::vector<uint32_t> ReadingGrams(absl::string_view reading,
   const std::vector<char32_t> r = HiraganaCodepoints(reading);
   const std::vector<char32_t> o = HiraganaCodepoints(own);
   // Where the unit's own reading stands, none of its positions is in a
-  // trigram, nor is any that crosses its edge: what the sentence has beside
+  // gram, nor is any that crosses its edge: what the sentence has beside
   // the unit is the same for any reading that stands there.
   std::vector<bool> cut(r.size(), false);
   if (!o.empty()) {
@@ -182,7 +189,7 @@ std::vector<uint32_t> ReadingGrams(absl::string_view reading,
       }
     }
   }
-  std::vector<uint32_t> all = TrigramHashes(r, cut);
+  std::vector<uint32_t> all = GramHashes(r, cut);
   if (limit > 0 && all.size() > limit) all.resize(limit);
   return all;
 }
@@ -261,8 +268,20 @@ double StrengthPolicy(const LearnedEntry& entry,
     const ContextMatch& m = matches[i];
     const bool right = m.right && !IsFunctionWordsOnly(c.right);
     // A context that matches by its words alone (the context tree): the
-    // input has enough of the words of the sentence it was made in.
-    const bool words = m.shared_words >= learning_policy::kMinSharedWords;
+    // input has enough of the words of the sentence it was made in, or it
+    // has some of them and the contexts that say otherwise (as many losses
+    // as wins) have fewer: the words tell this context from them.
+    bool words = m.shared_words >= learning_policy::kMinSharedWords;
+    if (!words && m.shared_words > 0 && c.count > c.losses) {
+      for (size_t j = 0; j < matches.size() && j < entry.contexts.size();
+           ++j) {
+        const LearnedContext& other = entry.contexts[j];
+        if (other.losses >= other.count && !other.words.empty() &&
+            matches[j].shared_words < m.shared_words) {
+          words = true;
+        }
+      }
+    }
     const Level level = (m.left && right) || m.left2 ? kBothMatch
                         : m.left                     ? kLeftMatch
                         : right                      ? kRight

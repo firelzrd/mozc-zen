@@ -75,11 +75,15 @@ inline constexpr double kMargin = 0.5;
 inline constexpr double kGapCap = 8.0;
 // The most a push is.
 inline constexpr double kMaxBonus = 15.0;
-// The bag of words of a context (the context tree): at most this many
-// trigram hashes are kept for a context, and a context that matches by its
-// words alone needs at least this many of them in the input's bag.
+// The bag of words of a context (the context tree): the grams of this many
+// characters (hashed) of the sentence's reading, at most kMaxWords of them
+// kept for a context; a context that matches by its words alone needs at
+// least kMinSharedWords of them in the input's bag (measured on 1,229
+// sentences: learned_bias_bag_bench, zenz_learning.md section 10.9), fewer
+// where the words tell it from a context that says otherwise.
+inline constexpr size_t kGramChars = 4;
 inline constexpr size_t kMaxWords = 128;
-inline constexpr uint32_t kMinSharedWords = 2;
+inline constexpr uint32_t kMinSharedWords = 4;
 
 // psi: the support of `evidence`, in [0, kMaxSupport].
 double Support(Evidence evidence);

@@ -99,8 +99,9 @@ struct LearnedContext {
 };
 
 // The bag of words of a reading (hiragana; katakana is taken as hiragana):
-// the hashes of its character trigrams, sorted and without repeats, the
-// trigrams made of function words only left out, and the trigrams of
+// the hashes of its character grams (learning_policy::kGramChars), sorted
+// and without repeats, the grams made of function words only left out, and
+// the grams of
 // `own` (the reading of the learned entry itself) left out: the same
 // bag at the time of the correction and of the conversion, whatever the
 // segmentation was. At most learning_policy::kMaxWords (the smallest
@@ -120,7 +121,7 @@ size_t SharedWords(const std::vector<uint32_t>& a,
 struct ConflictScoring {
   double right_weight = 1.5;
   double left_weight = 1.0;
-  // Per word (trigram) of the context's bag that the input's bag has too
+  // Per word (gram) of the context's bag that the input's bag has too
   // (zenz_learning.md section 10.5).
   double word_weight = 0.5;
 };
