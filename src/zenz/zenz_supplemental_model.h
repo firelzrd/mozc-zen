@@ -77,6 +77,9 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     std::vector<AlignedSpan> spans;
   };
 
+  // `a` with the widths the user chose put on it (form_layer.md §6).
+  Aligned WithForms(Aligned a) const;
+
   struct Options {
     int beam_width = 5;
     // Also run for SUGGESTION / PREDICTION (every keystroke). A beam search

@@ -191,9 +191,6 @@ bool ZenLearning::Record(const ConversionRequest& request,
                                        correction.original, correction.chosen,
                                        correction.lid);
   if (!classified.has_value()) return false;
-  // The gap of a correction of the content (what zenz measures is the
-  // canonical text); a form-only one has none (it is not pushed).
-  const Correction measured = correction;
   // The store keeps the texts as the user saw them: the identity of a
   // correction is the text and its widths, exactly.
   correction.original =
@@ -204,7 +201,10 @@ bool ZenLearning::Record(const ConversionRequest& request,
                         correction.chosen_forms);
   store_.Record(correction, *classified);
   Refresh();
-  if (!form_only) RequestGap(measured);
+  // The gap of a correction of the content, measured on the canonical text
+  // of the sentences (what zenz scores); the entry is found again by its
+  // rendered texts. A form-only one has none (it is not pushed).
+  if (!form_only) RequestGap(correction);
   return true;
 }
 

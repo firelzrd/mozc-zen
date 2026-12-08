@@ -179,6 +179,10 @@ class LearnedBias {
   // if there are several; null: none (the widths of the settings).
   const zen::form::FormRecord* FormsOf(absl::string_view reading,
                                        absl::string_view text) const;
+  // The texts (canonical) with their widths the user chose for `reading`
+  // (null: none), the most recent last.
+  const std::vector<std::pair<std::string, zen::form::FormRecord>>*
+  FormsForReading(absl::string_view reading) const;
   bool has_forms() const { return !forms_.empty(); }
 
   const std::vector<LearnedEntry>& entries() const { return entries_; }
@@ -286,7 +290,9 @@ class LearnedBias {
 
  private:
   std::vector<LearnedEntry> entries_;
-  absl::flat_hash_map<std::string, zen::form::FormRecord> forms_;
+  absl::flat_hash_map<std::string,
+                      std::vector<std::pair<std::string, zen::form::FormRecord>>>
+      forms_;  // by reading
   // Per entry: the entries it conflicts with (same reading, one's surface
   // is the other's original: opposite or chained corrections).
   std::vector<std::vector<int>> conflicts_;

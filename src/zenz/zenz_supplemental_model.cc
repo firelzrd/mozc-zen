@@ -1565,9 +1565,9 @@ void ZenzSupplementalModel::PostCorrectKeystroke(
   }
   std::vector<prediction::Result> zenz_results;
   if (request.request().enable_live_conversion() && gated.value != top.value) {
-    zenz_results.push_back(MakeResult(base, key, gated));
+    zenz_results.push_back(MakeResult(base, key, WithForms(gated)));
   }
-  zenz_results.push_back(MakeResult(base, key, top));
+  zenz_results.push_back(MakeResult(base, key, WithForms(top)));
   std::erase_if(zenz_results, [](const prediction::Result& r) {
     return r.inner_segment_boundary.empty();
   });
@@ -1613,6 +1613,93 @@ bool ZenzSupplementalModel::SpeculationRequested(
   return request.config().zen_config().npu_speculate_space();
 }
 
+// The exit of the form layer (docs/design_doc/form_layer.md §6): the
+// widths the user chose are put on what the model wrote, where the reading
+// and the canonical text agree with a choice (a unit of the learning: a form
+// is never pushed into the decode). Anywhere else the output is as it was.
+ZenzSupplementalModel::Aligned ZenzSupplementalModel::WithForms(
+    Aligned a) const {
+  const std::shared_ptr<const LearnedBias> bias = learned_bias();
+  if (bias == nullptr || !bias->has_forms()) return a;
+  bool changed = false;
+  for (AlignedSpan& span : a.spans) {
+    const std::vector<std::string> key_chars =
+        Util::SplitStringToUtf8Chars(span.key);
+    zen::form::Folded folded = zen::form::Canonicalize(span.value);
+    const std::string text = folded.text.str();
+    zen::form::FormRecord forms = folded.forms;
+    bool span_changed = false;
+    for (size_t b = 0; b < key_chars.size(); ++b) {
+      std::string reading;
+      for (size_t e = b; e < key_chars.size(); ++e) {
+        reading += key_chars[e];
+        const auto* units = bias->FormsForReading(reading);
+        if (units == nullptr) continue;
+        std::string before, after;
+        for (size_t k = 0; k < b; ++k) before += key_chars[k];
+        for (size_t k = e + 1; k < key_chars.size(); ++k) after += key_chars[k];
+        for (const auto& [unit, unit_forms] : *units) {
+          const size_t at = text.find(unit);
+          if (at == std::string::npos) continue;
+          // The unit is where the reading is: the value aligns with the
+          // reading cut at it (before | reading | after).
+          const std::optional<std::vector<AlignedSpan>> aligned =
+              AlignToSpans(span.key, text, {before, reading, after});
+          if (!aligned.has_value()) continue;
+          size_t offset = 0;
+          bool found = false;
+          for (const AlignedSpan& piece : *aligned) {
+            if (piece.key == reading && piece.value == unit) {
+              found = true;
+              break;
+            }
+            offset += Util::CharsLen(piece.value);
+          }
+          if (!found) continue;
+          const size_t length = Util::CharsLen(unit);
+          std::vector<zen::form::FormRecord::Run> runs;
+          for (const auto& run : forms.Slice(0, offset).runs()) {
+            runs.push_back(run);
+          }
+          for (const auto& run : unit_forms.runs()) {
+            runs.push_back({offset + run.begin, offset + run.end});
+          }
+          for (const auto& run :
+               forms.Slice(offset + length, Util::CharsLen(text)).runs()) {
+            runs.push_back({offset + length + run.begin,
+                            offset + length + run.end});
+          }
+          forms = zen::form::FormRecord::FromRuns(std::move(runs));
+          span_changed = true;
+        }
+      }
+    }
+    if (!span_changed) continue;
+    const std::string rendered = zen::form::Render(folded.text, forms);
+    if (rendered == span.value) continue;
+    // The per-character arrays follow the characters of the new value (a
+    // half-width voiced kana is two of them for one canonical character).
+    const zen::form::Folded again = zen::form::Canonicalize(rendered);
+    auto remap = [&](auto values) {
+      if (values.size() != folded.positions.ime_size()) return values;
+      decltype(values) out;
+      for (size_t j = 0; j < again.positions.ime_size(); ++j) {
+        const size_t canonical = again.positions.ToCanonical(j).pos;
+        out.push_back(values[folded.positions.ToIme(canonical)]);
+      }
+      return out;
+    };
+    span.unwritten = remap(span.unwritten);
+    span.applied = remap(span.applied);
+    span.value = rendered;
+    changed = true;
+  }
+  if (!changed) return a;
+  a.value.clear();
+  for (const AlignedSpan& span : a.spans) a.value += span.value;
+  return a;
+}
+
 std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
     const ConversionRequest& request, const prediction::Result& base,
     const bool start) const {
@@ -1635,7 +1722,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveDisplay(
   }
   // Not gated: the context is cut short at the cut, where the model is
   // seldom sure, and kana would also wipe out what was shown before.
-  return MakeResult(base, base.key, top);
+  return MakeResult(base, base.key, WithForms(top));
 }
 
 std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
@@ -1653,7 +1740,7 @@ std::optional<prediction::Result> ZenzSupplementalModel::LiveConvert(
                         /*use_async=*/true, top, gated)) {
     return std::nullopt;
   }
-  return MakeResult(base, base.key, top);
+  return MakeResult(base, base.key, WithForms(top));
 }
 
 void ZenzSupplementalModel::PostCorrect(
@@ -1803,7 +1890,7 @@ void ZenzSupplementalModel::PostCorrectPrediction(
     Aligned top, gated;
     if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,
                          preedit, /*use_async=*/false, top, gated)) {
-      prediction::Result r = MakeResult(base_copy, key, top);
+      prediction::Result r = MakeResult(base_copy, key, WithForms(top));
       if (!r.inner_segment_boundary.empty()) {
         zenz_results.push_back(std::move(r));
       }
@@ -1815,11 +1902,11 @@ void ZenzSupplementalModel::PostCorrectPrediction(
     const Aligned gated =
         GateBySpan(key, beam, options_.span_confidence_threshold, preedit);
     if (gated.value != beam.front().value) {
-      zenz_results.push_back(MakeResult(base_copy, key, gated));
+      zenz_results.push_back(MakeResult(base_copy, key, WithForms(gated)));
     }
   }
   for (const Aligned& a : beam) {
-    prediction::Result r = MakeResult(base_copy, key, a);
+    prediction::Result r = MakeResult(base_copy, key, WithForms(a));
     if (r.inner_segment_boundary.empty() ||
         std::any_of(zenz_results.begin(), zenz_results.end(),
                     [&](const prediction::Result& z) {

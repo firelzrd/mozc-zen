@@ -291,6 +291,7 @@ mozc_cc_library(
         "//live:voice_segments",
         ":dictionary_reading",
         ":learned_bias",
+        "//zen/form:form_layer",
         ":reading_alignment",
         ":zenz_model",
         "//base:util",

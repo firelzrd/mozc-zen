@@ -49,6 +49,33 @@
 namespace mozc::zenz {
 namespace {
 
+// `s` with its complete katakana characters as hiragana (the same bytes
+// long; an incomplete character at the end is left).
+std::string HiraganaFolded(absl::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  for (size_t i = 0; i < s.size();) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    // U+30A1..U+30F6 are E3 82 A1..E3 83 B6: three bytes.
+    if (c == 0xE3 && i + 2 < s.size()) {
+      const unsigned char c1 = static_cast<unsigned char>(s[i + 1]);
+      const unsigned char c2 = static_cast<unsigned char>(s[i + 2]);
+      char32_t cp = 0x3000 | ((c1 & 0x3F) << 6) | (c2 & 0x3F);
+      if (cp >= 0x30A1 && cp <= 0x30F6) {
+        cp -= 0x60;
+        out.push_back(static_cast<char>(0xE3));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        i += 3;
+        continue;
+      }
+    }
+    out.push_back(s[i]);
+    ++i;
+  }
+  return out;
+}
+
 std::vector<char32_t> HiraganaCodepoints(absl::string_view s) {
   std::vector<char32_t> out;
   while (!s.empty()) {
@@ -265,10 +292,20 @@ void SetConflictScoring(const ConflictScoring& s) {
   g_left_weight = s.left_weight;
 }
 
+const std::vector<std::pair<std::string, zen::form::FormRecord>>*
+LearnedBias::FormsForReading(absl::string_view reading) const {
+  const auto it = forms_.find(reading);
+  return it == forms_.end() ? nullptr : &it->second;
+}
+
 const zen::form::FormRecord* LearnedBias::FormsOf(
     absl::string_view reading, absl::string_view text) const {
-  const auto it = forms_.find(absl::StrCat(reading, "\n", text));
-  return it == forms_.end() ? nullptr : &it->second;
+  const auto* texts = FormsForReading(reading);
+  if (texts == nullptr) return nullptr;
+  for (auto it = texts->rbegin(); it != texts->rend(); ++it) {
+    if (it->first == text) return &it->second;
+  }
+  return nullptr;
 }
 
 LearnedBias::LearnedBias(std::vector<LearnedEntry> entries,
@@ -276,8 +313,9 @@ LearnedBias::LearnedBias(std::vector<LearnedEntry> entries,
     : entries_(std::move(entries)) {
   // Later entries are more recent: they replace the earlier ones.
   for (LearnedForm& form : forms) {
-    forms_.insert_or_assign(absl::StrCat(form.reading, "\n", form.text),
-                            std::move(form.forms));
+    auto& texts = forms_[form.reading];
+    std::erase_if(texts, [&](const auto& t) { return t.first == form.text; });
+    texts.emplace_back(std::move(form.text), std::move(form.forms));
   }
   readings_.reserve(entries_.size());
   for (size_t e = 0; e < entries_.size(); ++e) {
@@ -432,9 +470,13 @@ std::vector<LearnedBias::Tracker::Match> LearnedBias::Tracker::Candidates(
       }
       // The trigger: such a correction applies only where zenz would write
       // what it corrected (its most probable token begins the original).
+      // Katakana and hiragana of one reading are one original (the model
+      // writes アギ for あぎ as it wrote あぎ when the user corrected it).
       if (e.triggered &&
           (top.empty() || e.original.empty() ||
-           absl::string_view(e.original).substr(0, top.size()) != top)) {
+           (absl::string_view(e.original).substr(0, top.size()) != top &&
+            absl::string_view(HiraganaFolded(e.original))
+                    .substr(0, top.size()) != HiraganaFolded(top)))) {
         continue;
       }
       context.clear();
