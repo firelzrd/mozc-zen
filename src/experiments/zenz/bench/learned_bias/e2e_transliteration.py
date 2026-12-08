@@ -54,6 +54,15 @@ CASES = [
 ]
 CUT_FROM_END = {"watashinonamae": 4, "kyouhaasakaraamegahuttesita": 12}
 
+# A cut inside a chunk of the composition ("ぴ|ゅ"): F8 keeps the voiced or
+# semi-voiced mark with its kana, and the block after the cut does not start
+# with a mark of its own.  (typed, cuts from the end, F8 before the cut, F8 of
+# the block after it)
+MARKS = [
+    ("konpyu-ta", 3, "ｺﾝﾋﾟ", "ｭｰﾀ"),
+    ("kagyuu", 2, "ｶｷﾞ", "ｭｳ"),
+]
+
 KATAKANA = re.compile(r"^[ァ-ヶー]+$")
 
 
@@ -158,6 +167,25 @@ def main():
                       (name, typed, "|".join(cut_shown), "|".join(f7),
                        f10_1[0], f10_2[0], f10_3[0], "|".join(right),
                        "|".join(f7_block)))
+    for model in models:
+        name = os.path.basename(model)
+        for typed, n, before, after_cut in MARKS:
+            with tempfile.TemporaryDirectory() as profile:
+                out = run(client, model, profile,
+                          [typed, "{W}", "{W}"] + ["{SL}"] * n +
+                          ["{W}", "{F8}", "{R}", "{F8}", "{W}"])
+            first, second = after(out, "F8", 0), after(out, "F8", 1)
+            if not first or not second or len(second) < 2:
+                print("FAIL %s %s: F8 output is missing:\n%s" %
+                      (name, typed, out[-1500:]))
+                failed += 1
+            elif first[0] != before or second[1] != after_cut:
+                print("FAIL %s %s: F8 %r (not %r), after the cut %r (not %r)" %
+                      (name, typed, first[0], before, second[1], after_cut))
+                failed += 1
+            else:
+                print("PASS %s %s: F8 %s | %s" %
+                      (name, typed, "|".join(first), "|".join(second)))
     sys.exit(1 if failed else 0)
 
 

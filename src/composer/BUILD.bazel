@@ -58,6 +58,7 @@ mozc_cc_library(
         "//session:__pkg__",
     ],
     deps = [
+        "//zen/form:form_layer",
         ":composition",
         ":composition_input",
         ":key_event_util",

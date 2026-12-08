@@ -402,5 +402,12 @@ TEST(FormLayerTest, F8IsTheFormOfTheKatakanaResult) {
   EXPECT_EQ(Render(Canonicalize("コンピ").text, half.Slice(0, 3)), "ｺﾝﾋﾟ");
 }
 
+TEST(FormLayerTest, VariantFormsOfTheKatakanaGroups) {
+  const CanonicalText text = Canonicalize("コンピュータ、Aの").text;
+  const FormRecord record =
+      VariantFormsOf(text, {FormGroup::kKatakana, FormGroup::kJapanesePunct});
+  EXPECT_EQ(Render(text, record), "ｺﾝﾋﾟｭｰﾀ､Aの");
+}
+
 }  // namespace
 }  // namespace mozc::zen::form

@@ -232,6 +232,12 @@ class LastForms {
   std::array<Width, 15> forms_{};
 };
 
+// The form record that puts the variant form on each character of `text`
+// that has one and is in one of `groups` (F8: half-width katakana is the
+// variant of the katakana, the Japanese punctuation and marks).
+FormRecord VariantFormsOf(const CanonicalText& text,
+                          absl::Span<const FormGroup> groups);
+
 enum class Stage : uint8_t { kPreedit, kConversion };
 
 // The user chose the forms of the canonical characters [begin, end): inside

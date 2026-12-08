@@ -398,6 +398,25 @@ std::string Render(const CanonicalText& text, const FormRecord& forms) {
   return out;
 }
 
+FormRecord VariantFormsOf(const CanonicalText& text,
+                          absl::Span<const FormGroup> groups) {
+  const std::vector<char32_t> chars = Decode(text.str());
+  std::vector<FormRecord::Run> runs;
+  for (size_t i = 0; i < chars.size(); ++i) {
+    if (!HasVariant(chars[i])) continue;
+    const FormGroup group = GroupOf(chars[i]);
+    if (std::find(groups.begin(), groups.end(), group) == groups.end()) {
+      continue;
+    }
+    if (!runs.empty() && runs.back().end == i) {
+      ++runs.back().end;
+    } else {
+      runs.push_back({i, i + 1});
+    }
+  }
+  return FormRecord::FromRuns(std::move(runs));
+}
+
 LastForms::LastForms() {
   forms_.fill(Width::kFull);
   forms_[static_cast<size_t>(FormGroup::kAlphabet)] = Width::kHalf;

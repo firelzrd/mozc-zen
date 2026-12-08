@@ -57,6 +57,7 @@
 #include "base/util.h"
 #include "base/vlog.h"
 #include "composer/composition.h"
+#include "zen/form/form_layer.h"
 #include "composer/composition_input.h"
 #include "composer/key_event_util.h"
 #include "composer/mode_switching_handler.h"
@@ -424,6 +425,20 @@ std::string GetSubTransliteration(
     const Composition& composition,
     const transliteration::TransliterationType type, const size_t position,
     const size_t size) {
+  if (type == transliteration::HALF_KATAKANA) {
+    // The half-width katakana is the full-width katakana in its other width
+    // (the form layer, docs/design_doc/form_layer.md §6): a cut inside a
+    // chunk (ぴ|ゅ) cannot split a voiced mark from its kana, as the
+    // positions are those of the full-width text.
+    const zen::form::Folded folded = zen::form::Canonicalize(
+        GetSubTransliteration(composition, transliteration::FULL_KATAKANA,
+                              position, size));
+    const zen::form::FormGroup groups[] = {
+        zen::form::FormGroup::kKatakana, zen::form::FormGroup::kJapanesePunct,
+        zen::form::FormGroup::kJapaneseMarks};
+    return zen::form::Render(folded.text,
+                             zen::form::VariantFormsOf(folded.text, groups));
+  }
   const Transliterators::Transliterator t12r = GetTransliterator(type);
   const std::string result =
       GetTransliteratedText(composition, t12r, position, size);

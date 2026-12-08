@@ -334,6 +334,33 @@ TEST_F(ComposerTest, GetTransliterations) {
   EXPECT_EQ(transliterations[transliteration::FULL_ASCII], "’”｀");
 }
 
+// A cut inside a chunk ("ぴ|ゅ"): the half-width katakana of a voiced or
+// semi-voiced kana is two characters, and the mark stays with its kana.
+TEST_F(ComposerTest, GetSubTransliterationHalfKatakanaInsideChunk) {
+  table_->AddRule("ka", "か", "");
+  table_->AddRule("pyu", "ぴゅ", "");
+  table_->AddRule("gya", "ぎゃ", "");
+
+  composer_->InsertCharacter("kapyugya");
+  ASSERT_EQ(composer_->GetStringForPreedit(), "かぴゅぎゃ");
+
+  const auto half = [&](size_t position, size_t size) {
+    return composer_->GetSubTransliteration(transliteration::HALF_KATAKANA,
+                                            position, size);
+  };
+  EXPECT_EQ(half(0, 5), "ｶﾋﾟｭｷﾞｬ");
+  EXPECT_EQ(half(0, 2), "ｶﾋﾟ");
+  EXPECT_EQ(half(2, 3), "ｭｷﾞｬ");
+  EXPECT_EQ(half(1, 1), "ﾋﾟ");
+  EXPECT_EQ(half(2, 1), "ｭ");
+  EXPECT_EQ(half(3, 1), "ｷﾞ");
+  EXPECT_EQ(half(4, 1), "ｬ");
+  // Whatever the cut, the two sides together are the whole.
+  for (size_t cut = 0; cut <= 5; ++cut) {
+    EXPECT_EQ(half(0, cut) + half(cut, 5 - cut), half(0, 5)) << cut;
+  }
+}
+
 TEST_F(ComposerTest, GetSubTransliterations) {
   table_->AddRule("ka", "か", "");
   table_->AddRule("n", "ん", "");
