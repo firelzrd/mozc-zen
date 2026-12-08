@@ -211,6 +211,8 @@ mozc_cc_library(
     hdrs = ["learned_bias.h"],
     deps = [
         ":applied_unit",
+        "//zen/form:form_layer",
+        "@com_google_absl//absl/container:flat_hash_map",
         ":learning_policy",
         ":reading_alignment",
         "//base:util",

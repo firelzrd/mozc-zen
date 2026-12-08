@@ -420,6 +420,26 @@ TEST_F(LearnedStoreTest, AFileOfAnotherVersionIsNotRead) {
   EXPECT_TRUE(broken.GetSnapshot().entries.empty());
 }
 
+// The file of version 2 (the development builds of 1.4.0, before the form
+// layer) is not read, and kept beside as .v2.
+TEST_F(LearnedStoreTest, AFileOfVersion2IsKeptBesideNotRead) {
+  LearnedStoreData data;
+  data.set_version(2);
+  LearnedRecord& record = *data.add_records();
+  record.set_reading("きかい");
+  record.set_original("機会");
+  record.set_surface("機械");
+  ASSERT_OK(FileUtil::SetContents(path_, data.SerializeAsString()));
+  {
+    LearnedStore store(path_);
+    EXPECT_TRUE(store.GetSnapshot().entries.empty());
+  }
+  const absl::StatusOr<std::string> kept =
+      FileUtil::GetContents(absl::StrCat(path_, ".v2"));
+  ASSERT_OK(kept);
+  EXPECT_EQ(*kept, data.SerializeAsString());
+}
+
 TEST(MayLearnTest, AsMozcsOwnLearning) {
   const config::Config config;
   const commands::Request request;

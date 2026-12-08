@@ -317,6 +317,36 @@ TEST_F(ZenLearningTest, AFormOnlyCorrectionIsKeptAsTheUserSawIt) {
   EXPECT_EQ(snapshot.entries[0].surface, "ｺﾝﾋﾟｭｰﾀ");
 }
 
+// The table is built from canonical text: a form-only correction is not
+// pushed (it is for the exit), a correction of the content is pushed as
+// canonical text, and the widths of both are kept apart.
+TEST_F(ZenLearningTest, TheTableIsCanonicalAndKeepsTheWidthsApart) {
+  auto learning = Make();
+  WaitForInstall(1);
+  Correction half_kana;
+  half_kana.reading = "こんぴゅーた";
+  half_kana.original = "コンピュータ";
+  half_kana.chosen = "コンピュータ";
+  half_kana.chosen_forms = form::FormRecord::FromRuns({{0, 6}});
+  ASSERT_TRUE(learning->Record(Request(config_), half_kana));
+  Correction fix;
+  fix.reading = "あぎ";
+  fix.original = "アギ";
+  fix.chosen = "agi";
+  fix.chosen_forms = form::FormRecord::FromRuns({{0, 3}});
+  ASSERT_TRUE(learning->Record(Request(config_), fix));
+  EXPECT_TRUE(WaitForTable({{"あぎ", "アギ", "agi", LearnedKind::kOrthographic,
+                             true}}));
+  const std::shared_ptr<const LearnedBias> bias = installed_.back();
+  ASSERT_NE(bias, nullptr);
+  ASSERT_NE(bias->FormsOf("こんぴゅーた", "コンピュータ"), nullptr);
+  EXPECT_EQ(*bias->FormsOf("こんぴゅーた", "コンピュータ"),
+            form::FormRecord::FromRuns({{0, 6}}));
+  ASSERT_NE(bias->FormsOf("あぎ", "agi"), nullptr);
+  EXPECT_EQ(*bias->FormsOf("あぎ", "agi"), form::FormRecord::FromRuns({{0, 3}}));
+  EXPECT_EQ(bias->FormsOf("あぎ", "アギ"), nullptr);
+}
+
 // A half-width katakana word reads as its reading (the text is canonical:
 // the width is not the alignment's business).
 TEST_F(ZenLearningTest, AnotherWidthOfTheTextThatChangedIsKeptWithItsWidth) {

@@ -38,8 +38,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "zen/form/form_layer.h"
 #include "zenz/applied_unit.h"
 #include "zenz/reading_alignment.h"
 
@@ -157,10 +159,27 @@ double StrengthPolicy(const LearnedEntry& entry,
 // §2). The one list of function words.
 bool IsFunctionWordsOnly(absl::string_view reading);
 
+// The width the user chose for a text the model writes for a reading
+// (docs/design_doc/form_layer.md §6): the exit puts it on the output where
+// the reading and the canonical text agree, and never pushes it into the
+// decode.
+struct LearnedForm {
+  std::string reading;
+  std::string text;  // canonical
+  zen::form::FormRecord forms;
+};
+
 // The entries zenz decodes with (immutable, shared by the decodes).
 class LearnedBias {
  public:
-  explicit LearnedBias(std::vector<LearnedEntry> entries);
+  explicit LearnedBias(std::vector<LearnedEntry> entries,
+                       std::vector<LearnedForm> forms = {});
+
+  // The widths the user chose for (reading, text), the most recent choice
+  // if there are several; null: none (the widths of the settings).
+  const zen::form::FormRecord* FormsOf(absl::string_view reading,
+                                       absl::string_view text) const;
+  bool has_forms() const { return !forms_.empty(); }
 
   const std::vector<LearnedEntry>& entries() const { return entries_; }
   bool empty() const { return entries_.empty(); }
@@ -267,6 +286,7 @@ class LearnedBias {
 
  private:
   std::vector<LearnedEntry> entries_;
+  absl::flat_hash_map<std::string, zen::form::FormRecord> forms_;
   // Per entry: the entries it conflicts with (same reading, one's surface
   // is the other's original: opposite or chained corrections).
   std::vector<std::vector<int>> conflicts_;

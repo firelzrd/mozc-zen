@@ -114,7 +114,10 @@ struct Correction {
 
 class LearnedStore {
  public:
-  static constexpr uint32_t kVersion = 2;
+  // 3: the readings are canonical (form_layer.md) and the texts are kept
+  // as the user saw them, widths included. The file of version 2 (the
+  // development builds of 1.4.0) is not read; it is kept as `.v2`.
+  static constexpr uint32_t kVersion = 3;
   static constexpr size_t kMaxEntries = 10000;
   static constexpr size_t kMaxContexts = 8;
   // The most a correction repeated in one context counts (§5).

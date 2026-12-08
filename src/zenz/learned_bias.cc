@@ -39,6 +39,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "base/util.h"
@@ -264,8 +265,20 @@ void SetConflictScoring(const ConflictScoring& s) {
   g_left_weight = s.left_weight;
 }
 
-LearnedBias::LearnedBias(std::vector<LearnedEntry> entries)
+const zen::form::FormRecord* LearnedBias::FormsOf(
+    absl::string_view reading, absl::string_view text) const {
+  const auto it = forms_.find(absl::StrCat(reading, "\n", text));
+  return it == forms_.end() ? nullptr : &it->second;
+}
+
+LearnedBias::LearnedBias(std::vector<LearnedEntry> entries,
+                         std::vector<LearnedForm> forms)
     : entries_(std::move(entries)) {
+  // Later entries are more recent: they replace the earlier ones.
+  for (LearnedForm& form : forms) {
+    forms_.insert_or_assign(absl::StrCat(form.reading, "\n", form.text),
+                            std::move(form.forms));
+  }
   readings_.reserve(entries_.size());
   for (size_t e = 0; e < entries_.size(); ++e) {
     readings_.push_back(HiraganaCodepoints(entries_[e].reading));

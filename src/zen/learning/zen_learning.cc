@@ -284,10 +284,31 @@ std::unique_ptr<const zenz::LearnedBias> ZenLearning::Build(
     if (installed_ == of) return nullptr;
     built_ = of;
   }
-  std::vector<zenz::LearnedEntry> entries = std::move(snapshot.entries);
+  // The store keeps the texts as the user saw them (widths included). The
+  // decode is pushed canonical text; the widths are kept apart, for the exit
+  // (form_layer.md §6). An entry whose original and surface are one text is
+  // a form-only correction: it is never pushed.
+  std::vector<zenz::LearnedEntry> entries;
+  std::vector<zenz::LearnedForm> forms;
+  for (zenz::LearnedEntry& entry : snapshot.entries) {
+    const zen::form::Folded surface = zen::form::Canonicalize(entry.surface);
+    const zen::form::Folded original = zen::form::Canonicalize(entry.original);
+    forms.push_back({entry.reading, surface.text.str(), surface.forms});
+    if (!entry.original.empty() && original.text == surface.text) continue;
+    entry.original = original.text.str();
+    entry.surface = surface.text.str();
+    // The same correction in two widths is one for the decode: the most
+    // recent (the later) stands.
+    std::erase_if(entries, [&](const zenz::LearnedEntry& e) {
+      return e.reading == entry.reading && e.original == entry.original &&
+             e.surface == entry.surface;
+    });
+    entries.push_back(std::move(entry));
+  }
   entries.insert(entries.end(), std::make_move_iterator(words.begin()),
                  std::make_move_iterator(words.end()));
-  return std::make_unique<const zenz::LearnedBias>(std::move(entries));
+  return std::make_unique<const zenz::LearnedBias>(std::move(entries),
+                                                   std::move(forms));
 }
 
 void ZenLearning::Installed(std::shared_ptr<const zenz::LearnedBias> bias) {

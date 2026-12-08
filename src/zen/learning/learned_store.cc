@@ -136,6 +136,17 @@ void LearnedStore::LoadLocked() const {
   if (data.version() != kVersion) {
     LOG(WARNING) << "zen learning: " << path_ << " is of version "
                  << data.version() << ", not " << kVersion << "; not read";
+    // Not lost: the file of an older version is kept beside it, once.
+    if (data.version() < kVersion) {
+      const std::string backup = absl::StrCat(path_, ".v", data.version());
+      if (!FileUtil::FileExists(backup).ok()) {
+        if (const absl::Status copied = FileUtil::CopyFile(path_, backup);
+            !copied.ok()) {
+          LOG(WARNING) << "zen learning: cannot keep " << path_ << " as "
+                       << backup << ": " << copied;
+        }
+      }
+    }
     return;
   }
   for (const LearnedRecord& record : data.records()) {
