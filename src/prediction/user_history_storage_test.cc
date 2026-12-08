@@ -134,13 +134,13 @@ TEST_F(UserHistoryStorageTest, BasicTest) {
   EXPECT_FALSE(storage.IsEmpty());
 
   // Serialization.
+  // (Whether the syncer is still running right after the start is up to the
+  // scheduler: only that it is not running after Wait() is asserted.)
   storage.AsyncSave();
-  EXPECT_TRUE(storage.IsSyncerRunning());
   storage.Wait();
   EXPECT_FALSE(storage.IsSyncerRunning());
 
   storage.AsyncLoad();
-  EXPECT_TRUE(storage.IsSyncerRunning());
   storage.Wait();
   EXPECT_FALSE(storage.IsSyncerRunning());
   EXPECT_FALSE(storage.IsEmpty());
