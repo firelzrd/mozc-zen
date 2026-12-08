@@ -73,6 +73,7 @@
 #include "protocol/config.pb.h"
 #include "request/conversion_request.h"
 #include "transliteration/transliteration.h"
+#include "engine/commit_record_forms.h"
 #include "zen/form/form_layer.h"
 #include "zenz/reading_alignment.h"
 
@@ -465,6 +466,8 @@ void EngineConverter::Learn(const ConversionRequest& request,
         segment.candidates_size() > 0 ? segment.candidate(0).value : "");
   }
   record.preceding_text = request.context().preceding_text();
+  // Zen sees no width (form_layer.md §13): the texts are canonical.
+  CanonicalizeForLearning(&record);
   model->Learn(request, record);
 }
 

@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "live/live_editor.h"
+#include "zen/form/form_layer.h"
 #include "zenz/applied_unit.h"
 
 namespace mozc::engine {
@@ -62,6 +63,10 @@ struct CommitRecord {
     // What a learned surface wrote each character of `surface` by (null:
     // none did; zenz::AppliedUnit). Of another length (e.g. empty): none.
     std::vector<zenz::AppliedRef> applied;
+    // Which characters of `surface` are in the variant width (full-width
+    // ASCII, half-width katakana) once the record is canonical
+    // (CanonicalizeForLearning); empty before.
+    zen::form::FormRecord forms;
   };
   // A span of what was committed: a segment or a block.
   struct Committed {
@@ -70,6 +75,8 @@ struct CommitRecord {
     // Fixed by the user, to be compared with what was shown (the live
     // editor's blocks the machine converted again are not).
     bool chosen = true;
+    // As Shown::forms, for `surface`.
+    zen::form::FormRecord forms;
   };
 
   Source source = Source::kSpace;

@@ -108,7 +108,32 @@ mozc_cc_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//live:live_editor",
+        "//zen/form:form_layer",
         "//zenz:applied_unit",
+    ],
+)
+
+mozc_cc_library(
+    name = "commit_record_forms",
+    srcs = ["commit_record_forms.cc"],
+    hdrs = ["commit_record_forms.h"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":commit_record",
+        "//zen/form:form_layer",
+    ],
+)
+
+mozc_cc_test(
+    name = "commit_record_forms_test",
+    size = "small",
+    srcs = ["commit_record_forms_test.cc"],
+    deps = [
+        ":commit_record",
+        ":commit_record_forms",
+        "//live:live_editor",
+        "//testing:gunit_main",
+        "//zen/form:form_layer",
     ],
 )
 
@@ -511,6 +536,7 @@ mozc_cc_library(
         "//base/strings:japanese",
         ":candidate_list",
         ":commit_record",
+        ":commit_record_forms",
         ":engine_converter_interface",
         ":engine_output",
         ":voice_segmenter",
