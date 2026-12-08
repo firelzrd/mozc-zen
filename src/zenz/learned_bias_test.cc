@@ -198,6 +198,27 @@ TEST(LearnedBiasTest, AFewWordsInCommonAreNotAMatchWithoutARival) {
           .empty());
 }
 
+// An entry that holds in any context anyway (an orthographic variant) uses
+// the gap of its context for a single word in common: a chance match costs
+// it nothing.
+TEST(LearnedBiasTest, AnOrthographicVariantMatchesByOneSharedWord) {
+  const std::string geininn = std::string("ほんこん") + kFarCommon + "げいにん";
+  LearnedContext won = FarContext(geininn);
+  won.right.clear();
+  won.gap = 4.0;
+  won.gap_model = 1;
+  const std::shared_ptr<const LearnedBias> bias = Bias(
+      {Entry("ほんこん", "ホンコン", LearnedKind::kOrthographic, {won},
+             "香港")});
+  const Strings one =
+      Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのげいにん"), "香");
+  const Strings none =
+      Targets(LearnedBias::Tracker(bias, "ほんこんはあさからのまち"), "香");
+  ASSERT_EQ(one.size(), 1);
+  ASSERT_EQ(none.size(), 1);
+  EXPECT_NE(one[0], none[0]);
+}
+
 TEST(StrengthPolicyTest, Table) {
   const LearnedKind kName = LearnedKind::kName;
   const LearnedKind kDictionary = LearnedKind::kDictionary;

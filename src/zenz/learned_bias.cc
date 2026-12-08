@@ -271,7 +271,13 @@ double StrengthPolicy(const LearnedEntry& entry,
     // input has enough of the words of the sentence it was made in, or it
     // has some of them and the contexts that say otherwise (as many losses
     // as wins) have fewer: the words tell this context from them.
-    bool words = m.shared_words >= learning_policy::kMinSharedWords;
+    // An entry that holds in any context anyway (a name, a dictionary
+    // word, an orthographic variant) loses nothing to a chance match: one
+    // shared word lets it use the gap of its context. A homophone, bound to
+    // its context, needs kMinSharedWords of them (zenz_learning.md 10.9).
+    const uint32_t min_shared =
+        none >= kNoneAnyContext ? 1 : learning_policy::kMinSharedWords;
+    bool words = m.shared_words >= min_shared;
     if (!words && m.shared_words > 0 && c.count > c.losses) {
       for (size_t j = 0; j < matches.size() && j < entry.contexts.size();
            ++j) {
