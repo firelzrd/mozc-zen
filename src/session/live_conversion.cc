@@ -215,15 +215,11 @@ bool LiveConversion::EnterAtStart(commands::Command* command) {
   return true;
 }
 
-bool LiveConversion::FromConverting(commands::Command* command) {
-  // Home (the key that puts the caret at the start while composing) does so
-  // from the candidates too (Space), as from a selected block.
-  if (!session_->IsLiveConversion() ||
-      context()->state() != ImeContext::CONVERSION ||
-      !IsCaretToStart(command->input().key())) {
-    return false;
-  }
-  return EnterAtStart(command);
+bool LiveConversion::EnterAtEnd(commands::Command* command) {
+  if (!Start()) return false;
+  editor_->ComposeAtEnd();
+  Finish(command);
+  return true;
 }
 
 bool LiveConversion::FromComposing(commands::Command* command) {
@@ -256,13 +252,6 @@ bool LiveConversion::FromComposing(commands::Command* command) {
     return session_->Delete(command);
   }
   return false;
-}
-
-bool LiveConversion::IsCaretToStart(const commands::KeyEvent& key) const {
-  CompositionCommand composing = keymap::CompositionState::NONE;
-  return context()->GetKeyMapManager().GetCommandComposition(key,
-                                                             &composing) &&
-         composing == keymap::CompositionState::MOVE_CURSOR_TO_BEGINNING;
 }
 
 bool LiveConversion::IsDeleting(const commands::KeyEvent& key) const {
@@ -697,12 +686,6 @@ bool LiveConversion::HandleSelecting(commands::Command* command,
     });
     return true;
   }
-  if (IsCaretToStart(key)) {
-    // Home: composing at the start, as while composing.
-    editor_->CaretToStart();
-    Finish(command);
-    return true;
-  }
   if (IsDeleting(key)) {
     // Back to composing, nothing deleted; held, it goes on deleting there.
     editor_->Return();
@@ -723,11 +706,13 @@ bool LiveConversion::HandleSelecting(commands::Command* command,
       editor_->ComposeAtEnd();
       Type(command);
       return true;
+    // Home and End: composing at the start or at the end, as they put the
+    // caret while composing; the candidate chosen is kept.
     case keymap::ConversionState::SEGMENT_FOCUS_FIRST:
-      editor_->FocusFirst();
+      editor_->CaretToStart();
       break;
     case keymap::ConversionState::SEGMENT_FOCUS_LAST:
-      editor_->FocusLast();
+      editor_->ComposeAtEnd();
       break;
     case keymap::ConversionState::MENU_NEXT_OR_SHRINK:
       if (editor_->menu_open()) {

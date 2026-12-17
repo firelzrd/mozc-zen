@@ -580,8 +580,7 @@ bool Session::SendKey(commands::Command* command) {
     MaybeSetUndoStatus(command);
     return true;
   }
-  if (!live().active() &&
-      (live().FromComposing(command) || live().FromConverting(command))) {
+  if (!live().active() && live().FromComposing(command)) {
     MaybeSetUndoStatus(command);
     return true;
   }
@@ -2842,7 +2841,8 @@ bool Session::SegmentFocusRight(commands::Command* command) {
 
 bool Session::SegmentFocusLast(commands::Command* command) {
   if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
-    return live().EnterFocus(command, -1);
+    // End: composing at the end, the candidate chosen kept.
+    return live().EnterAtEnd(command);
   }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);
@@ -2870,7 +2870,8 @@ bool Session::SegmentFocusLeft(commands::Command* command) {
 
 bool Session::SegmentFocusLeftEdge(commands::Command* command) {
   if (IsLiveConversion() && (context_->state() & ImeContext::CONVERSION)) {
-    return live().EnterFocus(command, +1);
+    // Home: composing at the start, the candidate chosen kept.
+    return live().EnterAtStart(command);
   }
   if (!(context_->state() & (ImeContext::CONVERSION))) {
     return DoNothing(command);

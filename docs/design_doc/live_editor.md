@@ -64,7 +64,7 @@ Mozc Zen のライブ変換で、文節を選んで直し、確定するまで�
   - ← →：直した文節を変換し、隣の文節を選ぶ。
   - End：直した文節を変換し、文末で入力中に戻る。
   - Enter：見えているとおりにすべて確定する（直している文節は読みのまま）。
-- Home はカーソルを全文の先頭に置きます。選択中（メニューを開いていても）から押しても同じで、入力中になります。先頭に文字を足すときに使います（普通の IME と同じ）。そこから Shift + → で、1 文字目から文節を切り出せます。
+- Home はカーソルを全文の先頭に、End は文末に置きます。選択中（メニューを開いていても）や Space の候補から押しても同じで、選んだ候補を残して入力中になります。そこから ← → で、また文節を選べます。先頭に文字を足すときに使います（普通の IME と同じ）。そこから Shift + → で、1 文字目から文節を切り出せます。
 
 ### 選択中
 
@@ -189,7 +189,6 @@ R1 と R6 は `CheckInvariants()` で確かめます。ほかは、無作為の�
 |---|---|---|
 | StartResize(方向) | SegmentWidth*、MoveCut*、**MenuPrevOrExpand / MenuNextOrShrink**（入力中の文末） | 全文の伸縮を始める。← 側なら末尾の 1 文字前までを、→ 側なら先頭の 1 文字を選ぶ |
 | MoveFocus(方向, 反復) | SegmentFocus*、MoveBlock* | 隣の文節を選ぶ。入力中からは、最初／最後の文節を選ぶ |
-| FocusFirst / FocusLast | SegmentFocusFirst / Last（選択中） | 最初／最後の文節を選ぶ |
 | Resize(方向, 反復) | SegmentWidth*、MoveCut*、**MenuPrevOrExpand / MenuNextOrShrink**（メニューなし） | focus（途中では open）の右端を動かす（User）。メニューは閉じる。長さは 1 文字以上 |
 | Convert(方向) | ConvertNext / Prev、**MenuNextOrShrink / MenuPrevOrExpand**（メニューあり） | メニューを開く、次／前の候補へ（User） |
 | Choose(番号) | 候補ウィンドウの数字（1〜9） | 表示している頁のその候補へ（User）。その候補がなければ、文字と同じ |
@@ -197,7 +196,7 @@ R1 と R6 は `CheckInvariants()` で確かめます。ほかは、無作為の�
 | Type(読み) | 入力中の文字 | 入力中：カーソルの位置に入る。選択中：文末に入る |
 | Return | 入力中で Backspace に割り当てたキー（選択中） | 文末で入力中に戻る。選びかけの候補は取り消す |
 | DeleteAtEdge(前後) | **BlockBackspace / BlockDelete** | focus の右端の前／後ろを 1 文字消し、そこにカーソルを置いて入力中になる |
-| CaretToStart / CaretToEnd | MoveCursorToBeginning / End（入力中。MoveCursorToBeginning に割り当てたキーは、選択中と Space の候補からも） | カーソルを先頭／文末へ |
+| CaretToStart / CaretToEnd | MoveCursorToBeginning / End（入力中）、SegmentFocusFirst / Last（選択中と Space の候補。End は ComposeAtEnd） | カーソルを先頭／文末へ |
 | Commit | Commit（設定がオン）、CommitSegment | focus までを確定 |
 | CommitAll | Commit（設定がオフ。初期設定） | 見えているものをすべて確定 |
 | Cancel | Cancel | 直しをすべて捨て、文末で入力中に戻る |
@@ -335,7 +334,7 @@ ConversionProvider
 | メニューなしの ↑ ↓ | メニューを開く | 伸縮 |
 | 通り過ぎた文節 | 機械のもの（Machine）のまま。ただし、区切りを動かした後に離れた文節は利用者のもの（User） | 機械のもの（Machine）のまま |
 | 長さ 0 のブロック | 伸縮でできる | できない。先頭への挿入は Home で行う |
-| Home・End | 区切りを先頭・末尾へ | Home はどちらからもカーソルを先頭へ。End は、入力中はカーソルを、選択中は選ぶ文節を末尾へ |
+| Home・End | 区切りを先頭・末尾へ | どちらの状態からも、カーソルを先頭・文末へ（入力中になる） |
 | 案内 | 「Esc 解除」 | なし |
 
 利用者と決めたこと：
