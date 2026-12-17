@@ -1996,6 +1996,10 @@ bool Session::CommitInternal(commands::Command* command,
       context_->mutable_converter()->CommitPreedit(context_->composer(),
                                                    command->input().context());
     }
+  } else if (as_reading) {  // ImeContext::CONVERSION: its reading (the peek)
+    context_->mutable_converter()->Cancel();
+    context_->mutable_converter()->CommitReading(
+        context_->composer(), command->input().context(), learn);
   } else {  // ImeContext::CONVERSION
     context_->mutable_converter()->Commit(context_->composer(),
                                           command->input().context());

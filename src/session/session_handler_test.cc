@@ -1137,6 +1137,67 @@ TEST_F(SessionHandlerTest, OutputsOfKeysCarryThePeek) {
   }
 }
 
+// Mozc Zen: with live conversion the peek (right Shift) is the reading also
+// while a block is selected and from the candidates of Space; Enter with it
+// commits the reading.
+TEST_F(SessionHandlerTest, ThePeekWhileSelectingIsTheReading) {
+  SessionHandler handler(CreateMockDataEngine());
+  uint64_t id = 0;
+  ASSERT_TRUE(CreateSession(handler, &id));
+
+  commands::Command request;
+  request.mutable_input()->set_id(id);
+  request.mutable_input()->set_type(commands::Input::SET_REQUEST);
+  request.mutable_input()->mutable_request()->set_enable_live_conversion(true);
+  ASSERT_TRUE(handler.EvalCommand(&request));
+
+  auto send_key = [&](const commands::KeyEvent& key) {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SEND_KEY);
+    *command.mutable_input()->mutable_key() = key;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    return command.output();
+  };
+  auto commit_peek = [&] {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SEND_COMMAND);
+    command.mutable_input()->mutable_command()->set_type(
+        commands::SessionCommand::COMMIT_PEEK);
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    return command.output();
+  };
+  auto type = [&](const std::string& text) {
+    for (const char c : text) {
+      commands::KeyEvent key;
+      key.set_key_code(c);
+      send_key(key);
+    }
+  };
+  auto special = [&](const commands::KeyEvent::SpecialKey special_key) {
+    commands::KeyEvent key;
+    key.set_special_key(special_key);
+    return send_key(key);
+  };
+  special(commands::KeyEvent::ON);
+
+  for (const commands::KeyEvent::SpecialKey selecting :
+       {commands::KeyEvent::RIGHT, commands::KeyEvent::SPACE}) {
+    SCOPED_TRACE(selecting);
+    type("watashinonamae");
+    const commands::Output selected = special(selecting);
+    ASSERT_TRUE(selected.has_preedit());
+    ASSERT_TRUE(selected.preedit().has_highlighted_position());
+    EXPECT_EQ(selected.zen_peek().text(), "わたしのなまえ");
+    EXPECT_EQ(selected.zen_peek().commit(),
+              commands::SessionCommand::COMMIT_PEEK);
+    const commands::Output committed = commit_peek();
+    EXPECT_EQ(committed.result().value(), "わたしのなまえ");
+    EXPECT_FALSE(committed.has_preedit());
+  }
+}
+
 // Mozc Zen (docs/design_doc/voice_segments.md §9 5): a voice result comes in
 // blocks, shown as recognized but where a user dictionary word is put on
 // it; moving to the word's block, one Space gives the text as recognized.

@@ -51,9 +51,10 @@ struct Peek {
   int32_t candidate_id = 0;
 };
 
-// While composing (not while a segment is focused for conversion): with live
-// conversion always the reading (even where the display shows kana), else
-// the conversion of the whole reading among the candidates, if any. The
+// With live conversion always the reading (even where the display shows kana,
+// and also while a block is selected); else, while composing (not while a
+// segment is focused for conversion), the conversion of the whole reading
+// among the candidates, if any. The
 // server puts it in the output (Output.zen_peek).
 std::optional<Peek> PeekOf(const commands::Output& output,
                            bool live_conversion);

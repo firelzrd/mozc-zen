@@ -87,11 +87,14 @@ TEST(PeekTest, WithoutLiveConversionPeeksAtTheConversion) {
   EXPECT_FALSE(PeekOf(Composing("はし", "はし"), false).has_value());
 }
 
-TEST(PeekTest, NoneWhileConverting) {
+TEST(PeekTest, TheReadingWhileSelectingOnlyWithLiveConversion) {
   commands::Output output = Composing("はし", "橋");
   output.mutable_preedit()->mutable_segment(0)->set_annotation(
       commands::Preedit::Segment::HIGHLIGHT);
-  EXPECT_FALSE(PeekOf(output, true).has_value());
+  const std::optional<Peek> peek = PeekOf(output, true);
+  ASSERT_TRUE(peek.has_value());
+  EXPECT_EQ(peek->text, "はし");
+  EXPECT_EQ(peek->commit, commands::SessionCommand::COMMIT_PEEK);
   EXPECT_FALSE(PeekOf(output, false).has_value());
 }
 

@@ -42,7 +42,8 @@ std::optional<Peek> PeekOf(const commands::Output& output,
                            const bool live_conversion) {
   std::string key, value;
   for (const auto& segment : output.preedit().segment()) {
-    if (segment.annotation() == commands::Preedit::Segment::HIGHLIGHT) {
+    if (!live_conversion &&
+        segment.annotation() == commands::Preedit::Segment::HIGHLIGHT) {
       return std::nullopt;  // converting: its own operations
     }
     key += segment.key();
