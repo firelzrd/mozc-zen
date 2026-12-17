@@ -277,6 +277,12 @@ class EngineConverterInterface {
   // candidates while converting.
   virtual std::vector<live::Span> GetLiveSpans(
       const composer::Composer& composer) const = 0;
+  // The blocks of what was recognized from speech (or completed) from
+  // character `start` of the composition on.
+  virtual std::vector<live::Span> GetSpokenSpans(
+      const composer::Composer& composer, size_t start) const {
+    return {};
+  }
   // While predicting (Tab): the reading of the prediction chosen, the typed
   // reading and the part predicted after it; else empty. Taking it in as
   // typed is how the live editor starts from a prediction (live_editor.md).

@@ -257,23 +257,39 @@
     </message>
     <message>
         <source>MoveCutLeft</source>
-        <translation>Move the cut left</translation>
+        <translation>Shrink segment (also while composing)</translation>
     </message>
     <message>
         <source>MoveCutRight</source>
-        <translation>Move the cut right</translation>
+        <translation>Expand segment (also while composing)</translation>
     </message>
     <message>
         <source>MoveBlockLeft</source>
-        <translation>Move to the previous block</translation>
+        <translation>Select the previous segment</translation>
     </message>
     <message>
         <source>MoveBlockRight</source>
-        <translation>Move to the next block (fix this one)</translation>
+        <translation>Select the next segment</translation>
     </message>
     <message>
         <source>CommitReading</source>
         <translation>Commit the reading</translation>
+    </message>
+    <message>
+        <source>MenuNextOrExpand</source>
+        <translation>Next candidate / expand segment</translation>
+    </message>
+    <message>
+        <source>MenuPrevOrShrink</source>
+        <translation>Previous candidate / shrink segment</translation>
+    </message>
+    <message>
+        <source>BlockBackspace</source>
+        <translation>Delete before the segment edge</translation>
+    </message>
+    <message>
+        <source>BlockDelete</source>
+        <translation>Delete after the segment edge</translation>
     </message>
 </context>
 </TS>

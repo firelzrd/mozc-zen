@@ -41,14 +41,12 @@ SWITCH_COMPOSITION_MODE	HIRAGANA
 SET_REQUEST	enable_live_conversion	true
 SET_CONFIG	zen_config	enter_commits_to_block	true
 
-# Moving between the blocks: F7 on the focused block only; F6 takes it back;
+# Selecting: F7 on the focused block only; F6 takes it back;
 # Enter commits what is shown up to the block.
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamaehanakanodesu
-SEND_KEY	Shift Right
-SEND_KEY	Shift Right
-SEND_KEY	Shift Right
-SEND_KEY	Shift Right
+SEND_KEY	Right
+SEND_KEY	Up
 SEND_KEY	Right
 EXPECT_PREEDIT_IN_DETAIL	私	の	名前は	中ノです
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
@@ -69,15 +67,14 @@ SEND_KEY	Enter
 EXPECT_RESULT	中ノです
 EXPECT_PREEDIT	
 
-# Cutting: the block before the cut (shown as its reading) is the one; the
-# rest stays as shown. Enter commits what is shown up to the block.
+# A resized block; the rest stays as shown. Enter commits what is shown up to the block.
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Shift Left
 SEND_KEY	Shift Left
 SEND_KEY	Shift Left
 SEND_KEY	Shift Left
-EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
 SEND_KEY	F7
 EXPECT_PREEDIT_IN_DETAIL	ワタシ	の	名前
 SEND_KEY	F8
@@ -117,7 +114,7 @@ SEND_KEY	ESC
 SEND_KEY	ESC
 EXPECT_PREEDIT	
 
-# With no block (composing, the cut not placed yet) the keys are the
+# With no block (composing at the end) the keys are the
 # conventional ones: the whole text. After Space (the whole sentence's
 # candidates) they are the conversion's, on its focused segment.
 CLEAR_USER_PREDICTION
@@ -132,6 +129,19 @@ SEND_KEYS	watashinonamae
 SEND_KEY	Space
 SEND_KEY	F7
 EXPECT_PREEDIT	ワタシノナマエ
+SEND_KEY	ESC
+SEND_KEY	ESC
+EXPECT_PREEDIT	
+
+# The caret inside: the block there, then selected.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Right
+SEND_KEY	Up
+SEND_KEY	Shift Backspace
+SEND_KEY	F7
+EXPECT_PREEDIT_IN_DETAIL	ワタ	の	名前
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
 SEND_KEY	ESC
 SEND_KEY	ESC
 EXPECT_PREEDIT	

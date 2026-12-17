@@ -79,7 +79,7 @@ Conversion	Ctrl Up	ConvertPrev
 Conversion	Ctrl x	ConvertNext
 Conversion	Ctrl z	Cancel
 Conversion	Delete	Cancel
-Conversion	Down	ConvertNext
+Conversion	Down	MenuNextOrExpand
 Conversion	End	SegmentFocusLast
 Conversion	Enter	Commit
 Conversion	ESC	Cancel
@@ -95,7 +95,8 @@ Conversion	Left	SegmentFocusLeft
 Conversion	PageDown	ConvertNextPage
 Conversion	PageUp	ConvertPrevPage
 Conversion	Right	SegmentFocusRight
-Conversion	Shift Backspace	Cancel
+Conversion	Shift Backspace	BlockBackspace
+Conversion	Shift Delete	BlockDelete
 Conversion	Shift Down	ConvertNextPage
 Conversion	Shift ESC	Cancel
 Conversion	Shift Left	SegmentWidthShrink
@@ -105,7 +106,7 @@ Conversion	Shift Tab	ConvertPrev
 Conversion	Shift Up	ConvertPrevPage
 Conversion	Space	ConvertNext
 Conversion	Tab	PredictAndConvert
-Conversion	Up	ConvertPrev
+Conversion	Up	MenuPrevOrShrink
 Conversion	VirtualLeft	SegmentWidthShrink
 Conversion	VirtualRight	SegmentWidthExpand
 Conversion	VirtualEnter	CommitOnlyFirstSegment

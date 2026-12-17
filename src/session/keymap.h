@@ -216,6 +216,15 @@ struct ConversionState {
     MOVE_BLOCK_LEFT,
     MOVE_BLOCK_RIGHT,
     COMMIT_READING,  // commit the reading, not the conversion
+    // Mozc Zen, live conversion: the next / previous candidate if the menu
+    // is open, else the selected block one character longer / shorter
+    // (without live conversion, the candidates).
+    MENU_NEXT_OR_EXPAND,
+    MENU_PREV_OR_SHRINK,
+    // Deletes the character before / after the right edge of the selected
+    // block, the caret there (without live conversion, as Cancel).
+    BLOCK_BACKSPACE,
+    BLOCK_DELETE,
   };
 };
 

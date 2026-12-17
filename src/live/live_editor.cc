@@ -108,66 +108,6 @@ std::string LiveEditor::Shown() const {
   return JoinDisplays(blocks_, 0, blocks_.size());
 }
 
-size_t LiveEditor::CutPosition() const {
-  size_t pos = 0;
-  for (size_t i = 0; i <= focus_ && i < blocks_.size(); ++i) {
-    pos += Len(blocks_[i].reading);
-  }
-  return pos;
-}
-
-std::string LiveEditor::LeftOf(size_t index) const {
-  // The blocks before as shown; the one being cut, as its reading (that is
-  // how it is shown).
-  std::string left = left_;
-  for (size_t i = 0; i < index && i < blocks_.size(); ++i) {
-    left += blocks_[i].display;
-  }
-  return left;
-}
-
-std::vector<Span> LiveEditor::SliceRest(const std::vector<Span>& old_rest,
-                                        const std::string& reading) const {
-  // What was shown stays where the reading did not change (its end); the
-  // new part at the front is shown as its reading until converted.
-  const std::vector<std::string> old_chars =
-      Util::SplitStringToUtf8Chars(JoinReadings(old_rest));
-  const std::vector<std::string> new_chars =
-      Util::SplitStringToUtf8Chars(reading);
-  const size_t common = CommonSuffix(old_chars, new_chars);
-  std::vector<Span> kept;
-  size_t covered = 0;  // characters at the end covered by kept spans
-  auto it = old_rest.rbegin();
-  for (; it != old_rest.rend(); ++it) {
-    const size_t length = Len(it->reading);
-    if (covered + length > common) break;
-    kept.push_back(*it);
-    covered += length;
-  }
-  // A span the cut runs through, fixed by the user (a candidate chosen):
-  // its part after the cut stays fixed, as the reading's kana (the
-  // candidate's characters do not align with the reading inside a kanji
-  // run, so nothing else is shown there).
-  if (it != old_rest.rend() && it->origin == Origin::kUser) {
-    const size_t inside = common - covered;  // its characters in the rest
-    if (inside > 0) {
-      const std::string text = Sub(it->reading, Len(it->reading) - inside, inside);
-      kept.push_back({text, text, Origin::kUser});
-      covered += inside;
-    }
-  }
-  std::reverse(kept.begin(), kept.end());
-  std::vector<Span> rest;
-  const size_t head = new_chars.size() - covered;
-  if (head > 0) {
-    const std::string front = Sub(reading, 0, head);
-    rest.push_back({front, front, Origin::kMachine, /*interim=*/true});
-  }
-  rest.insert(rest.end(), kept.begin(), kept.end());
-  MergeKana(rest);
-  return rest;
-}
-
 namespace {
 
 // What was shown before any change: `original` if it is of the reading of
@@ -183,147 +123,131 @@ std::vector<Span> OriginalOf(const std::vector<Span>& shown,
   return original;
 }
 
+// Shown as its reading, the machine's.
+void ShowAsReading(Span& block) {
+  Span span;
+  span.reading = block.reading;
+  span.display = block.reading;
+  block = std::move(span);
+}
+
+// The spans as one: their readings, displays and who wrote them.
+Span Merged(const std::vector<Span>& spans) {
+  Span merged;
+  bool whole = true;  // all have a writer of every character
+  for (const Span& span : spans) {
+    merged.reading += span.reading;
+    merged.display += span.display;
+    whole = whole && span.writer.size() == Len(span.display) &&
+            (span.applied.empty() || span.applied.size() == span.writer.size());
+  }
+  if (!whole) return merged;
+  for (const Span& span : spans) {
+    merged.writer.insert(merged.writer.end(), span.writer.begin(),
+                         span.writer.end());
+    merged.applied.insert(merged.applied.end(), span.applied.begin(),
+                          span.applied.end());
+    merged.applied.resize(merged.writer.size());
+  }
+  return merged;
+}
+
+// Displays asked for that are kept for when they come.
+constexpr size_t kMaxAsked = 8;
+
 }  // namespace
 
-void LiveEditor::Start(std::vector<Span> shown, std::string left,
-                       size_t cut, std::vector<Span> original) {
-  Cancel();
-  left_ = std::move(left);
-  original_ = OriginalOf(shown, std::move(original));
-  reference_ = shown;
-  const std::string reading = JoinReadings(shown);
-  const std::string before = Sub(reading, 0, cut);
-  blocks_.clear();
-  blocks_.push_back({before, before, Origin::kMachine});
-  for (Span& span : SliceRest(shown, From(reading, cut))) {
-    blocks_.push_back(std::move(span));
-  }
-  phase_ = Phase::kCutting;
-  focus_ = 0;
-  candidates_.clear();
-  candidate_ = -1;
-  ConvertRest();
-}
+// What there is.
 
-void LiveEditor::StartMoving(std::vector<Span> shown, std::string left,
-                             const int direction, std::vector<Span> original) {
-  Cancel();
-  left_ = std::move(left);
-  original_ = OriginalOf(shown, std::move(original));
-  reference_ = shown;
-  blocks_ = std::move(shown);
-  std::erase_if(blocks_, [](const Span& b) { return b.reading.empty(); });
-  for (Span& block : blocks_) block.interim = false;  // as it was seen
-  candidates_.clear();
-  candidate_ = -1;
-  if (blocks_.empty()) {
-    phase_ = Phase::kNone;
-    return;
-  }
-  phase_ = Phase::kMoving;
-  focus_ = direction < 0 ? blocks_.size() - 1 : 0;
-}
-
-bool LiveEditor::RestReplaceable() const {
-  for (size_t i = focus_ + 1; i < blocks_.size(); ++i) {
-    if (blocks_[i].origin != Origin::kMachine && !IsVoice(blocks_[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-void LiveEditor::ConvertRest() {
-  const size_t rest = focus_ + 1;
-  if (rest >= blocks_.size() || !RestReplaceable()) return;
-  FillFromReference();
-  // The voice blocks are shown as they are: converted around (V6).
-  std::vector<FixedSpan> fixed;
-  bool machine = false;
+size_t LiveEditor::StartOf(const size_t index) const {
   size_t pos = 0;
-  for (size_t i = rest; i < blocks_.size(); ++i) {
-    if (IsVoice(blocks_[i])) {
-      fixed.push_back({pos, blocks_[i].reading, blocks_[i].display});
-    } else {
-      machine = true;
-    }
+  for (size_t i = 0; i < index && i < blocks_.size(); ++i) {
     pos += Len(blocks_[i].reading);
   }
-  if (!machine) return;  // nothing to convert
-  display_reading_ = JoinReadings(blocks_, rest);
-  display_id_ = Ask(Request::kDisplay, LeftOf(rest), display_reading_,
-                    std::move(fixed));
+  return pos;
 }
 
-uint64_t LiveEditor::Ask(const Request::Kind kind, std::string left,
-                         std::string reading, std::vector<FixedSpan> fixed,
-                         const bool words_first) {
-  Request request;
-  request.id = ++next_id_;
-  request.kind = kind;
-  request.left = std::move(left);
-  request.reading = std::move(reading);
-  request.fixed = std::move(fixed);
-  request.words_first = words_first;
-  requests_.push_back(std::move(request));
-  return next_id_;
+size_t LiveEditor::CaretPosition() const {
+  if (state_ == State::kSelecting) return StartOf(focus_ + 1);
+  if (open_.has_value()) return StartOf(*open_ + 1);
+  return StartOf(blocks_.size());
 }
 
-std::optional<std::vector<Span>> LiveEditor::KeepVoice(
-    const std::vector<Span>& spans) const {
-  // The voice blocks after the focus, where they are in the rest.
-  struct Voice {
-    size_t begin, end;
-    const Span* block;
-  };
-  std::vector<Voice> voice;
-  size_t pos = 0;
-  for (size_t i = focus_ + 1; i < blocks_.size(); ++i) {
-    const size_t length = Len(blocks_[i].reading);
-    if (IsVoice(blocks_[i])) voice.push_back({pos, pos + length, &blocks_[i]});
-    pos += length;
-  }
-  if (voice.empty()) return spans;
+size_t LiveEditor::AfterFixed() const {
+  size_t after = blocks_.size();
+  while (after > 0 && blocks_[after - 1].origin != Origin::kUser) --after;
+  return after;
+}
+
+bool LiveEditor::HasFixed() const { return AfterFixed() > 0; }
+
+bool LiveEditor::NeededForComposing() const {
+  return state_ == State::kComposing &&
+         (open_.has_value() || held_ || HasFixed());
+}
+
+std::string LiveEditor::LeftOf(const size_t index) const {
+  return left_ + JoinDisplays(blocks_, 0, index);
+}
+
+std::vector<Span> LiveEditor::SliceRest(const std::vector<Span>& old_rest,
+                                        const std::string& reading) const {
+  const std::vector<std::string> old_chars =
+      Util::SplitStringToUtf8Chars(JoinReadings(old_rest));
+  const std::vector<std::string> new_chars =
+      Util::SplitStringToUtf8Chars(reading);
+  const size_t common = CommonSuffix(old_chars, new_chars);
   std::vector<Span> kept;
-  size_t v = 0;
-  size_t at = 0;
-  for (const Span& span : spans) {
-    const size_t begin = at;
-    const size_t end = at + Len(span.reading);
-    at = end;
-    while (v < voice.size() && voice[v].end <= begin) ++v;
-    if (v < voice.size() && begin < voice[v].end && end > voice[v].begin) {
-      // Over a voice block: the block, as it is.
-      if (begin < voice[v].begin || end > voice[v].end) return std::nullopt;
-      if (begin == voice[v].begin) kept.push_back(*voice[v].block);
-      continue;
-    }
-    kept.push_back(span);
+  size_t covered = 0;  // characters at the end covered by kept spans
+  for (auto it = old_rest.rbegin(); it != old_rest.rend(); ++it) {
+    const size_t length = Len(it->reading);
+    if (covered + length > common) break;
+    kept.push_back(*it);
+    covered += length;
   }
-  return kept;
+  std::reverse(kept.begin(), kept.end());
+  std::vector<Span> rest;
+  const size_t head = new_chars.size() - covered;
+  if (head > 0) {
+    const std::string front = Sub(reading, 0, head);
+    rest.push_back({front, front, Origin::kMachine, /*interim=*/true});
+  }
+  rest.insert(rest.end(), kept.begin(), kept.end());
+  return rest;
 }
 
-std::optional<std::string> LiveEditor::ShownBefore(const size_t index) const {
-  if (index >= blocks_.size() || JoinReadings(reference_) != Reading()) {
-    return std::nullopt;
-  }
-  size_t begin = 0;
-  for (size_t i = 0; i < index; ++i) begin += Len(blocks_[i].reading);
-  const size_t end = begin + Len(blocks_[index].reading);
-  std::string shown;
-  bool voice = false;
-  size_t pos = 0;
-  for (const Span& span : reference_) {
-    const size_t b = pos;
-    pos += Len(span.reading);
-    if (pos <= begin || b >= end) continue;
-    if (b < begin || pos > end) return std::nullopt;  // not exactly
-    shown += span.display;
-    voice = voice || IsVoice(span);
-  }
-  if (!voice || pos < end) return std::nullopt;
-  return shown;
+void LiveEditor::Start(std::vector<Span> shown, std::string left,
+                       std::vector<Span> original) {
+  Cancel();
+  std::erase_if(shown, [](const Span& b) { return b.reading.empty(); });
+  if (shown.empty()) return;
+  left_ = std::move(left);
+  original_ = OriginalOf(shown, std::move(original));
+  for (Span& block : shown) block.interim = false;  // as it was seen
+  reference_ = shown;
+  blocks_ = std::move(shown);
+  state_ = State::kComposing;
+  held_ = true;
 }
+
+void LiveEditor::Cancel() {
+  state_ = State::kNone;
+  blocks_.clear();
+  focus_ = 0;
+  menu_.reset();
+  open_.reset();
+  typed_ = held_ = resized_ = false;
+  pending_ = 0;
+  original_.clear();
+  original_committed_ = 0;
+  reference_.clear();
+  // Nothing waited for any more (results that still come are dropped).
+  requests_.clear();
+  asked_.clear();
+  latest_id_ = 0;
+}
+
+// Conversions.
 
 std::vector<Request> LiveEditor::TakeRequests() {
   std::vector<Request> taken = std::move(requests_);
@@ -331,348 +255,685 @@ std::vector<Request> LiveEditor::TakeRequests() {
   return taken;
 }
 
-bool LiveEditor::HasInterimRest() const {
-  if (!RestReplaceable()) return false;
-  for (size_t i = focus_ + 1; i < blocks_.size(); ++i) {
-    if (blocks_[i].interim) return true;
+uint64_t LiveEditor::Ask(const Request::Kind kind, std::string left,
+                         std::string reading) {
+  Request request;
+  request.id = ++next_id_;
+  request.kind = kind;
+  request.left = std::move(left);
+  request.reading = std::move(reading);
+  requests_.push_back(std::move(request));
+  return next_id_;
+}
+
+bool LiveEditor::Replaceable(const size_t index, const bool latest) const {
+  const Span& block = blocks_[index];
+  if (block.origin != Origin::kMachine || block.alone || open_ == index) {
+    return false;
   }
-  return false;
+  if (pending_ > 0 && index + 1 == blocks_.size()) return false;
+  if (state_ == State::kSelecting && menu_.has_value() && index == focus_) {
+    return false;
+  }
+  if (block.interim) return true;
+  if (!latest) return false;
+  if (state_ == State::kSelecting) return !menu_.has_value() && index > focus_;
+  return typed_ && index >= AfterFixed();
+}
+
+void LiveEditor::AskNext() {
+  if (!active() || held_) return;
+  auto asked = [this](const size_t start, const std::string& reading,
+                      const bool block) {
+    latest_id_ = next_id_;
+    asked_.push_back({next_id_, start, reading, block});
+    if (asked_.size() > kMaxAsked) asked_.erase(asked_.begin());
+  };
+  for (size_t i = 0; i < blocks_.size(); ++i) {
+    if (!blocks_[i].alone) continue;
+    if (menu_.has_value() && i == focus_) continue;
+    Ask(Request::kBlock, LeftOf(i), blocks_[i].reading);
+    asked(StartOf(i), blocks_[i].reading, true);
+    return;  // the rest when it has come (its context)
+  }
+  const size_t end = blocks_.size() - (pending_ > 0 ? 1 : 0);
+  size_t from = end;
+  if (state_ == State::kSelecting) {
+    if (resized_ && !menu_.has_value()) from = focus_ + 1;
+  } else if (typed_) {
+    from = AfterFixed();
+  }
+  bool any = false;
+  for (size_t i = 0; i < end; ++i) {
+    if (!Replaceable(i, /*latest=*/true)) continue;
+    if (i < from && !blocks_[i].interim) continue;
+    any = true;
+    from = std::min(from, i);
+  }
+  if (!any) return;
+  // What stays is converted around (voice blocks: V6).
+  std::vector<FixedSpan> fixed;
+  std::string reading;
+  size_t pos = 0;
+  for (size_t i = from; i < end; ++i) {
+    if (!Replaceable(i, /*latest=*/true)) {
+      fixed.push_back({pos, blocks_[i].reading, blocks_[i].display});
+    }
+    reading += blocks_[i].reading;
+    pos += Len(blocks_[i].reading);
+  }
+  Ask(Request::kDisplay, LeftOf(from), reading);
+  requests_.back().fixed = std::move(fixed);
+  asked(StartOf(from), reading, false);
+}
+
+void LiveEditor::Replace(const size_t start, const std::vector<Span>& spans,
+                         const bool latest) {
+  const size_t end = start + Len(JoinReadings(spans));
+  // The block selected (or open), found again after.
+  const bool selecting = state_ == State::kSelecting;
+  const size_t at = selecting ? focus_ : open_.value_or(0);
+  size_t new_at = at;
+  std::vector<Span> replaced;
+  size_t pos = 0;
+  size_t i = 0;
+  while (i < blocks_.size()) {
+    size_t j = i;
+    size_t run_end = pos;
+    while (j < blocks_.size() && run_end >= start &&
+           run_end + Len(blocks_[j].reading) <= end &&
+           Replaceable(j, latest)) {
+      run_end += Len(blocks_[j].reading);
+      ++j;
+    }
+    if (j == i) {
+      if (i == at) new_at = replaced.size();
+      pos += Len(blocks_[i].reading);
+      replaced.push_back(blocks_[i++]);
+      continue;
+    }
+    // A run [i, j) of them, the spans that cover exactly it; where they do
+    // not, each block by its own.
+    auto covering = [&](const size_t b, const size_t e) {
+      std::vector<Span> out;
+      size_t s = start;
+      for (const Span& span : spans) {
+        const size_t s_end = s + Len(span.reading);
+        if (s >= b && s_end <= e) {
+          out.push_back(span);
+        } else if (s < e && s_end > b) {
+          return std::vector<Span>();  // over an edge
+        }
+        s = s_end;
+      }
+      return out;
+    };
+    auto put = [&](const size_t first, const size_t last, const size_t b,
+                   std::vector<Span> by) {
+      for (Span& span : by) {
+        if (span.origin == Origin::kMachine) span.interim = !latest;
+        span.alone = false;
+      }
+      MergeKana(by);
+      if (at >= first && at < last) {
+        // The block now covering where the one selected starts.
+        const size_t focus_start = StartOf(at);
+        size_t p = b;
+        for (size_t k = 0; k < by.size(); ++k) {
+          if (p <= focus_start) new_at = replaced.size() + k;
+          p += Len(by[k].reading);
+        }
+      }
+      replaced.insert(replaced.end(), by.begin(), by.end());
+    };
+    std::vector<Span> whole = covering(pos, run_end);
+    if (!whole.empty()) {
+      put(i, j, pos, std::move(whole));
+      pos = run_end;
+      i = j;
+      continue;
+    }
+    for (; i < j; ++i) {
+      const size_t block_end = pos + Len(blocks_[i].reading);
+      std::vector<Span> own = covering(pos, block_end);
+      if (own.empty()) {
+        if (i == at) new_at = replaced.size();
+        replaced.push_back(blocks_[i]);
+      } else {
+        put(i, i + 1, pos, std::move(own));
+      }
+      pos = block_end;
+    }
+  }
+  blocks_ = std::move(replaced);
+  if (selecting) {
+    focus_ = new_at;
+  } else if (open_.has_value()) {
+    open_ = new_at;
+  }
 }
 
 bool LiveEditor::OnDisplay(const uint64_t id, std::vector<Span> spans) {
-  if (!active() || phase_ == Phase::kReviewing || spans.empty()) {
-    return false;  // after Enter nothing is replaced
+  const auto it = std::find_if(asked_.begin(), asked_.end(),
+                               [id](const Asked& a) { return a.id == id; });
+  if (it == asked_.end()) return false;
+  const Asked asked = *it;
+  asked_.erase(it);
+  if (!active() || held_ || spans.empty() ||
+      JoinReadings(spans) != asked.reading) {
+    return false;
   }
-  const size_t rest = focus_ + 1;
-  if (rest >= blocks_.size()) return false;
   const std::string before = Shown();
-  const std::string rest_reading = JoinReadings(blocks_, rest);
-  if (id != display_id_ || JoinReadings(spans) != rest_reading ||
-      display_reading_ != rest_reading) {
-    // For something asked before (another cut, another context): only
-    // where the reading ends the same, and still interim.
-    ApproximateInterim(std::move(spans));
+  const bool latest = id == latest_id_;
+  if (asked.block) {
+    size_t index = 0;
+    while (index < blocks_.size() && StartOf(index) < asked.start) ++index;
+    if (index >= blocks_.size() || StartOf(index) != asked.start ||
+        !blocks_[index].alone || blocks_[index].reading != asked.reading) {
+      return false;  // the block changed meanwhile
+    }
+    FillOriginal(asked.start, spans, /*typed=*/false);
+    Span& block = blocks_[index];
+    Span merged = Merged(spans);
+    // Where the model is unsure (kana), the quick conversion stays: a
+    // conversion was asked for.
+    if (merged.display != merged.reading) {
+      block.display = std::move(merged.display);
+      block.writer = std::move(merged.writer);
+      block.applied = std::move(merged.applied);
+    }
+    block.interim = block.alone = false;
+    if (latest) AskNext();
     return Shown() != before;
   }
-  // The voice blocks stay as they are, whatever the result has there (V6).
-  std::optional<std::vector<Span>> kept = KeepVoice(spans);
-  if (!kept.has_value()) return false;
-  spans = *std::move(kept);
-  FillOriginal(spans);
-  MergeKana(spans);
-  if (phase_ == Phase::kCutting) {
-    if (!RestReplaceable()) return false;
-    UpdateReference(spans);
-    blocks_.resize(rest);
-    for (Span& span : spans) blocks_.push_back(std::move(span));
-  } else {
-    // Moving or choosing: what was seen stays; only interim blocks.
-    ReplaceInterimWith(spans);
+  const size_t end = StartOf(blocks_.size()) - pending_;
+  const std::string now =
+      asked.start <= end ? Sub(Reading(), asked.start, end - asked.start) : "";
+  if (latest && now == asked.reading) {
+    FillOriginal(asked.start, spans, typed_);
+    Replace(asked.start, spans, /*latest=*/true);
+    return Shown() != before;
   }
+  // For something asked before: only interim blocks, still interim, where
+  // the reading is the same: from where it started (typed on since), or at
+  // the end (resized since).
+  if (now.starts_with(asked.reading)) {
+    // The interim block typed on is cut where these end.
+    const size_t cut = asked.start + Len(asked.reading);
+    for (size_t i = 0; i < blocks_.size(); ++i) {
+      const size_t b = StartOf(i);
+      const size_t length = Len(blocks_[i].reading);
+      if (b >= cut || b + length <= cut) continue;
+      if (blocks_[i].display == blocks_[i].reading && Replaceable(i, false) &&
+          !(state_ == State::kSelecting && i == focus_)) {
+        Span rest = blocks_[i];
+        rest.reading = From(blocks_[i].reading, cut - b);
+        rest.display = rest.reading;
+        blocks_[i].reading = Sub(blocks_[i].reading, 0, cut - b);
+        blocks_[i].display = blocks_[i].reading;
+        blocks_.insert(blocks_.begin() + i + 1, std::move(rest));
+        if (state_ == State::kSelecting && focus_ > i) ++focus_;
+        if (open_.has_value() && *open_ > i) ++*open_;
+      }
+      break;
+    }
+    Replace(asked.start, spans, /*latest=*/false);
+    return Shown() != before;
+  }
+  size_t first = 0;
+  while (first < blocks_.size() && !Replaceable(first, false)) ++first;
+  if (first >= blocks_.size() || pending_ > 0) return false;
+  const size_t from = StartOf(first);
+  Replace(from, SliceRest(spans, From(Reading(), from)), /*latest=*/false);
   return Shown() != before;
 }
 
-void LiveEditor::AskCandidates(const bool choose, const int direction) {
-  PendingCandidates pending;
-  pending.block = focus_;
-  pending.reading = blocks_[focus_].reading;
-  pending.choose = choose;
-  pending.direction = direction;
-  pending.from_cutting = phase_ == Phase::kCutting;
-  if (pending.from_cutting) {
-    // A block made over voice blocks: what they showed first (Space does
-    // not change it on its own, voice_segments.md §5 ⑥).
-    pending.shown = ShownBefore(focus_);
-  } else {
-    pending.asr = blocks_[focus_].asr;
+void LiveEditor::OnQuick(const uint64_t id, const std::string& display) {
+  const auto it = std::find_if(asked_.begin(), asked_.end(),
+                               [id](const Asked& a) { return a.id == id; });
+  if (it == asked_.end() || display.empty()) return;
+  for (size_t i = 0; i < blocks_.size(); ++i) {
+    if (StartOf(i) == it->start && blocks_[i].alone &&
+        blocks_[i].reading == it->reading) {
+      blocks_[i].display = display;
+      return;
+    }
   }
-  pending.id =
-      Ask(Request::kCandidates, LeftOf(focus_), pending.reading, {},
-          /*words_first=*/blocks_[focus_].origin == Origin::kWord);
-  pending_candidates_ = std::move(pending);
+}
+
+void LiveEditor::FillOriginal(const size_t start,
+                              const std::vector<Span>& spans,
+                              const bool typed) {
+  const size_t from = original_committed_ + start;
+  const size_t to = from + Len(JoinReadings(spans));
+  std::vector<Span> filled;
+  size_t pos = 0;
+  bool put = false;
+  for (Span& span : original_) {
+    const size_t begin = pos;
+    const size_t end = pos + Len(span.reading);
+    pos = end;
+    if (typed) {
+      // Typed text was shown as this display, all of it.
+      if (end <= from || begin >= to) {
+        filled.push_back(std::move(span));
+        continue;
+      }
+      if (begin < from) {
+        const std::string part = Sub(span.reading, 0, from - begin);
+        filled.push_back({part, part, Origin::kMachine, /*interim=*/true});
+      }
+      if (!put) {
+        for (const Span& s : spans) {
+          filled.push_back(s);
+          filled.back().interim = false;
+        }
+        put = true;
+      }
+      if (end > to) {
+        const std::string part = From(span.reading, to - begin);
+        filled.push_back({part, part, Origin::kMachine, /*interim=*/true});
+      }
+      continue;
+    }
+    if (!span.interim || begin < from || end > to) {
+      filled.push_back(std::move(span));
+      continue;
+    }
+    // The spans of the display that cover exactly its characters.
+    size_t at = from;
+    size_t k = 0;
+    while (k < spans.size() && at < begin) at += Len(spans[k++].reading);
+    std::vector<Span> covering;
+    if (at == begin) {
+      while (k < spans.size() && at < end) {
+        covering.push_back(spans[k]);
+        at += Len(spans[k++].reading);
+      }
+    }
+    if (covering.empty() || at != end) {
+      filled.push_back(std::move(span));
+      continue;
+    }
+    for (Span& c : covering) {
+      c.interim = false;
+      filled.push_back(std::move(c));
+    }
+  }
+  original_ = std::move(filled);
+}
+
+// Selecting.
+
+void LiveEditor::ToSelecting(const size_t focus) {
+  if (state_ != State::kSelecting) reference_ = blocks_;
+  state_ = State::kSelecting;
+  focus_ = focus;
+  open_.reset();
+  typed_ = held_ = resized_ = false;
+}
+
+void LiveEditor::CloseMenu(const bool keep) {
+  if (!menu_.has_value()) return;
+  const Menu menu = *std::move(menu_);
+  menu_.reset();
+  if (keep || menu.before.empty()) return;
+  blocks_.erase(blocks_.begin() + focus_);
+  blocks_.insert(blocks_.begin() + focus_, menu.before.begin(),
+                 menu.before.end());
+}
+
+size_t LiveEditor::CloseOpen(bool* gone) {
+  const size_t index = *open_;
+  open_.reset();
+  *gone = blocks_[index].reading.empty();
+  if (*gone) {
+    blocks_.erase(blocks_.begin() + index);
+  } else {
+    blocks_[index].interim = blocks_[index].alone = true;
+  }
+  held_ = false;
+  return index;
+}
+
+bool LiveEditor::MoveFocus(const int direction, const bool repeat) {
+  if (!active() || blocks_.empty()) return false;
+  size_t at = 0;
+  if (state_ == State::kSelecting) {
+    CloseMenu(/*keep=*/true);
+    at = focus_;
+  } else if (!open_.has_value()) {
+    // The phrases as they were seen: the last, or the first.
+    ToSelecting(direction < 0 ? blocks_.size() - 1 : 0);
+    AskNext();
+    return true;
+  } else {
+    bool gone = false;
+    at = CloseOpen(&gone);
+    if (blocks_.empty()) {
+      Cancel();
+      return false;
+    }
+    if (gone && direction > 0) {
+      // The block after the caret.
+      if (at == blocks_.size()) at = repeat ? at - 1 : 0;
+      ToSelecting(at);
+      AskNext();
+      return true;
+    }
+  }
+  const size_t last = blocks_.size() - 1;
+  if (direction > 0) {
+    at = at < last ? at + 1 : (repeat ? last : 0);
+  } else {
+    at = at > 0 ? at - 1 : (repeat ? 0 : last);
+  }
+  ToSelecting(at);
+  AskNext();
+  return true;
+}
+
+bool LiveEditor::FocusFirst() {
+  if (!active() || blocks_.empty()) return false;
+  CloseMenu(/*keep=*/true);
+  bool gone = false;
+  if (open_.has_value()) CloseOpen(&gone);
+  if (blocks_.empty()) return false;
+  ToSelecting(0);
+  AskNext();
+  return true;
+}
+
+bool LiveEditor::FocusLast() {
+  if (!FocusFirst()) return false;
+  focus_ = blocks_.size() - 1;
+  return true;
+}
+
+void LiveEditor::ShowResized() {
+  Span& block = blocks_[focus_];
+  Span shown;
+  shown.reading = block.reading;
+  shown.origin = Origin::kUser;
+  // What was shown for exactly this reading.
+  if (JoinReadings(reference_) == Reading()) {
+    const size_t begin = StartOf(focus_);
+    const size_t end = begin + Len(block.reading);
+    std::vector<Span> covering;
+    size_t pos = 0;
+    bool exact = true;
+    for (const Span& span : reference_) {
+      const size_t b = pos;
+      pos += Len(span.reading);
+      if (pos <= begin || b >= end) continue;
+      exact = exact && b >= begin && pos <= end && !span.interim;
+      covering.push_back(span);
+    }
+    if (exact && covering.size() == 1) {
+      block = covering.front();  // one of the phrases again, as it was
+      return;
+    }
+    if (exact && !covering.empty()) {
+      Span merged = Merged(covering);
+      merged.origin = Origin::kUser;
+      block = std::move(merged);
+      return;
+    }
+  }
+  shown.display = shown.reading;
+  shown.interim = shown.alone = true;
+  block = std::move(shown);
+}
+
+bool LiveEditor::Resize(const int direction, const bool repeat,
+                        const bool whole) {
+  if (!active() || blocks_.empty()) return false;
+  bool entered = false;
+  if (at_end()) {
+    const size_t first = direction < 0 && !whole ? AfterFixed() : 0;
+    if (first < blocks_.size()) {
+      // All of it as one block.
+      ToSelecting(first);
+      const std::vector<Span> old(blocks_.begin() + first, blocks_.end());
+      const std::string all = JoinReadings(old);
+      const size_t length =
+          direction < 0 ? std::max<size_t>(Len(all), 2) - 1 : 1;
+      blocks_.resize(first);
+      blocks_.push_back({Sub(all, 0, length), ""});
+      if (length < Len(all)) {
+        for (Span& span : SliceRest(old, From(all, length))) {
+          blocks_.push_back(std::move(span));
+        }
+      }
+      entered = true;
+    } else {
+      ToSelecting(blocks_.size() - 1);
+    }
+  } else if (open_.has_value()) {
+    const size_t index = *open_;
+    if (blocks_[index].reading.empty() &&
+        (index + 1 == blocks_.size() || (direction < 0 && repeat))) {
+      return true;  // nothing to take, or a repeat at the edge
+    }
+    blocks_[index].interim = true;  // to be converted, whatever its length
+    ToSelecting(index);
+  }
+  CloseMenu(/*keep=*/true);
+  if (!entered) {
+    Span& block = blocks_[focus_];
+    const std::vector<Span> old_rest(blocks_.begin() + focus_ + 1,
+                                     blocks_.end());
+    const size_t length = Len(block.reading);
+    const std::string all = block.reading + JoinReadings(old_rest);
+    const size_t total = Len(all);
+    size_t now = length;
+    if (direction < 0) {
+      now = length > 1 ? length - 1 : (repeat ? length : total);
+    } else {
+      now = length < total ? length + 1 : (repeat ? length : 1);
+    }
+    if (now == length && !block.interim) return true;
+    block.reading = Sub(all, 0, now);
+    std::vector<Span> rest;
+    if (now < total) rest = SliceRest(old_rest, From(all, now));
+    blocks_.resize(focus_ + 1);
+    blocks_.insert(blocks_.end(), rest.begin(), rest.end());
+  }
+  pending_ = 0;
+  resized_ = true;
+  ShowResized();
+  // What is given back, as it was shown where the reference has it.
+  if (JoinReadings(reference_) == Reading()) {
+    const size_t from = StartOf(focus_ + 1);
+    if (from < StartOf(blocks_.size())) {
+      Replace(from, SliceRest(reference_, From(Reading(), from)),
+              /*latest=*/false);
+    }
+  }
+  AskNext();
+  return true;
+}
+
+void LiveEditor::AskCandidates(const int direction) {
+  Span& block = blocks_[focus_];
+  if (!menu_.has_value()) {
+    menu_ = Menu();
+    menu_->before = {block};
+  }
+  menu_->direction = direction;
+  menu_->id = Ask(Request::kCandidates, LeftOf(focus_), block.reading);
+  requests_.back().words_first = block.origin == Origin::kWord;
+}
+
+bool LiveEditor::Convert(const int direction) {
+  if (!active() || blocks_.empty()) return false;
+  if (open_.has_value()) {
+    // What was edited is converted, and selected.
+    bool gone = false;
+    size_t index = CloseOpen(&gone);
+    if (blocks_.empty()) {
+      Cancel();
+      return false;
+    }
+    ToSelecting(std::min(index, blocks_.size() - 1));
+    AskNext();
+    return true;
+  }
+  if (state_ == State::kComposing) {
+    // What is after the last block fixed (a voice block too), as one.
+    const size_t end = blocks_.size() - (pending_ > 0 ? 1 : 0);
+    size_t first = end;
+    while (first > 0 && blocks_[first - 1].origin == Origin::kMachine) --first;
+    if (end == 0) return false;
+    ToSelecting(first < end ? first : end - 1);
+    if (first + 1 < end) {
+      Menu menu;
+      menu.before.assign(blocks_.begin() + first, blocks_.begin() + end);
+      blocks_[first] = Merged(menu.before);
+      blocks_.erase(blocks_.begin() + first + 1, blocks_.begin() + end);
+      menu_ = std::move(menu);
+    }
+    AskCandidates(direction);
+    return true;
+  }
+  if (!menu_.has_value() || menu_->candidates.empty()) {
+    AskCandidates(direction);
+    return true;
+  }
+  const int size = static_cast<int>(menu_->candidates.size());
+  Put(((menu_->index + direction) % size + size) % size);
+  return true;
 }
 
 void LiveEditor::OnCandidates(const uint64_t id,
                               std::vector<std::string> candidates) {
-  if (!pending_candidates_.has_value() || pending_candidates_->id != id) {
-    return;  // not waited for (any more)
-  }
-  const PendingCandidates pending = *std::move(pending_candidates_);
-  pending_candidates_.reset();
-  if (pending.block >= blocks_.size() ||
-      blocks_[pending.block].reading != pending.reading) {
-    return;  // the block changed meanwhile
-  }
-  Span& block = blocks_[pending.block];
-  if (candidates.empty()) candidates.push_back(block.reading);
+  if (!menu_.has_value() || menu_->id != id) return;  // not waited for
+  const Span& block = blocks_[focus_];
   // `value` the `index`th candidate (moved there if listed).
   auto put = [&candidates](const std::string& value, size_t index) {
     std::erase(candidates, value);
     candidates.insert(candidates.begin() + std::min(index, candidates.size()),
                       value);
   };
-  if (pending.shown.has_value()) put(*pending.shown, 0);
-  if (!pending.choose) {
-    // Fixing the block left as its reading: its best candidate.
-    block.display = candidates.front();
-    block.origin = Origin::kUser;
-    return;
-  }
-  if (phase_ != Phase::kChoosing || focus_ != pending.block) return;
-  if (!pending.from_cutting) {
-    // What is shown is the first candidate, as with Space under live
-    // conversion (EngineConverter::PredictForLiveConversion), even if the
-    // conversion did not find it; the cycle goes on from it. A voice
-    // block's text as recognized is the second (one Space goes back to it,
-    // voice_segments.md §5 ⑤).
-    put(block.display, 0);
-    if (!pending.asr.empty() && pending.asr != block.display) {
-      put(pending.asr, 1);
-    }
-  }
-  candidates_ = std::move(candidates);
-  const int size = static_cast<int>(candidates_.size());
-  if (pending.from_cutting) {
-    candidate_ = pending.direction > 0 ? 0 : size - 1;
-  } else {
-    candidate_ = ((pending.direction) % size + size) % size;
-  }
-  block.display = candidates_[candidate_];
+  // What is shown is the first candidate, as with Space under live
+  // conversion (EngineConverter::PredictForLiveConversion), even if the
+  // conversion did not find it; the cycle goes on from it. A voice block's
+  // text as recognized is the second (one Space goes back to it,
+  // voice_segments.md §5 ⑤).
+  put(block.display, 0);
+  if (!block.asr.empty() && block.asr != block.display) put(block.asr, 1);
+  menu_->candidates = std::move(candidates);
+  const int size = static_cast<int>(menu_->candidates.size());
+  Put((menu_->direction % size + size) % size);
+}
+
+void LiveEditor::Put(const int index) {
+  menu_->index = index;
+  Span& block = blocks_[focus_];
+  block.display = menu_->candidates[index];
   block.origin = Origin::kUser;
+  block.interim = block.alone = false;
+  block.writer.clear();
+  block.applied.clear();
   // The rest not converted yet: asked for after the chosen one.
-  if (HasInterimRest()) ConvertRest();
-}
-void LiveEditor::FillFromReference() {
-  if (reference_.empty() || JoinReadings(reference_) != Reading()) return;
-  std::vector<Span> spans = reference_;
-  for (Span& span : spans) {
-    // Another context; but a voice block is as it was.
-    if (!IsVoice(span)) span.interim = true;
-  }
-  ReplaceInterimWith(SliceRest(spans, JoinReadings(blocks_, focus_ + 1)));
-}
-
-void LiveEditor::UpdateReference(const std::vector<Span>& rest) {
-  const std::string reading = Reading();
-  if (JoinReadings(reference_) != reading) {
-    reference_ = {{reading, reading, Origin::kMachine, true}};
-  }
-  // The reference's spans that end before the rest, then the rest.
-  const size_t rest_start = Len(reading) - Len(JoinReadings(rest));
-  std::vector<Span> updated;
-  size_t pos = 0;
-  for (const Span& span : reference_) {
-    const size_t length = Len(span.reading);
-    if (pos + length <= rest_start) {
-      updated.push_back(span);
-    } else if (pos < rest_start) {
-      const std::string part = Sub(span.reading, 0, rest_start - pos);
-      updated.push_back({part, part, Origin::kMachine, true});
-    }
-    pos += length;
-  }
-  updated.insert(updated.end(), rest.begin(), rest.end());
-  reference_ = std::move(updated);
-}
-
-namespace {
-
-// To cutting `focus`: the block is shown as its reading.
-void ShowAsReading(Span& block) {
-  block.display = block.reading;
-  block.origin = Origin::kMachine;
-  block.asr.clear();
-}
-
-}  // namespace
-
-bool LiveEditor::MoveCut(const int direction, const bool repeat) {
-  if (!active() || blocks_.empty()) return false;
-  if (phase_ == Phase::kReviewing) focus_ = 0;
-  if (phase_ != Phase::kCutting) {
-    phase_ = Phase::kCutting;
-    ShowAsReading(blocks_[focus_]);
-    candidates_.clear();
-    candidate_ = -1;
-  }
-  Span& block = blocks_[focus_];
-  const std::vector<Span> old_rest(blocks_.begin() + focus_ + 1,
-                                   blocks_.end());
-  std::string rest = JoinReadings(old_rest);
-  if (direction < 0) {
-    if (!block.reading.empty()) {
-      const size_t length = Len(block.reading);
-      rest = From(block.reading, length - 1) + rest;
-      block.reading = Sub(block.reading, 0, length - 1);
-    } else if (repeat) {
-      return true;  // stays at the start while held
-    } else {
-      block.reading += rest;  // wraps around to the end
-      rest.clear();
-    }
-  } else {
-    if (!rest.empty()) {
-      block.reading += Sub(rest, 0, 1);
-      rest = From(rest, 1);
-    } else if (repeat) {
-      return true;  // stays at the end while held
-    } else {
-      rest = block.reading;  // wraps around to the start
-      block.reading.clear();
+  for (const Span& b : blocks_) {
+    if (b.interim) {
+      AskNext();
+      return;
     }
   }
-  block.display = block.reading;
-  std::vector<Span> sliced = SliceRest(old_rest, rest);
-  blocks_.resize(focus_ + 1);
-  blocks_.insert(blocks_.end(), sliced.begin(), sliced.end());
-  ConvertRest();
-  return true;
-}
-
-bool LiveEditor::CutToStart() {
-  if (!active() || blocks_.empty()) return false;
-  MoveCut(-1, /*repeat=*/true);  // into cutting
-  Span& block = blocks_[focus_];
-  if (block.reading.empty()) return true;
-  const std::vector<Span> old_rest(blocks_.begin() + focus_ + 1,
-                                   blocks_.end());
-  const std::string rest = block.reading + JoinReadings(old_rest);
-  block.reading.clear();
-  block.display.clear();
-  std::vector<Span> sliced = SliceRest(old_rest, rest);
-  blocks_.resize(focus_ + 1);
-  blocks_.insert(blocks_.end(), sliced.begin(), sliced.end());
-  ConvertRest();
-  return true;
-}
-
-bool LiveEditor::CutToEnd() {
-  if (!active() || blocks_.empty()) return false;
-  MoveCut(+1, /*repeat=*/true);  // into cutting
-  Span& block = blocks_[focus_];
-  block.reading += JoinReadings(blocks_, focus_ + 1);
-  block.display = block.reading;
-  blocks_.resize(focus_ + 1);
-  return true;
-}
-
-void LiveEditor::FixFocused() {
-  if (phase_ == Phase::kCutting && !blocks_[focus_].reading.empty()) {
-    // Left as its reading: fixed (with its best candidate when it comes).
-    blocks_[focus_].origin = Origin::kUser;
-    AskCandidates(/*choose=*/false, 1);
-  }
-}
-bool LiveEditor::MoveBlock(const int direction, const bool repeat) {
-  if (!active() || blocks_.empty()) return false;
-  if (phase_ == Phase::kReviewing) {
-    phase_ = Phase::kMoving;
-    focus_ = 0;
-    return true;
-  }
-  const bool leaving_cut = phase_ == Phase::kCutting;
-  FixFocused();
-  const int last = static_cast<int>(blocks_.size()) - 1;
-  if (leaving_cut && blocks_[focus_].reading.empty()) {
-    // The empty block before the rest: gone.
-    blocks_.erase(blocks_.begin() + focus_);
-    const int size = static_cast<int>(blocks_.size());
-    if (direction < 0) {
-      if (focus_ > 0) {
-        --focus_;
-      } else if (!repeat) {
-        focus_ = size - 1;  // wraps around to the last
-      }
-    }
-    if (focus_ >= size) focus_ = size - 1;
-  } else if (direction > 0 && focus_ == last) {
-    if (!repeat) focus_ = 0;  // wraps around to the first, a repeat stops
-  } else if (direction < 0 && focus_ == 0) {
-    if (!repeat) focus_ = last;  // wraps around to the last, a repeat stops
-  } else {
-    focus_ += direction > 0 ? 1 : -1;
-  }
-  phase_ = Phase::kMoving;
-  candidates_.clear();
-  candidate_ = -1;
-  return true;
-}
-
-bool LiveEditor::Convert(const int direction) {
-  if (!active() || blocks_.empty()) return false;
-  if (phase_ == Phase::kReviewing) focus_ = 0;
-  Span& block = blocks_[focus_];
-  if (block.reading.empty()) return false;  // nothing before the cut
-  if (phase_ != Phase::kChoosing || candidates_.empty()) {
-    // The candidates are asked for; they come before the next event.
-    AskCandidates(/*choose=*/true, direction);
-    phase_ = Phase::kChoosing;
-    return true;
-  }
-  const int size = static_cast<int>(candidates_.size());
-  candidate_ = ((candidate_ + direction) % size + size) % size;
-  block.display = candidates_[candidate_];
-  block.origin = Origin::kUser;
-  if (HasInterimRest()) ConvertRest();
-  return true;
 }
 
 bool LiveEditor::Choose(const size_t index) {
-  if (phase_ != Phase::kChoosing || index >= candidates_.size()) {
-    return false;
-  }
-  Span& block = blocks_[focus_];
-  candidate_ = static_cast<int>(index);
-  block.display = candidates_[candidate_];
-  block.origin = Origin::kUser;
-  if (HasInterimRest()) ConvertRest();
+  if (!menu_.has_value() || index >= menu_->candidates.size()) return false;
+  Put(static_cast<int>(index));
   return true;
 }
+
 std::optional<size_t> LiveEditor::TransliterationTarget() const {
-  if (!active() || blocks_.empty()) return std::nullopt;
-  const size_t index = phase_ == Phase::kReviewing ? 0 : focus_;
-  if (index >= blocks_.size() || blocks_[index].reading.empty()) {
-    return std::nullopt;
-  }
-  return index;
+  if (state_ == State::kSelecting) return focus_;
+  if (open_.has_value() && !blocks_[*open_].reading.empty()) return open_;
+  return std::nullopt;
 }
 
 bool LiveEditor::ShowTargetAs(std::string text) {
   const std::optional<size_t> target = TransliterationTarget();
   if (!target.has_value() || text.empty()) return false;
-  focus_ = *target;
+  ToSelecting(*target);
+  menu_.reset();
   Span& block = blocks_[focus_];
   block.display = std::move(text);
   block.origin = Origin::kUser;
-  block.interim = false;
+  block.interim = block.alone = false;
   // Nobody of the model's wrote it, and no learned surface did.
   block.writer.clear();
   block.applied.clear();
-  // What was asked for this block (fixing it as it was left) must not come
-  // back over it.
-  pending_candidates_.reset();
-  candidates_.clear();
-  candidate_ = -1;
-  phase_ = Phase::kMoving;
-  if (HasInterimRest()) ConvertRest();
+  AskNext();
   return true;
 }
 
-bool LiveEditor::SetReading(const std::string& reading) {
+// Composing.
+
+bool LiveEditor::ComposeAtEnd() {
   if (!active()) return false;
-  if (reading.empty()) {
-    Cancel();  // nothing left
+  CloseMenu(/*keep=*/true);
+  if (open_.has_value()) return CaretToEnd();
+  state_ = State::kComposing;
+  return true;
+}
+
+bool LiveEditor::Return() {
+  if (state_ != State::kSelecting) return false;
+  CloseMenu(/*keep=*/false);
+  state_ = State::kComposing;
+  typed_ = resized_ = false;
+  held_ = true;
+  return true;
+}
+
+bool LiveEditor::OpenAtEdge() {
+  if (state_ != State::kSelecting) return false;
+  menu_.reset();
+  ShowAsReading(blocks_[focus_]);
+  state_ = State::kComposing;
+  open_ = focus_;
+  typed_ = held_ = resized_ = false;
+  return true;
+}
+
+bool LiveEditor::CaretToStart() {
+  if (!active()) return false;
+  if (open_ == 0 && blocks_[0].reading.empty()) return true;
+  CloseMenu(/*keep=*/true);
+  bool gone = false;
+  if (open_.has_value()) CloseOpen(&gone);
+  if (blocks_.empty()) {
+    Cancel();
     return false;
   }
-  // The reference where the reading ends the same.
-  reference_ = SliceRest(reference_, reading);
-  if (phase_ == Phase::kReviewing) focus_ = 0;
-  if (phase_ != Phase::kCutting) {
-    phase_ = Phase::kCutting;
-    ShowAsReading(blocks_[focus_]);
-    candidates_.clear();
-    candidate_ = -1;
+  blocks_.insert(blocks_.begin(), Span());
+  open_ = 0;
+  state_ = State::kComposing;
+  typed_ = held_ = resized_ = false;
+  AskNext();
+  return true;
+}
+
+bool LiveEditor::CaretToEnd() {
+  if (state_ != State::kComposing) return false;
+  if (!open_.has_value()) return true;
+  bool gone = false;
+  CloseOpen(&gone);
+  if (blocks_.empty()) {
+    Cancel();
+    return false;
   }
+  typed_ = false;
+  AskNext();
+  return true;
+}
+
+void LiveEditor::EditOriginalTo(const std::string& reading) {
   const std::vector<std::string> old_chars =
       Util::SplitStringToUtf8Chars(Reading());
   const std::vector<std::string> new_chars =
@@ -691,60 +952,100 @@ bool LiveEditor::SetReading(const std::string& reading) {
   }
   EditOriginal(prefix, old_chars.size() - suffix,
                Sub(reading, prefix, new_chars.size() - suffix - prefix));
-  const size_t cut = CutPosition();
-  const size_t old_end = old_chars.size() - suffix;  // of the changed part
-  const bool insertion = old_end == prefix;
-  if (prefix >= cut && !(insertion && prefix == cut)) {
-    // After the cut (a deletion there): the rest.
-    const std::vector<Span> old_rest(blocks_.begin() + focus_ + 1,
-                                     blocks_.end());
-    std::vector<Span> sliced = SliceRest(old_rest, From(reading, cut));
-    blocks_.resize(focus_ + 1);
-    blocks_.insert(blocks_.end(), sliced.begin(), sliced.end());
-      ConvertRest();
+}
+
+bool LiveEditor::SetReading(const std::string& reading, const size_t caret,
+                            const size_t pending) {
+  if (state_ != State::kComposing) return false;
+  if (reading.empty()) {
+    Cancel();  // nothing left
+    return false;
+  }
+  if (reading == Reading() && pending == pending_) return true;
+  EditOriginalTo(reading);
+  held_ = false;
+  if (!open_.has_value()) {
+    // At the end: the blocks before the change stay.
+    if (pending_ > 0) blocks_.pop_back();
+    pending_ = 0;
+    const size_t length = Len(reading);
+    const size_t typed_end = length - std::min(pending, length);
+    size_t covered = 0;
+    size_t keep = 0;
+    while (keep < blocks_.size()) {
+      const std::string& part = blocks_[keep].reading;
+      const size_t end = covered + Len(part);
+      if (end > typed_end || Sub(reading, covered, Len(part)) != part) break;
+      covered = end;
+      ++keep;
+    }
+    blocks_.resize(keep);
+    if (covered < typed_end) {
+      const std::string added = Sub(reading, covered, typed_end - covered);
+      if (!blocks_.empty() && blocks_.back().interim &&
+          !blocks_.back().alone && blocks_.back().origin == Origin::kMachine &&
+          blocks_.back().display == blocks_.back().reading) {
+        blocks_.back().reading += added;
+        blocks_.back().display += added;
+      } else {
+        blocks_.push_back({added, added, Origin::kMachine, /*interim=*/true});
+      }
+    }
+    if (typed_end < length) {
+      const std::string romaji = From(reading, typed_end);
+      blocks_.push_back({romaji, romaji, Origin::kMachine, /*interim=*/true});
+      pending_ = length - typed_end;
+    }
+    typed_ = true;
+    AskNext();
     return true;
   }
-  // At or before the cut: the block being cut takes the change, with the
-  // blocks it reaches back into.
-  size_t first = focus_;
-  size_t start = cut - Len(blocks_[focus_].reading);
-  while (first > 0 && prefix < start) {
+  // In the open block, which takes the blocks the change reaches back into.
+  size_t first = *open_;
+  size_t start = StartOf(first);
+  while (first > 0 && caret < start) {
     --first;
     start -= Len(blocks_[first].reading);
   }
-  const int delta =
-      static_cast<int>(new_chars.size()) - static_cast<int>(old_chars.size());
-  // The cut moves with the change; a change reaching past it takes the
-  // block up to the change's end.
-  std::vector<Span> rest(blocks_.begin() + focus_ + 1, blocks_.end());
-  size_t new_cut = static_cast<size_t>(static_cast<int>(cut) + delta);
-  if (old_end > cut) {
-    new_cut = static_cast<size_t>(static_cast<int>(old_end) + delta);
-    rest = SliceRest(rest, From(reading, new_cut));
-  }
+  const std::vector<Span> old_rest(blocks_.begin() + *open_ + 1,
+                                   blocks_.end());
+  std::vector<Span> rest;
+  if (caret < Len(reading)) rest = SliceRest(old_rest, From(reading, caret));
   Span block;
-  block.reading = Sub(reading, start, new_cut - start);
+  block.reading = Sub(reading, start, caret - start);
   block.display = block.reading;
+  pending_ = 0;
   blocks_.resize(first);
   blocks_.push_back(std::move(block));
   blocks_.insert(blocks_.end(), rest.begin(), rest.end());
-  focus_ = first;
-  // Everything before the cut deleted: the cut stays at the start (a held
-  // Backspace stops there instead of going on from the other end).
-  ConvertRest();
+  open_ = first;
+  AskNext();
   return true;
 }
 
+bool LiveEditor::Append(std::vector<Span> spans) {
+  if (!active()) return false;
+  CloseMenu(/*keep=*/true);
+  if (open_.has_value() && !CaretToEnd()) return false;
+  state_ = State::kComposing;
+  if (pending_ > 0) blocks_.back().interim = false;  // as it was left
+  pending_ = 0;
+  resized_ = held_ = false;
+  for (Span& span : spans) {
+    original_.push_back(span);
+    blocks_.push_back(std::move(span));
+  }
+  typed_ = true;
+  AskNext();
+  return true;
+}
+
+// Committing.
+
 LiveEditor::Committed LiveEditor::Commit() {
   if (!active()) return {};
-  size_t end = focus_ + 1;  // blocks [0, end) are committed
-  if (phase_ == Phase::kReviewing) {
-    end = blocks_.size();
-  } else if (phase_ == Phase::kCutting && blocks_[focus_].reading.empty()) {
-    // The cut before a block: what is before it; at the very start, all.
-    end = focus_ == 0 ? blocks_.size() : focus_;
-  }
-  return CommitBlocks(end);
+  return CommitBlocks(state_ == State::kSelecting ? focus_ + 1
+                                                  : blocks_.size());
 }
 
 LiveEditor::Committed LiveEditor::CommitAll() {
@@ -752,46 +1053,49 @@ LiveEditor::Committed LiveEditor::CommitAll() {
   return CommitBlocks(blocks_.size());
 }
 
+LiveEditor::Committed LiveEditor::CommitFirst(const size_t count) {
+  if (!at_end() || count == 0 || count >= blocks_.size()) return {};
+  const std::vector<Asked> asked = asked_;
+  const bool typed = typed_;
+  Committed committed = CommitBlocks(count);
+  // Still composing: what was asked for after it still comes.
+  for (const Asked& a : asked) {
+    if (a.start < committed.reading_chars) continue;
+    asked_.push_back(a);
+    asked_.back().start -= committed.reading_chars;
+  }
+  typed_ = typed;
+  held_ = false;
+  AskNext();
+  return committed;
+}
+
 LiveEditor::Committed LiveEditor::CommitBlocks(const size_t end) {
   Committed committed;
   for (size_t i = 0; i < end; ++i) {
     committed.text += blocks_[i].display;
     committed.reading_chars += Len(blocks_[i].reading);
-    committed.blocks.push_back(blocks_[i]);
+    if (!blocks_[i].reading.empty()) committed.blocks.push_back(blocks_[i]);
   }
-  for (size_t i = end; i < blocks_.size(); ++i) {
-    if (blocks_[i].reading.empty()) continue;
-    committed.following = blocks_[i].reading;
-    break;
-  }
+  if (end < blocks_.size()) committed.following = blocks_[end].reading;
   committed.original = original_;
   committed.original_offset = original_committed_;
+  if (end >= blocks_.size()) {
+    Cancel();
+    return committed;
+  }
   original_committed_ += committed.reading_chars;
   left_ += committed.text;
   blocks_.erase(blocks_.begin(), blocks_.begin() + end);
-  reference_ = SliceRest(reference_, JoinReadings(blocks_));
-  std::erase_if(blocks_, [](const Span& b) { return b.reading.empty(); });
-  candidates_.clear();
-  candidate_ = -1;
+  reference_ = blocks_;
+  menu_.reset();
   focus_ = 0;
-  phase_ = blocks_.empty() ? Phase::kNone : Phase::kReviewing;
-  return committed;
-}
-
-void LiveEditor::Cancel() {
-  phase_ = Phase::kNone;
-  blocks_.clear();
-  original_.clear();
-  original_committed_ = 0;
-  reference_.clear();
-  candidates_.clear();
-  candidate_ = -1;
-  focus_ = 0;
-  // Nothing waited for any more (results that still come are dropped).
+  state_ = State::kComposing;
+  typed_ = resized_ = false;
+  held_ = true;  // seen: the next Enter commits it as it is
   requests_.clear();
-  pending_candidates_.reset();
-  display_id_ = 0;
-  display_reading_.clear();
+  asked_.clear();
+  return committed;
 }
 
 void LiveEditor::EditOriginal(const size_t begin, const size_t end,
@@ -832,114 +1136,22 @@ void LiveEditor::EditOriginal(const size_t begin, const size_t end,
   original_ = std::move(edited);
 }
 
-void LiveEditor::FillOriginal(const std::vector<Span>& spans) {
-  // Where the rest starts in original_'s reading.
-  const size_t rest =
-      original_committed_ + Len(Reading()) - Len(JoinReadings(spans));
-  std::vector<Span> filled;
-  size_t pos = 0;
-  for (Span& span : original_) {
-    const size_t begin = pos;
-    const size_t end = pos + Len(span.reading);
-    pos = end;
-    if (!span.interim || begin < rest) {
-      filled.push_back(std::move(span));
-      continue;
-    }
-    // The spans of the display that cover exactly its characters.
-    size_t at = rest;
-    size_t k = 0;
-    while (k < spans.size() && at < begin) at += Len(spans[k++].reading);
-    std::vector<Span> covering;
-    if (at == begin) {
-      while (k < spans.size() && at < end) {
-        covering.push_back(spans[k]);
-        at += Len(spans[k++].reading);
-      }
-    }
-    if (covering.empty() || at != end) {
-      filled.push_back(std::move(span));
-      continue;
-    }
-    for (Span& c : covering) {
-      c.interim = false;
-      filled.push_back(std::move(c));
-    }
-  }
-  original_ = std::move(filled);
-}
-
-void LiveEditor::ApproximateInterim(std::vector<Span> spans) {
-  if (!HasInterimRest() || spans.empty()) return;
-  for (Span& span : spans) {
-    // Another context; nothing of it is a voice block.
-    span.interim = true;
-    span.origin = Origin::kMachine;
-    span.asr.clear();
-  }
-  ReplaceInterimWith(SliceRest(spans, JoinReadings(blocks_, focus_ + 1)));
-}
-void LiveEditor::ReplaceInterimWith(const std::vector<Span>& spans) {
-  const size_t rest = focus_ + 1;
-  if (JoinReadings(spans) != JoinReadings(blocks_, rest)) return;
-  // Each interim block by the spans that cover exactly its characters.
-  std::vector<Span> replaced(blocks_.begin(), blocks_.begin() + rest);
-  size_t s = 0, s_pos = 0;  // the next span and where it starts
-  size_t pos = 0;
-  for (size_t i = rest; i < blocks_.size(); ++i) {
-    const size_t begin = pos;
-    const size_t end = pos + Len(blocks_[i].reading);
-    pos = end;
-    while (s < spans.size() && s_pos < begin) {
-      s_pos += Len(spans[s].reading);
-      ++s;
-    }
-    if (!blocks_[i].interim || s_pos != begin) {
-      replaced.push_back(blocks_[i]);
-      continue;
-    }
-    std::vector<Span> covering;
-    size_t t = s, t_pos = s_pos;
-    while (t < spans.size() && t_pos < end) {
-      covering.push_back(spans[t]);
-      t_pos += Len(spans[t].reading);
-      ++t;
-    }
-    if (t_pos != end) {
-      replaced.push_back(blocks_[i]);  // the spans do not fit it
-      continue;
-    }
-    replaced.insert(replaced.end(), covering.begin(), covering.end());
-  }
-  std::vector<Span> tail(replaced.begin() + rest, replaced.end());
-  MergeKana(tail);
-  replaced.resize(rest);
-  replaced.insert(replaced.end(), tail.begin(), tail.end());
-  blocks_ = std::move(replaced);
-}
-
 LiveEditor::View LiveEditor::GetView() const {
   View view;
   size_t pos = 0;
   for (size_t i = 0; i < blocks_.size(); ++i) {
     const Span& block = blocks_[i];
-    const bool focused = i == focus_ && phase_ != Phase::kReviewing;
-    if (focused) {
-      // The cut after the block being cut; the focused block's end.
-      view.cursor = pos + Len(block.display);
-    }
-    if (block.display.empty()) continue;
-    view.segments.push_back({block.display, block.reading, focused});
+    const bool selected = state_ == State::kSelecting && i == focus_;
     pos += Len(block.display);
+    if (selected || open_ == i) view.cursor = pos;
+    if (block.display.empty()) continue;
+    view.segments.push_back({block.display, block.reading, selected});
   }
-  if (phase_ == Phase::kReviewing) view.cursor = pos;
-  if (phase_ == Phase::kChoosing) {
-    view.candidates = candidates_;
-    view.candidate = candidate_;
+  if (at_end()) view.cursor = pos;
+  if (menu_.has_value()) {
+    view.candidates = menu_->candidates;
+    view.candidate = menu_->index;
   }
-  view.show_guide = phase_ == Phase::kCutting || phase_ == Phase::kChoosing ||
-                    phase_ == Phase::kMoving ||
-                    (phase_ == Phase::kReviewing && blocks_.size() > 1);
   return view;
 }
 
@@ -950,20 +1162,30 @@ std::string LiveEditor::CheckInvariants(const std::string& reading) const {
   if (Reading() != reading) {
     return absl::StrCat("R1: reading ", Reading(), " != ", reading);
   }
-  // R6: the focus is a block; the block being cut is shown as its reading;
-  // only it may be empty.
-  if (focus_ >= blocks_.size()) return "R6: focus out of the blocks";
-  for (size_t i = 0; i < blocks_.size(); ++i) {
-    const bool cutting = phase_ == Phase::kCutting && i == focus_;
-    if (blocks_[i].reading.empty() && !cutting) return "R6: an empty block";
-    if (cutting && blocks_[i].display != blocks_[i].reading) {
-      return "R6: the block being cut is not shown as its reading";
+  // R6: a block is selected, or the open one is shown as its reading; only
+  // that may be empty.
+  if (state_ == State::kSelecting) {
+    if (open_.has_value()) return "R6: an open block while selecting";
+    if (focus_ >= blocks_.size()) return "R6: focus out of the blocks";
+    if (menu_.has_value() && !menu_->candidates.empty() &&
+        (menu_->index < 0 ||
+         menu_->index >= static_cast<int>(menu_->candidates.size()) ||
+         menu_->candidates[menu_->index] != blocks_[focus_].display)) {
+      return "R6: the candidate chosen is not shown";
+    }
+  } else {
+    if (menu_.has_value()) return "R6: a menu while composing";
+    if (open_.has_value() &&
+        (*open_ >= blocks_.size() ||
+         blocks_[*open_].display != blocks_[*open_].reading)) {
+      return "R6: the open block is not shown as its reading";
     }
   }
-  if (phase_ == Phase::kChoosing && !pending_candidates_.has_value() &&
-      (candidate_ < 0 || candidate_ >= static_cast<int>(candidates_.size()) ||
-       candidates_[candidate_] != blocks_[focus_].display)) {
-    return "R6: the chosen candidate is not shown";
+  for (size_t i = 0; i < blocks_.size(); ++i) {
+    if (blocks_[i].reading.empty() && open_ != i) return "R6: an empty block";
+    if (!blocks_[i].reading.empty() && blocks_[i].display.empty()) {
+      return "R6: a block showing nothing";
+    }
   }
   return "";
 }

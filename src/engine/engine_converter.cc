@@ -2051,6 +2051,22 @@ std::vector<live::Span> EngineConverter::GetLiveSpans(
   return spans;
 }
 
+std::vector<live::Span> EngineConverter::GetSpokenSpans(
+    const composer::Composer& composer, const size_t start) const {
+  std::vector<live::Span> spans;
+  for (const SpokenUnit& unit : SpokenUnits(composer)) {
+    if (unit.start < start) continue;
+    // A completion is the user's choice, shown as it was accepted.
+    spans.push_back({unit.reading, unit.surface, live::Origin::kUser});
+  }
+  std::vector<SpokenUnit> units = SpokenUnits(composer);
+  std::erase_if(units,
+                [start](const SpokenUnit& unit) { return unit.start < start; });
+  for (SpokenUnit& unit : units) unit.start -= start;
+  MarkSpoken(units, spans);
+  return spans;
+}
+
 std::string EngineConverter::GetPredictionReading() const {
   if (!CheckState(PREDICTION) || segments_.conversion_segments_size() != 1) {
     return "";
@@ -2148,6 +2164,15 @@ std::optional<std::vector<live::Span>> EngineConverter::Peek(
     const std::string& left, const std::string& reading,
     const std::vector<live::FixedSpan>& fixed) {
   return LiveSpans(left, reading, /*start=*/false, fixed);
+}
+
+std::string EngineConverter::Quick(const std::string& left,
+                                   const std::string& reading) {
+  std::string value;
+  for (const live::Span& span : MozcAround(left, reading, {})) {
+    value += span.display;
+  }
+  return value;
 }
 
 std::vector<std::string> EngineConverter::Candidates(

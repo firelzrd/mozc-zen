@@ -257,23 +257,39 @@
     </message>
     <message>
         <source>MoveCutLeft</source>
-        <translation>区切りを左に移動</translation>
+        <translation>文節を縮める（入力中も）</translation>
     </message>
     <message>
         <source>MoveCutRight</source>
-        <translation>区切りを右に移動</translation>
+        <translation>文節を伸ばす（入力中も）</translation>
     </message>
     <message>
         <source>MoveBlockLeft</source>
-        <translation>前のブロックへ移動</translation>
+        <translation>前の文節を選択</translation>
     </message>
     <message>
         <source>MoveBlockRight</source>
-        <translation>次のブロックへ移動（今のブロックを確定）</translation>
+        <translation>次の文節を選択</translation>
     </message>
     <message>
         <source>CommitReading</source>
         <translation>読みのまま確定</translation>
+    </message>
+    <message>
+        <source>MenuNextOrExpand</source>
+        <translation>次候補／文節を伸ばす</translation>
+    </message>
+    <message>
+        <source>MenuPrevOrShrink</source>
+        <translation>前候補／文節を縮める</translation>
+    </message>
+    <message>
+        <source>BlockBackspace</source>
+        <translation>文節の右端の前の文字を削除</translation>
+    </message>
+    <message>
+        <source>BlockDelete</source>
+        <translation>文節の右端の後ろの文字を削除</translation>
     </message>
 </context>
 </TS>

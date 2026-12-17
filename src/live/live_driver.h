@@ -34,7 +34,8 @@
 // The live editor's driver: runs the conversions the editor asks for
 // (live_editor.h) with a ConversionProvider, and decides when.
 //
-// Candidates are got at once (the editor waits for them). A display is
+// Candidates are got at once (the editor waits for them), and so is a quick
+// conversion of a block to be converted by itself. A display is
 // asked for at once, and given to the editor when the provider has it
 // (now, or after a background update). While a key repeats and a display
 // is on its way, a newer one is not asked for: the latest waits and is
@@ -68,6 +69,10 @@ class ConversionProvider {
   virtual std::optional<std::vector<Span>> Peek(
       const std::string& left, const std::string& reading,
       const std::vector<FixedSpan>& fixed) = 0;
+  // A conversion of one block to show while its display is decoded: at once,
+  // without the model.
+  virtual std::string Quick(const std::string& left,
+                            const std::string& reading) = 0;
   // The candidates for one block, best first (may wait); with
   // `words_first`, the user dictionary's words of the reading before the
   // others.

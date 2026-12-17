@@ -59,6 +59,10 @@ void LiveDriver::Run(const bool repeating) {
                                               request.words_first));
         continue;
       }
+      if (request.kind == Request::kBlock) {
+        editor_->OnQuick(request.id,
+                         provider_->Quick(request.left, request.reading));
+      }
       if (repeating && !asked_.empty()) {
         waiting_ = std::move(request);  // asked for when the one asked comes
         continue;

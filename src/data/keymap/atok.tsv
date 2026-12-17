@@ -61,7 +61,7 @@ Conversion	Ctrl Shift Left	SegmentWidthShrink
 Conversion	Ctrl Shift Right	SegmentWidthExpand
 Conversion	Ctrl Space	ConvertNext
 Conversion	Ctrl u	ConvertToHiragana
-Conversion	Down	CommitOnlyFirstSegment
+Conversion	Down	MenuNextOrExpand
 Conversion	Eisu	ToggleAlphanumericMode
 Conversion	Enter	Commit
 Conversion	ESC	Cancel
@@ -81,6 +81,8 @@ Conversion	Left	SegmentWidthShrink
 Conversion	OFF	CancelAndIMEOff
 Conversion	ON	IMEOn
 Conversion	Right	SegmentWidthExpand
+Conversion	Shift Backspace	BlockBackspace
+Conversion	Shift Delete	BlockDelete
 Conversion	Shift Henkan	ConvertPrevPage
 Conversion	Shift Left	SegmentFocusLeft
 Conversion	Shift Right	SegmentFocusRight
@@ -88,7 +90,7 @@ Conversion	Shift Space	ConvertNext
 Conversion	Shift Tab	ConvertPrev
 Conversion	Space	ConvertNext
 Conversion	Tab	PredictAndConvert
-Conversion	Up	ConvertPrev
+Conversion	Up	MenuPrevOrShrink
 Conversion	VirtualLeft	SegmentWidthShrink
 Conversion	VirtualRight	SegmentWidthExpand
 Conversion	VirtualEnter	CommitOnlyFirstSegment
