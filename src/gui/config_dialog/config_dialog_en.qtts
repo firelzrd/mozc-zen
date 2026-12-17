@@ -735,10 +735,6 @@
         <translation>Enter commits up to the current segment</translation>
     </message>
     <message>
-        <source>Show the cut-point cancel key</source>
-        <translation>Show the cut-point cancel key</translation>
-    </message>
-    <message>
         <source>Completion confidence threshold:</source>
         <translation>Completion confidence threshold:</translation>
     </message>

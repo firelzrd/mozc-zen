@@ -414,8 +414,6 @@ bool MozcResponseParser::ParseResponse(const mozc::commands::Output& response,
     ParseResult(result, ic);
   }
 
-  mozc_state->SetLiveGuide(response.live_guide());
-
   // First, determine the cursor position.
   mozc_state->ClearPeek();
   if (response.has_preedit()) {

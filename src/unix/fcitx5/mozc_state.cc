@@ -735,10 +735,6 @@ void MozcState::DrawAll() {
     aux += aux_;
     aux += "]";
   }
-  if (!live_guide_.empty() && engine_->zenConfig().cut_guide()) {
-    if (!aux.empty()) aux += " ";
-    aux += live_guide_;
-  }
   if (!completion_value_.empty()) {
     // Hold Tab to accept.
     if (!aux.empty()) aux += " ";

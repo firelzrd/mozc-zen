@@ -93,8 +93,6 @@ class MozcState : public InputContextProperty {
   // candidate window). If the string is empty (""), hides the message
   // currently being displayed.
   void SetAuxString(const std::string& str);
-  // Live conversion: the keys for the cut point (empty: not placed).
-  void SetLiveGuide(std::string guide) { live_guide_ = std::move(guide); }
   // The candidate window shown was opened with Space (conversion or the
   // whole-sentence predictions; not the suggestions shown while typing):
   // holding the voice key goes through the candidates.
@@ -238,7 +236,6 @@ class MozcState : public InputContextProperty {
   // Callbacks check it on the event loop: the state may be gone by then.
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
   std::string aux_;  // error tooltip, or candidate window title.
-  std::string live_guide_;
   std::string url_;  // URL to be opened by a browser.
   std::string description_;
   std::string title_;

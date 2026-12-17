@@ -758,10 +758,6 @@
         <translation>Enter で今いる文節まで確定する</translation>
     </message>
     <message>
-        <source>Show the cut-point cancel key</source>
-        <translation>区切り取り消しのキーを案内</translation>
-    </message>
-    <message>
         <source>Completion confidence threshold:</source>
         <translation>補完に必要な確信度:</translation>
     </message>

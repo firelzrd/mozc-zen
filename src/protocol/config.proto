@@ -401,9 +401,7 @@ message Config {
     // finished sentences before the last two are committed by themselves.
     optional bool auto_commit = 14 [default = true];
     optional int32 auto_commit_chars = 15 [default = 40];
-    // Live conversion: while the cut point is placed, the key that cancels
-    // it is shown ("Esc 解除").
-    optional bool cut_guide = 16 [default = true];
+    reserved 16;  // was cut_guide
     // Henkan turns the IME on and Muhenkan off, over any keymap (its style
     // or a custom one): the overlay keymap, always applied.
     optional bool henkan_muhenkan_on_off = 17 [default = true];

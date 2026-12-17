@@ -1510,9 +1510,7 @@ message Output {
   }
   optional VersionInfo server_version = 26;
 
-  // Mozc Zen, live conversion: while the cut point is placed, how to leave
-  // it ("Esc 解除"), for the frontend to show.
-  optional string live_guide = 100;
+  reserved 100;  // was live_guide
   // Mozc Zen: what is shown may change when a background conversion ends;
   // a frontend that is not called back (the server's clients) sends
   // REFRESH_SUGGESTION after this many milliseconds.

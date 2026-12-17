@@ -218,7 +218,6 @@ int main(int argc, char** argv) {
         if (out.has_result()) {
           std::cout << " committed=[" << out.result().value() << "]";
         }
-        if (out.has_live_guide()) std::cout << " guide=[" << out.live_guide() << "]";
         std::cout << "\n";
       }
       if (absl::GetFlag(FLAGS_async) && absl::GetFlag(FLAGS_key_interval_ms)) {
