@@ -1014,6 +1014,16 @@ bool Session::SendKeyConversionState(commands::Command* command) {
     case keymap::ConversionState::SEGMENT_WIDTH_SHRINK:
       return SegmentWidthShrink(command);
 
+    case keymap::ConversionState::FOCUS_FIRST_BLOCK:
+    case keymap::ConversionState::FOCUS_LAST_BLOCK: {
+      const bool first =
+          key_command == keymap::ConversionState::FOCUS_FIRST_BLOCK;
+      if (IsLiveConversion()) {
+        return live().EnterFocusEdge(command, first ? -1 : +1);
+      }
+      return first ? SegmentFocusLeftEdge(command) : SegmentFocusLast(command);
+    }
+
     case keymap::ConversionState::BLOCK_BACKSPACE:
     case keymap::ConversionState::BLOCK_DELETE:
       // Under live conversion the last block of what is chosen is the one

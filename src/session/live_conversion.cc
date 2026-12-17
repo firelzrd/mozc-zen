@@ -99,6 +99,18 @@ int ResizeDirection(const ConversionCommand command) {
   }
 }
 
+// -1 (the first block), +1 (the last), or 0 for another command.
+int FocusEdge(const ConversionCommand command) {
+  switch (command) {
+    case keymap::ConversionState::FOCUS_FIRST_BLOCK:
+      return -1;
+    case keymap::ConversionState::FOCUS_LAST_BLOCK:
+      return +1;
+    default:
+      return 0;
+  }
+}
+
 // Composing, Up and Down resize as Shift+Right and Left do (selecting, they
 // choose when the menu is open).
 int ComposingResizeDirection(const ConversionCommand command) {
@@ -215,6 +227,14 @@ bool LiveConversion::EnterAtStart(commands::Command* command) {
   return true;
 }
 
+bool LiveConversion::EnterFocusEdge(commands::Command* command,
+                                    const int edge) {
+  if (!Start()) return false;
+  edge < 0 ? editor_->FocusFirst() : editor_->FocusLast();
+  Finish(command);
+  return true;
+}
+
 bool LiveConversion::EnterAtEnd(commands::Command* command) {
   if (!Start()) return false;
   editor_->ComposeAtEnd();
@@ -243,6 +263,9 @@ bool LiveConversion::FromComposing(commands::Command* command) {
   if (const int direction = ComposingResizeDirection(conversion);
       direction != 0) {
     return EnterResize(command, direction);
+  }
+  if (const int edge = FocusEdge(conversion); edge != 0) {
+    return EnterFocusEdge(command, edge);
   }
   // With no block selected, as without Shift.
   if (conversion == keymap::ConversionState::BLOCK_BACKSPACE) {
@@ -644,6 +667,11 @@ bool LiveConversion::HandleKey(commands::Command* command) {
   }
   if (const int direction = FocusDirection(conversion); direction != 0) {
     editor_->MoveFocus(direction, key.is_auto_repeat());
+    Finish(command);
+    return true;
+  }
+  if (const int edge = FocusEdge(conversion); edge != 0) {
+    edge < 0 ? editor_->FocusFirst() : editor_->FocusLast();
     Finish(command);
     return true;
   }

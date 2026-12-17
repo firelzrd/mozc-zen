@@ -72,6 +72,9 @@ class LiveConversion {
   bool EnterResize(commands::Command* command, int direction);
   bool EnterAtStart(commands::Command* command);
   bool EnterAtEnd(commands::Command* command);
+  // The first (`edge` < 0) or the last block selected (FocusFirstBlock /
+  // FocusLastBlock).
+  bool EnterFocusEdge(commands::Command* command, int edge);
   // A key the conversion keymap binds to a segment command, while composing
   // without the editor.
   bool FromComposing(commands::Command* command);

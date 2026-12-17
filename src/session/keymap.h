@@ -225,6 +225,11 @@ struct ConversionState {
     // block, the caret there (without live conversion, as Cancel).
     BLOCK_BACKSPACE,
     BLOCK_DELETE,
+    // Selects the first / last block, also from composing (Home and End,
+    // SegmentFocusFirst / Last, compose at the start / end under live
+    // conversion; without it, as those).
+    FOCUS_FIRST_BLOCK,
+    FOCUS_LAST_BLOCK,
   };
 };
 

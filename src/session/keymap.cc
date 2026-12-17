@@ -756,6 +756,9 @@ void KeyMapManager::InitCommandData() {
                             ConversionState::MENU_PREV_OR_EXPAND);
   RegisterConversionCommand("BlockBackspace", ConversionState::BLOCK_BACKSPACE);
   RegisterConversionCommand("BlockDelete", ConversionState::BLOCK_DELETE);
+  RegisterConversionCommand("FocusFirstBlock",
+                            ConversionState::FOCUS_FIRST_BLOCK);
+  RegisterConversionCommand("FocusLastBlock", ConversionState::FOCUS_LAST_BLOCK);
   RegisterConversionCommand("CommitOnlyFirstSegment",
                             ConversionState::COMMIT_SEGMENT);
   RegisterConversionCommand("ConvertToHiragana",

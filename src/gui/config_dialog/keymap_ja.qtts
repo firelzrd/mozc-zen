@@ -201,11 +201,11 @@
     </message>
     <message>
         <source>SegmentFocusFirst</source>
-        <translation>文節を左端に移動</translation>
+        <translation>文節を左端に移動（ライブ変換では先頭で入力）</translation>
     </message>
     <message>
         <source>SegmentFocusLast</source>
-        <translation>文節を右端に移動</translation>
+        <translation>文節を右端に移動（ライブ変換では文末で入力）</translation>
     </message>
     <message>
         <source>SegmentFocusLeft</source>
@@ -290,6 +290,14 @@
     <message>
         <source>BlockDelete</source>
         <translation>文節の右端の後ろの文字を削除</translation>
+    </message>
+    <message>
+        <source>FocusFirstBlock</source>
+        <translation>最初の文節を選ぶ</translation>
+    </message>
+    <message>
+        <source>FocusLastBlock</source>
+        <translation>最後の文節を選ぶ</translation>
     </message>
 </context>
 </TS>

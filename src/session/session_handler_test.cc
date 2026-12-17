@@ -1198,6 +1198,100 @@ TEST_F(SessionHandlerTest, ThePeekWhileSelectingIsTheReading) {
   }
 }
 
+// Mozc Zen: FocusFirstBlock / FocusLastBlock select the first / last block
+// (what Home and End did before they composed at the start / end), from
+// composing, from a selected block and from the candidates of Space.
+TEST_F(SessionHandlerTest, FocusFirstAndLastBlock) {
+  SessionHandler handler(CreateMockDataEngine());
+  uint64_t id = 0;
+  ASSERT_TRUE(CreateSession(handler, &id));
+
+  commands::Command request;
+  request.mutable_input()->set_id(id);
+  request.mutable_input()->set_type(commands::Input::SET_REQUEST);
+  request.mutable_input()->mutable_request()->set_enable_live_conversion(true);
+  ASSERT_TRUE(handler.EvalCommand(&request));
+  {
+    config::Config config = config::ConfigHandler::GetCopiedConfig();
+    config.set_session_keymap(config::Config::CUSTOM);
+    config.set_custom_keymap_table(
+        "status\tkey\tcommand\n"
+        "DirectInput\tON\tIMEOn\n"
+        "Precomposition\tASCII\tInsertCharacter\n"
+        "Composition\tASCII\tInsertCharacter\n"
+        "Composition\tSpace\tConvert\n"
+        "Conversion\tASCII\tInsertCharacter\n"
+        "Conversion\tRight\tSegmentFocusRight\n"
+        "Conversion\tHome\tSegmentFocusFirst\n"
+        "Conversion\tCtrl Home\tFocusFirstBlock\n"
+        "Conversion\tCtrl End\tFocusLastBlock\n");
+    commands::Command command;
+    command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+    *command.mutable_input()->mutable_config() = config;
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  }
+
+  auto send_key = [&](const commands::KeyEvent& key) {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SEND_KEY);
+    *command.mutable_input()->mutable_key() = key;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    return command.output();
+  };
+  auto special = [&](const commands::KeyEvent::SpecialKey special_key,
+                     const bool ctrl = false) {
+    commands::KeyEvent key;
+    key.set_special_key(special_key);
+    if (ctrl) key.add_modifier_keys(commands::KeyEvent::CTRL);
+    return send_key(key);
+  };
+  auto type = [&](const std::string& text) {
+    for (const char c : text) {
+      commands::KeyEvent key;
+      key.set_key_code(c);
+      send_key(key);
+    }
+  };
+  auto highlighted = [](const commands::Output& output) {
+    return output.preedit().has_highlighted_position()
+               ? static_cast<int>(output.preedit().highlighted_position())
+               : -1;
+  };
+  special(commands::KeyEvent::ON);
+  type("watashinonamae");
+  // From composing: the first block.
+  commands::Output output = special(commands::KeyEvent::HOME, true);
+  ASSERT_GE(output.preedit().segment_size(), 2);
+  EXPECT_EQ(highlighted(output), 0);
+  // From a selected block: the last, then the first again.
+  output = special(commands::KeyEvent::END, true);
+  const int last = highlighted(output);
+  EXPECT_GT(last, 0);
+  output = special(commands::KeyEvent::HOME, true);
+  EXPECT_EQ(highlighted(output), 0);
+  // Home itself composes at the start.
+  output = special(commands::KeyEvent::HOME);
+  EXPECT_EQ(highlighted(output), -1);
+  EXPECT_EQ(output.preedit().cursor(), 0);
+  // From the candidates of Space: the last block.
+  special(commands::KeyEvent::ESCAPE);
+  special(commands::KeyEvent::ESCAPE);
+  type("watashinonamae");
+  special(commands::KeyEvent::SPACE);
+  output = special(commands::KeyEvent::END, true);
+  EXPECT_GE(highlighted(output), 0);
+  EXPECT_FALSE(output.has_candidate_window());
+
+  config::Config config = config::ConfigHandler::GetCopiedConfig();
+  config.set_session_keymap(config::Config::MSIME);
+  config.clear_custom_keymap_table();
+  commands::Command command;
+  command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+  *command.mutable_input()->mutable_config() = config;
+  EXPECT_TRUE(handler.EvalCommand(&command));
+}
+
 // Mozc Zen (docs/design_doc/voice_segments.md §9 5): a voice result comes in
 // blocks, shown as recognized but where a user dictionary word is put on
 // it; moving to the word's block, one Space gives the text as recognized.

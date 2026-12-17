@@ -201,11 +201,11 @@
     </message>
     <message>
         <source>SegmentFocusFirst</source>
-        <translation>Move segment focus to the first segment</translation>
+        <translation>Move segment focus to the first segment (live conversion: compose at the start)</translation>
     </message>
     <message>
         <source>SegmentFocusLast</source>
-        <translation>Move segment focus to the last segment</translation>
+        <translation>Move segment focus to the last segment (live conversion: compose at the end)</translation>
     </message>
     <message>
         <source>SegmentFocusLeft</source>
@@ -290,6 +290,14 @@
     <message>
         <source>BlockDelete</source>
         <translation>Delete after the segment edge</translation>
+    </message>
+    <message>
+        <source>FocusFirstBlock</source>
+        <translation>Select the first segment</translation>
+    </message>
+    <message>
+        <source>FocusLastBlock</source>
+        <translation>Select the last segment</translation>
     </message>
 </context>
 </TS>
