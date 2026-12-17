@@ -71,6 +71,18 @@ ABSL_FLAG(bool, async, false,
 
 namespace {
 
+// The segments shown, the highlighted one in "<>", and the cursor.
+std::string Segments(const mozc::commands::Output& out) {
+  std::string text;
+  for (const auto& seg : out.preedit().segment()) {
+    if (!text.empty()) text += "|";
+    const bool highlighted = seg.annotation() ==
+                             mozc::commands::Preedit::Segment::HIGHLIGHT;
+    text += highlighted ? "<" + seg.value() + ">" : seg.value();
+  }
+  return text + " @" + std::to_string(out.preedit().cursor());
+}
+
 using mozc::commands::KeyEvent;
 using mozc::commands::Output;
 
@@ -160,7 +172,9 @@ int main(int argc, char** argv) {
         k.set_special_key(KeyEvent::BACKSPACE);  // '<' is Backspace
       } else if (ch == '{') {
         // "{L}" Left, "{R}" Right, "{SL}" / "{SR}" with Shift, "{E}" Enter,
-        // "{SP}" Space, "{H}" Home, "{D}" Delete.
+        // "{SP}" Space, "{H}" Home, "{N}" End, "{D}" Delete, "{B}"
+        // Backspace ("{SB}" / "{SD}" with Shift), "{U}" / "{V}" Up / Down,
+        // "{X}" Esc.
         const size_t close = word.find('}', pos);
         std::string name = word.substr(pos + 1, close - pos - 1);
         label = name;
@@ -175,6 +189,11 @@ int main(int argc, char** argv) {
         else if (name == "SP") k.set_special_key(KeyEvent::SPACE);
         else if (name == "H") k.set_special_key(KeyEvent::HOME);
         else if (name == "D") k.set_special_key(KeyEvent::DEL);
+        else if (name == "N") k.set_special_key(KeyEvent::END);
+        else if (name == "B") k.set_special_key(KeyEvent::BACKSPACE);
+        else if (name == "U") k.set_special_key(KeyEvent::UP);
+        else if (name == "V") k.set_special_key(KeyEvent::DOWN);
+        else if (name == "X") k.set_special_key(KeyEvent::ESCAPE);
         else if (name == "W") {
           // Waits a second (background conversions), then refreshes.
           std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -186,11 +205,7 @@ int main(int argc, char** argv) {
           mozc::commands::SessionCommand refresh;
           refresh.set_type(mozc::commands::SessionCommand::REFRESH_SUGGESTION);
           client.SendCommandWithContext(refresh, context, &out);
-          std::string preedit;
-          for (const auto& seg : out.preedit().segment()) {
-            if (!preedit.empty()) preedit += "|";
-            preedit += seg.value();
-          }
+          const std::string preedit = Segments(out);
           std::cout << "  key 'RF' preedit=[" << preedit << "]\n";
           continue;
         }
@@ -208,11 +223,7 @@ int main(int argc, char** argv) {
                             std::chrono::steady_clock::now() - t0)
                             .count();
       if (absl::GetFlag(FLAGS_per_key)) {
-        std::string preedit;
-        for (const auto& seg : out.preedit().segment()) {
-          if (!preedit.empty()) preedit += "|";
-          preedit += seg.value();
-        }
+        const std::string preedit = Segments(out);
         std::cout << "  key '" << label << "' " << static_cast<int>(ms)
                   << "ms preedit=[" << preedit << "]";
         if (out.has_result()) {
