@@ -142,8 +142,8 @@ SEND_KEY	ESC
 SEND_KEY	ESC
 
 # Space opens the menu and goes on; moving on keeps the candidate. Backspace
-# goes back to composing at the end: nothing is deleted, also while it is
-# held, and a candidate not settled is given up.
+# goes back to composing at the end: nothing is deleted, and a candidate not
+# settled is given up.
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Right
@@ -161,16 +161,16 @@ SEND_KEY	Backspace
 EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
 EXPECT_PREEDIT_CURSOR_POS	6
-SEND_AUTO_REPEAT_KEY	Backspace
-SEND_AUTO_REPEAT_KEY	Backspace
-EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
 # What is typed on goes to the end, what was fixed stays.
 SEND_KEYS	hanakanodesu
 EXPECT_PREEDIT	わたしの名前は中ノです
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
-# Pressed again, it deletes.
+# Held, Backspace goes back, then deletes from the end.
+SEND_KEY	Left
 SEND_KEY	Backspace
-SEND_KEY	Backspace
+EXPECT_PREEDIT	わたしの名前は中ノです
+SEND_AUTO_REPEAT_KEY	Backspace
+SEND_AUTO_REPEAT_KEY	Backspace
 EXPECT_PREEDIT	わたしの名前はなかの
 # Romaji being typed.
 SEND_KEY	k
@@ -207,8 +207,6 @@ SEND_KEY	Left
 SEND_KEY	Backspace
 EXPECT_PREEDIT	私の名前
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
-SEND_AUTO_REPEAT_KEY	Backspace
-EXPECT_PREEDIT	私の名前
 SEND_KEY	Left
 SEND_KEY	Delete
 EXPECT_PREEDIT	私の名前
@@ -273,8 +271,7 @@ SEND_KEY	Enter
 EXPECT_RESULT	わたの名前
 EXPECT_PREEDIT
 
-# Held Shift+Backspace stops at the start of the block; pressed again, the
-# block before is opened.
+# Held Shift+Backspace stops at the start of the block.
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Left
@@ -284,7 +281,8 @@ SEND_AUTO_REPEAT_KEY	Shift Backspace
 EXPECT_PREEDIT	私の
 SEND_AUTO_REPEAT_KEY	Shift Backspace
 EXPECT_PREEDIT	私の
-SEND_KEY	Shift Backspace
+# Without Shift it goes on into the block before, held too.
+SEND_AUTO_REPEAT_KEY	Backspace
 EXPECT_PREEDIT	わたし
 SEND_KEY	ESC
 SEND_KEY	ESC
@@ -409,8 +407,8 @@ SEND_KEY	ESC
 SET_CONFIG	session_keymap	MSIME
 
 # From the whole-sentence candidates (Space): Shift+Left resizes all of it;
-# Backspace goes back, held it deletes nothing; Shift+Backspace edits at the
-# end.
+# Backspace goes back, held it goes on deleting; Shift+Backspace edits at
+# the end.
 CLEAR_USER_PREDICTION
 SEND_KEYS	watashinonamae
 SEND_KEY	Space
@@ -424,8 +422,6 @@ SEND_KEY	Space
 SEND_KEY	Backspace
 EXPECT_PREEDIT	私の名前
 SEND_AUTO_REPEAT_KEY	Backspace
-EXPECT_PREEDIT	私の名前
-SEND_KEY	Backspace
 EXPECT_PREEDIT	私のな間
 SEND_KEY	ESC
 CLEAR_USER_PREDICTION

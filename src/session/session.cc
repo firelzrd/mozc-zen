@@ -576,9 +576,6 @@ bool Session::SendKey(commands::Command* command) {
   // state instead of directly using context_->state().
   HandleIndirectImeOnOff(command);
 
-  if (live().SwallowRepeat(command)) {
-    return true;
-  }
   if (live().active() && live().HandleKey(command)) {
     MaybeSetUndoStatus(command);
     return true;
@@ -588,8 +585,6 @@ bool Session::SendKey(commands::Command* command) {
     return true;
   }
 
-  const bool choosing = IsLiveConversion() &&
-                        context_->state() == ImeContext::CONVERSION;
   bool result = false;
   switch (context_->state()) {
     case ImeContext::DIRECT:
@@ -614,10 +609,6 @@ bool Session::SendKey(commands::Command* command) {
   }
 
   MaybeSetUndoStatus(command);
-  if (choosing && context_->state() == ImeContext::COMPOSITION &&
-      !live().active()) {
-    live().NoteReturn(command->input().key());
-  }
   return result;
 }
 

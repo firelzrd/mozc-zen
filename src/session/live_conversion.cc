@@ -233,25 +233,6 @@ bool LiveConversion::FromComposing(commands::Command* command) {
   return false;
 }
 
-bool LiveConversion::SwallowRepeat(commands::Command* command) {
-  const commands::KeyEvent& key = command->input().key();
-  if (!returned_ || !key.is_auto_repeat() || !IsDeleting(key)) {
-    returned_ = false;
-    return false;
-  }
-  command->mutable_output()->set_consumed(true);
-  if (active()) {
-    Show(command);
-  } else {
-    session_->OutputFromState(command);
-  }
-  return true;
-}
-
-void LiveConversion::NoteReturn(const commands::KeyEvent& key) {
-  returned_ = IsDeleting(key);
-}
-
 bool LiveConversion::IsDeleting(const commands::KeyEvent& key) const {
   CompositionCommand composing = keymap::CompositionState::NONE;
   return context()->GetKeyMapManager().GetCommandComposition(key,
@@ -681,10 +662,9 @@ bool LiveConversion::HandleSelecting(commands::Command* command,
     return true;
   }
   if (IsDeleting(key)) {
-    // Back to composing; held, it deletes nothing.
+    // Back to composing, nothing deleted; held, it goes on deleting there.
     editor_->Return();
     context()->mutable_composer()->MoveCursorToEnd();
-    NoteReturn(key);
     Finish(command);
     return true;
   }
@@ -785,12 +765,14 @@ bool LiveConversion::HandleComposing(commands::Command* command,
       const bool backspace = action == keymap::CompositionState::BACKSPACE;
       const size_t caret = editor_->CaretPosition();
       const std::vector<live::Span>& blocks = editor_->blocks();
-      // A held key stops where the edited block has nothing left before the
-      // caret; nothing is before the first character.
+      // Held, the block's own key (Shift+Backspace) stops where the block has
+      // nothing left before the caret; nothing is before the first character.
       size_t open = 0;
       while (open < blocks.size() && !blocks[open].reading.empty()) ++open;
       if (backspace &&
-          (caret == 0 || (inside && repeat && open < blocks.size()))) {
+          (caret == 0 ||
+           (conversion == keymap::ConversionState::BLOCK_BACKSPACE && inside &&
+            repeat && open < blocks.size()))) {
         break;
       }
       EditAtCaret(command, [&](composer::Composer* c) {

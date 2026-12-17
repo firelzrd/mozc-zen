@@ -78,11 +78,6 @@ class LiveConversion {
   // handling follows, the editor ended if the text changes).
   bool HandleKey(commands::Command* command);
   bool HandleCommand(commands::Command* command);
-  // Backspace (Delete) that went back to composing deletes nothing while it
-  // is held: true if `command` is its repeat (handled). NoteReturn(): `key`
-  // went back from the whole-sentence candidates.
-  bool SwallowRepeat(commands::Command* command);
-  void NoteReturn(const commands::KeyEvent& key);
   // After the session changed how the next characters are typed (it may
   // have fixed the last romaji): the output.
   void Refresh(commands::Command* command);
@@ -168,8 +163,6 @@ class LiveConversion {
   Session* session_;
   std::unique_ptr<live::LiveEditor> editor_;
   std::unique_ptr<live::LiveDriver> driver_;
-  // The last key was a Backspace that went back to composing.
-  bool returned_ = false;
 };
 
 }  // namespace session
