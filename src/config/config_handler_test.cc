@@ -227,6 +227,42 @@ TEST_F(ConfigHandlerTest, SetConfigFileName) {
             default_incognito_mode);
 }
 
+// Mozc Zen: a config of 1.4.0 or older with MS-IME, the default then, is
+// given the Mozc Zen keymap once, as read; another keymap stays, and so does
+// MS-IME chosen since.
+TEST_F(ConfigHandlerTest, MsImeOfOlderVersionsBecomesMozcZenOnce) {
+  if (ConfigHandler::GetDefaultKeyMap() != Config::MOZC_ZEN) {
+    GTEST_SKIP() << "Mozc Zen is not the default here";
+  }
+  struct Case {
+    Config::SessionKeymap keymap;
+    bool offered;
+    Config::SessionKeymap expected;
+  };
+  constexpr Case kCases[] = {
+      {Config::MSIME, false, Config::MOZC_ZEN},
+      {Config::NONE, false, Config::MOZC_ZEN},
+      {Config::ATOK, false, Config::ATOK},
+      {Config::CUSTOM, false, Config::CUSTOM},
+      {Config::MSIME, true, Config::MSIME},
+  };
+  for (const Case& c : kCases) {
+    SCOPED_TRACE(
+        absl::StrCat(static_cast<int>(c.keymap), c.offered ? " offered" : ""));
+    Config old;
+    if (c.keymap != Config::NONE) old.set_session_keymap(c.keymap);
+    if (c.offered) old.mutable_zen_config()->set_mozc_zen_keymap_offered(true);
+    const std::string path = FileUtil::JoinPath(
+        SystemUtil::GetUserProfileDirectory(), "offer_keymap_test.db");
+    ASSERT_OK(FileUtil::SetContents(path, old.SerializeAsString()));
+    ConfigHandler::SetConfigFileNameForTesting("user://offer_keymap_test.db");
+    ConfigHandler::Reload();
+    std::shared_ptr<const Config> config = ConfigHandler::GetSharedConfig();
+    EXPECT_EQ(config->session_keymap(), c.expected);
+    EXPECT_TRUE(config->zen_config().mozc_zen_keymap_offered());
+  }
+}
+
 TEST_F(ConfigHandlerTest, LoadTestConfig) {
   if constexpr (port::IsAndroid()) {
     // Temporarily disable this test because FileUtil::CopyFile fails on
@@ -266,8 +302,9 @@ TEST_F(ConfigHandlerTest, GetDefaultConfig) {
   } else if constexpr (port::IsChromeos()) {
     EXPECT_EQ(output.session_keymap(), Config::CHROMEOS);
   } else {
-    EXPECT_EQ(output.session_keymap(), Config::MSIME);
+    EXPECT_EQ(output.session_keymap(), Config::MOZC_ZEN);
   }
+  EXPECT_TRUE(output.zen_config().mozc_zen_keymap_offered());
   EXPECT_EQ(output.character_form_rules_size(), 13);
 
   struct TestCase {

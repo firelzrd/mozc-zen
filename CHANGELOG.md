@@ -18,6 +18,8 @@ Mozc Zen の変更を、新しいものから順に記録します。
 
 - キー設定に、Mozc Zen 専用の「Mozc Zen」を足しました。MS-IME 風をもとに、右手の Ctrl + 文字キーを、ほかのキーの代わりに割り当てています（入力中も選択中も同じ意味）。Ctrl + J / K は ← / →、Ctrl + H / L は Shift + ← / →、Ctrl + ; は Enter、Ctrl + U は Backspace、Ctrl + I は Shift + Tab、Ctrl + N M , . / は F6〜F10、Ctrl + Space は Space、Ctrl + Shift + Space は Shift + Space、Ctrl + Z は Esc です。そのほかの Ctrl + 文字キーと、予測を ↓ や Shift + Enter で選ぶキー、F1・F3（Google への不具合報告）は割り当てていません。入力していないときの Ctrl キーはアプリに届きます（Ctrl + Backspace の確定の取り消しを除く）。
 
+- 新しく入れたときのキー設定を「Mozc Zen」にしました。1.4.0 以前から使っていて MS-IME（それまでの既定）のままの人も、一度だけ「Mozc Zen」に切り替わります（MS-IME に戻せば、そのまま残ります）。
+
 ### 削除
 
 - 区切りを動かしている間の「Esc 解除」の案内と、その設定（「区切り取り消しのキーを案内」）をなくしました。抜けるためのキーが要らなくなったためです。

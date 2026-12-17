@@ -80,6 +80,7 @@ constexpr bool GetPlatformSpecificDefaultEmojiSetting() {
 Config CreateDefaultConfig() {
   Config config;
   config.set_session_keymap(ConfigHandler::GetDefaultKeyMap());
+  config.mutable_zen_config()->set_mozc_zen_keymap_offered(true);
 
   constexpr Config::CharacterForm kFullWidth = Config::FULL_WIDTH;
   constexpr Config::CharacterForm kLastForm = Config::LAST_FORM;
@@ -145,6 +146,18 @@ void NormalizeConfig(Config* config) {
       !config->has_use_emoji_conversion()) {
     config->set_use_emoji_conversion(true);
   }
+}
+
+// Mozc Zen: a config of 1.4.0 or older with MS-IME, the default then, is
+// given the Mozc Zen keymap, the default now, once (as read from the file;
+// one set later keeps what it says).
+void OfferMozcZenKeymap(Config* config) {
+  if (config->zen_config().mozc_zen_keymap_offered()) return;
+  if (config->session_keymap() == Config::MSIME &&
+      ConfigHandler::GetDefaultKeyMap() == Config::MOZC_ZEN) {
+    config->set_session_keymap(Config::MOZC_ZEN);
+  }
+  config->mutable_zen_config()->set_mozc_zen_keymap_offered(true);
 }
 
 class ConfigHandlerImpl final {
@@ -263,6 +276,7 @@ void ConfigHandlerImpl::Reload() {
 
   // we set default config when file is broken
   NormalizeConfig(input_config.get());
+  OfferMozcZenKeymap(input_config.get());
 
   SetConfigInternal(input_config);
 }
@@ -325,7 +339,7 @@ Config::SessionKeymap ConfigHandler::GetDefaultKeyMap() {
   } else if constexpr (port::IsChromeos()) {
     return Config::CHROMEOS;
   } else {
-    return Config::MSIME;
+    return Config::MOZC_ZEN;  // Mozc Zen's own
   }
 }
 

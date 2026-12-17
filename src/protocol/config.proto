@@ -432,6 +432,9 @@ message Config {
     // up to the block the user is at, the rest stays as shown and another
     // Enter commits it. Off: Enter commits all that is shown.
     optional bool enter_commits_to_block = 27 [default = false];
+    // The keymap was looked at by a version with the Mozc Zen keymap: before
+    // (1.4.0 and older), MS-IME, the default then, becomes Mozc Zen once.
+    optional bool mozc_zen_keymap_offered = 28 [default = false];
   }
   optional ZenConfig zen_config = 500;
 

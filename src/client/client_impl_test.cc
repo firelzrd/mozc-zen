@@ -511,8 +511,10 @@ TEST_F(ClientImplTest, IsDirectModeCommandDefaultTest) {
   {
     commands::KeyEvent key;
     KeyParser::ParseKey("HENKAN", &key);
-    // HENKAN key in MSIME is TurnOn key while it's not in KOTOERI.
-    if (config::ConfigHandler::GetDefaultKeyMap() == config::Config::MSIME) {
+    // HENKAN key in MSIME (and Mozc Zen, made from it) is TurnOn key while
+    // it's not in KOTOERI.
+    if (config::ConfigHandler::GetDefaultKeyMap() == config::Config::MSIME ||
+        config::ConfigHandler::GetDefaultKeyMap() == config::Config::MOZC_ZEN) {
       EXPECT_TRUE(client_->IsDirectModeCommand(key));
     } else {
       EXPECT_FALSE(client_->IsDirectModeCommand(key));
@@ -521,7 +523,8 @@ TEST_F(ClientImplTest, IsDirectModeCommandDefaultTest) {
   {
     commands::KeyEvent key;
     KeyParser::ParseKey("EISU", &key);
-    if (config::ConfigHandler::GetDefaultKeyMap() == config::Config::MSIME) {
+    if (config::ConfigHandler::GetDefaultKeyMap() == config::Config::MSIME ||
+        config::ConfigHandler::GetDefaultKeyMap() == config::Config::MOZC_ZEN) {
       EXPECT_TRUE(client_->IsDirectModeCommand(key));
     } else {
       EXPECT_FALSE(client_->IsDirectModeCommand(key));
