@@ -99,6 +99,19 @@ int ResizeDirection(const ConversionCommand command) {
   }
 }
 
+// Composing, Up and Down resize as Shift+Right and Left do (selecting, they
+// choose when the menu is open).
+int ComposingResizeDirection(const ConversionCommand command) {
+  switch (command) {
+    case keymap::ConversionState::MENU_NEXT_OR_SHRINK:
+      return -1;
+    case keymap::ConversionState::MENU_PREV_OR_EXPAND:
+      return +1;
+    default:
+      return ResizeDirection(command);
+  }
+}
+
 }  // namespace
 
 std::optional<LiveConversion::Script> LiveConversion::ScriptOf(
@@ -220,7 +233,8 @@ bool LiveConversion::FromComposing(commands::Command* command) {
   if (const int direction = FocusDirection(conversion); direction != 0) {
     return EnterFocus(command, direction);
   }
-  if (const int direction = ResizeDirection(conversion); direction != 0) {
+  if (const int direction = ComposingResizeDirection(conversion);
+      direction != 0) {
     return EnterResize(command, direction);
   }
   // With no block selected, as without Shift.
@@ -626,7 +640,11 @@ bool LiveConversion::HandleKey(commands::Command* command) {
     Finish(command);
     return true;
   }
-  if (const int direction = ResizeDirection(conversion); direction != 0) {
+  if (const int direction =
+          editor_->state() == live::State::kSelecting
+              ? ResizeDirection(conversion)
+              : ComposingResizeDirection(conversion);
+      direction != 0) {
     editor_->Resize(direction, key.is_auto_repeat());
     Finish(command);
     return true;

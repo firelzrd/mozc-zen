@@ -115,6 +115,31 @@ SEND_KEY	ESC
 SEND_KEY	ESC
 EXPECT_PREEDIT
 
+# Composing, Down / Up resize as Shift+Left / Right do.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Down
+EXPECT_PREEDIT_IN_DETAIL	私のな間	得
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
+SEND_KEY	Down
+SEND_KEY	Down
+SEND_KEY	Down
+EXPECT_PREEDIT_IN_DETAIL	私	の	名前
+# Back to composing, with what was fixed kept.
+SEND_KEY	Backspace
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
+SEND_KEY	Up
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
+EXPECT_PREEDIT_IN_DETAIL	わ	たしの	名前
+SEND_KEY	ESC
+SEND_KEY	ESC
+SEND_KEYS	watashinonamae
+SEND_KEY	Up
+EXPECT_PREEDIT_IN_DETAIL	わ	たしの	名前
+SEND_KEY	ESC
+SEND_KEY	ESC
+EXPECT_PREEDIT
+
 # Up / Down make the selected block longer / shorter when there is no menu,
 # and go through the candidates when there is one. Shift+Left / Right resize
 # either way.
