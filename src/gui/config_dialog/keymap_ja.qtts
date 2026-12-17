@@ -276,12 +276,12 @@
         <translation>読みのまま確定</translation>
     </message>
     <message>
-        <source>MenuNextOrExpand</source>
-        <translation>次候補／文節を伸ばす</translation>
+        <source>MenuNextOrShrink</source>
+        <translation>次候補／文節を縮める</translation>
     </message>
     <message>
-        <source>MenuPrevOrShrink</source>
-        <translation>前候補／文節を縮める</translation>
+        <source>MenuPrevOrExpand</source>
+        <translation>前候補／文節を伸ばす</translation>
     </message>
     <message>
         <source>BlockBackspace</source>

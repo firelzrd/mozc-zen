@@ -707,18 +707,18 @@ bool LiveConversion::HandleSelecting(commands::Command* command,
     case keymap::ConversionState::SEGMENT_FOCUS_LAST:
       editor_->FocusLast();
       break;
-    case keymap::ConversionState::MENU_NEXT_OR_EXPAND:
+    case keymap::ConversionState::MENU_NEXT_OR_SHRINK:
       if (editor_->menu_open()) {
         editor_->Convert(+1);
       } else {
-        editor_->Resize(+1, key.is_auto_repeat());
+        editor_->Resize(-1, key.is_auto_repeat());
       }
       break;
-    case keymap::ConversionState::MENU_PREV_OR_SHRINK:
+    case keymap::ConversionState::MENU_PREV_OR_EXPAND:
       if (editor_->menu_open()) {
         editor_->Convert(-1);
       } else {
-        editor_->Resize(-1, key.is_auto_repeat());
+        editor_->Resize(+1, key.is_auto_repeat());
       }
       break;
     case keymap::ConversionState::CONVERT_NEXT:

@@ -973,11 +973,11 @@ bool Session::SendKeyConversionState(commands::Command* command) {
       return CommitSegment(command);
 
     case keymap::ConversionState::CONVERT_NEXT:
-    case keymap::ConversionState::MENU_NEXT_OR_EXPAND:
+    case keymap::ConversionState::MENU_NEXT_OR_SHRINK:
       return ConvertNext(command);
 
     case keymap::ConversionState::CONVERT_PREV:
-    case keymap::ConversionState::MENU_PREV_OR_SHRINK:
+    case keymap::ConversionState::MENU_PREV_OR_EXPAND:
       return ConvertPrev(command);
 
     case keymap::ConversionState::CONVERT_NEXT_PAGE:

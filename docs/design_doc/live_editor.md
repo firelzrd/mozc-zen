@@ -37,7 +37,7 @@ Mozc Zen のライブ変換で、文節を選んで直し、確定するまで�
 |---|---|---|---|
 | ← → | 文節を選ぶ | 隣の文節へ | 隣の文節へ（選んだ候補で決まる） |
 | Shift + ← → | 全文の伸縮を始める | 伸縮 | 伸縮（メニューは閉じる） |
-| ↑ ↓ | これまでどおり | 伸縮 | 前／次の候補 |
+| ↑ ↓ | これまでどおり | ↑ で伸ばす、↓ で縮める | 前／次の候補 |
 | Space | 文末：候補を出す。途中：直した所を変換して選ぶ | メニューを開く | 次の候補 |
 | 文字 | カーソルの位置に入る | 文末に入る（直しは残る） | すべて確定し、新しい入力になる |
 | Backspace | 1 文字消す | 文末で入力中に戻る | 文末で入力中に戻る（選びかけの候補は取り消す） |
@@ -190,8 +190,8 @@ R1 と R6 は `CheckInvariants()` で確かめます。ほかは、無作為の�
 | StartResize(方向) | SegmentWidth*、MoveCut*（入力中の文末） | 全文の伸縮を始める。← 側なら末尾の 1 文字前までを、→ 側なら先頭の 1 文字を選ぶ |
 | MoveFocus(方向, 反復) | SegmentFocus*、MoveBlock* | 隣の文節を選ぶ。入力中からは、最初／最後の文節を選ぶ |
 | FocusFirst / FocusLast | SegmentFocusFirst / Last（選択中） | 最初／最後の文節を選ぶ |
-| Resize(方向, 反復) | SegmentWidth*、MoveCut*、**MenuPrevOrShrink / MenuNextOrExpand**（メニューなし） | focus（途中では open）の右端を動かす（User）。メニューは閉じる。長さは 1 文字以上 |
-| Convert(方向) | ConvertNext / Prev、**MenuNextOrExpand / MenuPrevOrShrink**（メニューあり） | メニューを開く、次／前の候補へ（User） |
+| Resize(方向, 反復) | SegmentWidth*、MoveCut*、**MenuPrevOrExpand / MenuNextOrShrink**（メニューなし） | focus（途中では open）の右端を動かす（User）。メニューは閉じる。長さは 1 文字以上 |
+| Convert(方向) | ConvertNext / Prev、**MenuNextOrShrink / MenuPrevOrExpand**（メニューあり） | メニューを開く、次／前の候補へ（User） |
 | Choose(番号) | 候補ウィンドウの数字（1〜9） | 表示している頁のその候補へ（User）。その候補がなければ、文字と同じ |
 | ShowTargetAs(文字) | 文字種の変換（F6〜F10 など） | focus（途中では open）を別の文字種で表示する（User） |
 | Type(読み) | 入力中の文字 | 入力中：カーソルの位置に入る。選択中：文末に入る |
@@ -204,7 +204,7 @@ R1 と R6 は `CheckInvariants()` で確かめます。ほかは、無作為の�
 
 太字は、新しく作るコマンドです。どれもキー設定で割り当てられます。
 
-- **MenuNextOrExpand / MenuPrevOrShrink**：↓ と ↑ に割り当てます。Space と ↓ は今は同じ ConvertNext なので、分けるために要ります。メニューがなければ伸ばす／縮める、あれば次／前の候補です。ライブ変換を使わない普通の変換では、ConvertNext / ConvertPrev と同じです。
+- **MenuNextOrShrink / MenuPrevOrExpand**：↓ と ↑ に割り当てます。Space と ↓ は今は同じ ConvertNext なので、分けるために要ります。メニューがなければ縮める／伸ばす、あれば次／前の候補です。ライブ変換を使わない普通の変換では、ConvertNext / ConvertPrev と同じです。
 - **BlockBackspace / BlockDelete**：変換中の Shift + Backspace と Shift + Delete に割り当てます。ライブ変換を使わない普通の変換では、Cancel と同じです。
 
 Backspace と Esc は、変換中のキー設定ではどちらも Cancel です。そこで、**入力中のキー設定で Backspace に割り当てたキー**を Return とみなします（Ctrl + 文字に割り当てている場合も同じ）。ただし、変換中に BlockBackspace を割り当てたキーは、そちらを先に見ます。
@@ -213,8 +213,8 @@ Backspace と Esc は、変換中のキー設定ではどちらも Cancel です
 
 | キー | 今 | 新しい割り当て |
 |---|---|---|
-| ↓ | ConvertNext（ATOK 風は CommitOnlyFirstSegment） | MenuNextOrExpand |
-| ↑ | ConvertPrev | MenuPrevOrShrink |
+| ↓ | ConvertNext（ATOK 風は CommitOnlyFirstSegment） | MenuNextOrShrink |
+| ↑ | ConvertPrev | MenuPrevOrExpand |
 | Shift + Backspace | Cancel（ATOK 風・ことえり風は割り当てなし） | BlockBackspace |
 | Shift + Delete | 割り当てなし | BlockDelete |
 
@@ -340,6 +340,6 @@ ConversionProvider
 
 利用者と決めたこと：
 
-1. **↑ ↓ の向き。** ↓ で伸ばし、↑ で縮める。
+1. **↑ ↓ の向き。** ↑ で伸ばし、↓ で縮める。
 2. **選択中の Delete（Shift なし）。** Backspace と同じく、何も消さずに文末で入力中に戻る。
 3. **直しが残っているときの全文の伸縮（← 側）。** 最後の直しより後ろだけを「全文」とみなす。文字どおり全文にすると、直しが消えるため。

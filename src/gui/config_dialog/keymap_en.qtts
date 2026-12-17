@@ -276,12 +276,12 @@
         <translation>Commit the reading</translation>
     </message>
     <message>
-        <source>MenuNextOrExpand</source>
-        <translation>Next candidate / expand segment</translation>
+        <source>MenuNextOrShrink</source>
+        <translation>Next candidate / shrink segment</translation>
     </message>
     <message>
-        <source>MenuPrevOrShrink</source>
-        <translation>Previous candidate / shrink segment</translation>
+        <source>MenuPrevOrExpand</source>
+        <translation>Previous candidate / expand segment</translation>
     </message>
     <message>
         <source>BlockBackspace</source>

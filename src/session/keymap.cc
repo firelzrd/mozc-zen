@@ -750,10 +750,10 @@ void KeyMapManager::InitCommandData() {
   RegisterConversionCommand("MoveBlockLeft", ConversionState::MOVE_BLOCK_LEFT);
   RegisterConversionCommand("MoveBlockRight",
                             ConversionState::MOVE_BLOCK_RIGHT);
-  RegisterConversionCommand("MenuNextOrExpand",
-                            ConversionState::MENU_NEXT_OR_EXPAND);
-  RegisterConversionCommand("MenuPrevOrShrink",
-                            ConversionState::MENU_PREV_OR_SHRINK);
+  RegisterConversionCommand("MenuNextOrShrink",
+                            ConversionState::MENU_NEXT_OR_SHRINK);
+  RegisterConversionCommand("MenuPrevOrExpand",
+                            ConversionState::MENU_PREV_OR_EXPAND);
   RegisterConversionCommand("BlockBackspace", ConversionState::BLOCK_BACKSPACE);
   RegisterConversionCommand("BlockDelete", ConversionState::BLOCK_DELETE);
   RegisterConversionCommand("CommitOnlyFirstSegment",
