@@ -65,6 +65,7 @@ static constexpr char kKotoeriKeyMapFile[] = "system://kotoeri.tsv";
 static constexpr char kCustomKeyMapFile[] = "user://keymap.tsv";
 static constexpr char kMobileKeyMapFile[] = "system://mobile.tsv";
 static constexpr char kChromeOsKeyMapFile[] = "system://chromeos.tsv";
+static constexpr char kMozcZenKeyMapFile[] = "system://mozc-zen.tsv";
 static constexpr char kOverlayHenkanMuhenkanToImeOnOffKeyMapFile[] =
     "system://overlay_henkan_muhenkan_to_ime_on_off.tsv";
 
@@ -273,6 +274,8 @@ const char* KeyMapManager::GetKeyMapFileName(
       return kKotoeriKeyMapFile;
     case config::Config::CHROMEOS:
       return kChromeOsKeyMapFile;
+    case config::Config::MOZC_ZEN:
+      return kMozcZenKeyMapFile;
     case config::Config::CUSTOM:
       return kCustomKeyMapFile;
     case config::Config::OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF:
@@ -290,6 +293,7 @@ const char* KeyMapManager::GetKeyMapFileName(
              default_keymap == config::Config::MSIME ||
              default_keymap == config::Config::KOTOERI ||
              default_keymap == config::Config::CHROMEOS ||
+             default_keymap == config::Config::MOZC_ZEN ||
              default_keymap == config::Config::CUSTOM);
       // should never make loop.
       return GetKeyMapFileName(default_keymap);

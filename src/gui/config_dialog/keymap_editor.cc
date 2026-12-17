@@ -73,6 +73,7 @@ namespace gui {
 namespace {
 
 constexpr config::Config::SessionKeymap kKeyMaps[] = {
+    config::Config::MOZC_ZEN,
     config::Config::ATOK,
     config::Config::MSIME,
     config::Config::KOTOERI,
@@ -262,9 +263,10 @@ KeyMapEditorDialog::KeyMapEditorDialog(QWidget *parent)
   DCHECK(sub_menu);
 
   // Make sure that the order should be the same as kKeyMapTableFiles
-  import_actions_[0] = sub_menu->addAction(tr("ATOK"));
-  import_actions_[1] = sub_menu->addAction(tr("MS-IME"));
-  import_actions_[2] = sub_menu->addAction(tr("Kotoeri"));
+  import_actions_[0] = sub_menu->addAction(tr("Mozc Zen"));
+  import_actions_[1] = sub_menu->addAction(tr("ATOK"));
+  import_actions_[2] = sub_menu->addAction(tr("MS-IME"));
+  import_actions_[3] = sub_menu->addAction(tr("Kotoeri"));
 
   mutable_edit_menu()->addSeparator();
   actions_[IMPORT_FROM_FILE_INDEX] =

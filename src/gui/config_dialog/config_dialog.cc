@@ -167,11 +167,15 @@ ConfigDialog::ConfigDialog()
   symbolsSettingComboBox->addItem(QString::fromUtf8("「」／"));
   symbolsSettingComboBox->addItem(QString::fromUtf8("[]・"));
 
-  keymapSettingComboBox->addItem(tr("Custom keymap"));
-  keymapSettingComboBox->addItem(tr("ATOK"));
-  keymapSettingComboBox->addItem(tr("MS-IME"));
-  keymapSettingComboBox->addItem(tr("Kotoeri"));
+  // Each item holds its Config::SessionKeymap (not its index: MOZC_ZEN is
+  // after values not shown here).
+  keymapSettingComboBox->addItem(tr("Custom keymap"), config::Config::CUSTOM);
+  keymapSettingComboBox->addItem(tr("Mozc Zen"), config::Config::MOZC_ZEN);
+  keymapSettingComboBox->addItem(tr("ATOK"), config::Config::ATOK);
+  keymapSettingComboBox->addItem(tr("MS-IME"), config::Config::MSIME);
+  keymapSettingComboBox->addItem(tr("Kotoeri"), config::Config::KOTOERI);
 
+  keymapname_sessionkeymap_map_[tr("Mozc Zen")] = config::Config::MOZC_ZEN;
   keymapname_sessionkeymap_map_[tr("ATOK")] = config::Config::ATOK;
   keymapname_sessionkeymap_map_[tr("MS-IME")] = config::Config::MSIME;
   keymapname_sessionkeymap_map_[tr("Kotoeri")] = config::Config::KOTOERI;
@@ -932,7 +936,9 @@ void ConfigDialog::ConvertFromProto(const config::Config& config) {
                selection_shortcut);
   SET_COMBOBOX(numpadCharacterFormComboBox, NumpadCharacterForm,
                numpad_character_form);
-  SET_COMBOBOX(keymapSettingComboBox, SessionKeymap, session_keymap);
+  keymapSettingComboBox->setCurrentIndex(std::max(
+      0, keymapSettingComboBox->findData(
+             static_cast<int>(config.session_keymap()))));
 
   custom_keymap_table_ = config.custom_keymap_table();
   custom_roman_table_ = config.custom_roman_table();
@@ -1017,7 +1023,8 @@ void ConfigDialog::ConvertToProto(config::Config* config) const {
                selection_shortcut);
   GET_COMBOBOX(numpadCharacterFormComboBox, NumpadCharacterForm,
                numpad_character_form);
-  GET_COMBOBOX(keymapSettingComboBox, SessionKeymap, session_keymap);
+  config->set_session_keymap(static_cast<config::Config::SessionKeymap>(
+      keymapSettingComboBox->currentData().toInt()));
 
   config->set_custom_keymap_table(custom_keymap_table_);
 

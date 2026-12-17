@@ -36,9 +36,11 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/string_view.h"
 #include "base/config_file_stream.h"
 #include "composer/key_parser.h"
 #include "protocol/commands.pb.h"
@@ -295,11 +297,66 @@ TEST_F(KeyMapTest, GetCommand_overlay) {
   }
 }
 
+// Mozc Zen's own keymap: each Ctrl key of the right hand does what the key
+// it stands for does, composing and converting; before typing the Ctrl keys
+// go to the application.
+TEST_F(KeyMapTest, MozcZenCtrlKeysStandForOtherKeys) {
+  KeyMapManager manager(GetDefaultConfig(config::Config::MOZC_ZEN));
+  constexpr std::pair<absl::string_view, absl::string_view> kAliases[] = {
+      {"Ctrl j", "Left"},
+      {"Ctrl k", "Right"},
+      {"Ctrl h", "Shift Left"},
+      {"Ctrl l", "Shift Right"},
+      {"Ctrl ;", "Enter"},
+      {"Ctrl u", "Backspace"},
+      {"Ctrl i", "Shift Tab"},
+      {"Ctrl n", "F6"},
+      {"Ctrl m", "F7"},
+      {"Ctrl ,", "F8"},
+      {"Ctrl .", "F9"},
+      {"Ctrl /", "F10"},
+      {"Ctrl Space", "Space"},
+      {"Ctrl Shift Space", "Shift Space"},
+      {"Ctrl z", "ESC"},
+  };
+  for (const auto& [ctrl, key] : kAliases) {
+    SCOPED_TRACE(ctrl);
+    commands::KeyEvent ctrl_event, key_event;
+    ASSERT_TRUE(KeyParser::ParseKey(ctrl, &ctrl_event));
+    ASSERT_TRUE(KeyParser::ParseKey(key, &key_event));
+    CompositionState::Commands ctrl_composing = CompositionState::NONE,
+                               key_composing = CompositionState::NONE;
+    manager.GetCommandComposition(ctrl_event, &ctrl_composing);
+    manager.GetCommandComposition(key_event, &key_composing);
+    EXPECT_EQ(ctrl_composing, key_composing);
+    ConversionState::Commands ctrl_converting = ConversionState::NONE,
+                              key_converting = ConversionState::NONE;
+    manager.GetCommandConversion(ctrl_event, &ctrl_converting);
+    manager.GetCommandConversion(key_event, &key_converting);
+    EXPECT_EQ(ctrl_converting, key_converting);
+    EXPECT_NE(ctrl_converting, ConversionState::NONE);
+    PrecompositionState::Commands before = PrecompositionState::NONE;
+    EXPECT_FALSE(manager.GetCommandPrecomposition(ctrl_event, &before) &&
+                 before != PrecompositionState::NONE);
+  }
+  // The keys of the left hand do nothing, but Ctrl+Z.
+  for (const absl::string_view key :
+       {"Ctrl a", "Ctrl e", "Ctrl f", "Ctrl x", "Ctrl s", "Ctrl d", "Ctrl g",
+        "Ctrl t"}) {
+    SCOPED_TRACE(key);
+    commands::KeyEvent event;
+    ASSERT_TRUE(KeyParser::ParseKey(key, &event));
+    ConversionState::Commands converting = ConversionState::NONE;
+    EXPECT_FALSE(manager.GetCommandConversion(event, &converting) &&
+                 converting != ConversionState::NONE);
+  }
+}
+
 TEST_F(KeyMapTest, HenkanAndMuhenkanTurnTheImeOnAndOffOverAnyKeymap) {
   // Mozc Zen: whatever the keymap, also a custom one without the keys.
   for (const config::Config::SessionKeymap keymap :
-       {config::Config::MSIME, config::Config::ATOK, config::Config::KOTOERI,
-        config::Config::CUSTOM}) {
+       {config::Config::MOZC_ZEN, config::Config::MSIME, config::Config::ATOK,
+        config::Config::KOTOERI, config::Config::CUSTOM}) {
     config::Config config;
     config.set_session_keymap(keymap);
     if (keymap == config::Config::CUSTOM) {
@@ -366,6 +423,8 @@ TEST_F(KeyMapTest, GetKeyMapFileName) {
                KeyMapManager::GetKeyMapFileName(config::Config::KOTOERI));
   EXPECT_STREQ("system://chromeos.tsv",
                KeyMapManager::GetKeyMapFileName(config::Config::CHROMEOS));
+  EXPECT_STREQ("system://mozc-zen.tsv",
+               KeyMapManager::GetKeyMapFileName(config::Config::MOZC_ZEN));
   EXPECT_STREQ("user://keymap.tsv",
                KeyMapManager::GetKeyMapFileName(config::Config::CUSTOM));
 }

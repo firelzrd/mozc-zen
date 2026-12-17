@@ -130,6 +130,8 @@ message Config {
     KOTOERI = 3;
     MOBILE = 4;
     CHROMEOS = 5;
+    // Mozc Zen's own (data/keymap/mozc-zen.tsv).
+    MOZC_ZEN = 6;
     OVERLAY_HENKAN_MUHENKAN_TO_IME_ON_OFF = 100;
     OVERLAY_FOR_TEST = 10000;
   }

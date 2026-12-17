@@ -1,0 +1,147 @@
+status	key	command
+# Mozc Zen. Ctrl + a key of the right hand stands for another key, the same
+# while composing and converting (rows made from that key's): Ctrl+J / K =
+# Left / Right, Ctrl+H / L = Shift+Left / Right, Ctrl+; = Enter, Ctrl+U =
+# Backspace, Ctrl+I = Shift+Tab, Ctrl+N M , . / = F6 to F10, Ctrl+Space =
+# Space, Ctrl+Shift+Space = Shift+Space, and Ctrl+Z = Esc. Before typing,
+# Ctrl keys go to the application (Ctrl+Backspace undoes the commit).
+Composition	ASCII	InsertCharacter
+Composition	Backspace	Backspace
+Composition	Ctrl ,	ConvertToHalfWidth
+Composition	Ctrl .	ConvertToFullAlphanumeric
+Composition	Ctrl /	ConvertToHalfAlphanumeric
+Composition	Ctrl ;	Commit
+Composition	Ctrl Backspace	Backspace
+Composition	Ctrl Enter	Commit
+Composition	Ctrl Left	MoveCursorToBeginning
+Composition	Ctrl Right	MoveCursorToEnd
+Composition	Ctrl Shift Space	Convert
+Composition	Ctrl Space	Convert
+Composition	Ctrl h	MoveCursorLeft
+Composition	Ctrl j	MoveCursorLeft
+Composition	Ctrl k	MoveCursorRight
+Composition	Ctrl l	MoveCursorRight
+Composition	Ctrl m	ConvertToFullKatakana
+Composition	Ctrl n	ConvertToHiragana
+Composition	Ctrl u	Backspace
+Composition	Ctrl z	Cancel
+Composition	Delete	Delete
+Composition	Down	MoveCursorToEnd
+Composition	ESC	Cancel
+Composition	Eisu	ToggleAlphanumericMode
+Composition	End	MoveCursorToEnd
+Composition	Enter	Commit
+Composition	F10	ConvertToHalfAlphanumeric
+Composition	F2	ConvertWithoutHistory
+Composition	F6	ConvertToHiragana
+Composition	F7	ConvertToFullKatakana
+Composition	F8	ConvertToHalfWidth
+Composition	F9	ConvertToFullAlphanumeric
+Composition	Hankaku/Zenkaku	IMEOff
+Composition	Henkan	Convert
+Composition	Hiragana	CompositionModeHiragana
+Composition	Home	MoveCursorToBeginning
+Composition	Kanji	IMEOff
+Composition	Katakana	CompositionModeFullKatakana
+Composition	Left	MoveCursorLeft
+Composition	Muhenkan	SwitchKanaType
+Composition	OFF	IMEOff
+Composition	ON	IMEOn
+Composition	Right	MoveCursorRight
+Composition	Shift Backspace	Backspace
+Composition	Shift ESC	Cancel
+Composition	Shift Left	MoveCursorLeft
+Composition	Shift Muhenkan	ConvertToFullAlphanumeric
+Composition	Shift Right	MoveCursorRight
+Composition	Shift Space	Convert
+Composition	Space	Convert
+Composition	Tab	PredictAndConvert
+Composition	VirtualEnter	Commit
+Composition	VirtualLeft	MoveCursorLeft
+Composition	VirtualRight	MoveCursorRight
+Conversion	Backspace	Cancel
+Conversion	Ctrl ,	ConvertToHalfWidth
+Conversion	Ctrl .	ConvertToFullAlphanumeric
+Conversion	Ctrl /	ConvertToHalfAlphanumeric
+Conversion	Ctrl ;	Commit
+Conversion	Ctrl Backspace	Cancel
+Conversion	Ctrl Down	CommitOnlyFirstSegment
+Conversion	Ctrl Enter	Commit
+Conversion	Ctrl Left	SegmentFocusFirst
+Conversion	Ctrl Right	SegmentFocusLast
+Conversion	Ctrl Shift Space	ConvertPrev
+Conversion	Ctrl Space	ConvertNext
+Conversion	Ctrl h	SegmentWidthShrink
+Conversion	Ctrl i	ConvertPrev
+Conversion	Ctrl j	SegmentFocusLeft
+Conversion	Ctrl k	SegmentFocusRight
+Conversion	Ctrl l	SegmentWidthExpand
+Conversion	Ctrl m	ConvertToFullKatakana
+Conversion	Ctrl n	ConvertToHiragana
+Conversion	Ctrl u	Cancel
+Conversion	Ctrl z	Cancel
+Conversion	Delete	Cancel
+Conversion	Down	MenuNextOrShrink
+Conversion	ESC	Cancel
+Conversion	Eisu	ToggleAlphanumericMode
+Conversion	End	SegmentFocusLast
+Conversion	Enter	Commit
+Conversion	F10	ConvertToHalfAlphanumeric
+Conversion	F6	ConvertToHiragana
+Conversion	F7	ConvertToFullKatakana
+Conversion	F8	ConvertToHalfWidth
+Conversion	F9	ConvertToFullAlphanumeric
+Conversion	Hankaku/Zenkaku	IMEOff
+Conversion	Henkan	ConvertNext
+Conversion	Hiragana	CompositionModeHiragana
+Conversion	Home	SegmentFocusFirst
+Conversion	Kanji	IMEOff
+Conversion	Katakana	CompositionModeFullKatakana
+Conversion	Left	SegmentFocusLeft
+Conversion	Muhenkan	SwitchKanaType
+Conversion	OFF	IMEOff
+Conversion	ON	IMEOn
+Conversion	PageDown	ConvertNextPage
+Conversion	PageUp	ConvertPrevPage
+Conversion	Right	SegmentFocusRight
+Conversion	Shift Backspace	BlockBackspace
+Conversion	Shift Delete	BlockDelete
+Conversion	Shift Down	ConvertNextPage
+Conversion	Shift ESC	Cancel
+Conversion	Shift Henkan	ConvertPrev
+Conversion	Shift Left	SegmentWidthShrink
+Conversion	Shift Muhenkan	ConvertToFullAlphanumeric
+Conversion	Shift Right	SegmentWidthExpand
+Conversion	Shift Space	ConvertPrev
+Conversion	Shift Tab	ConvertPrev
+Conversion	Shift Up	ConvertPrevPage
+Conversion	Space	ConvertNext
+Conversion	Tab	PredictAndConvert
+Conversion	Up	MenuPrevOrExpand
+Conversion	VirtualEnter	CommitOnlyFirstSegment
+Conversion	VirtualLeft	SegmentWidthShrink
+Conversion	VirtualRight	SegmentWidthExpand
+DirectInput	Eisu	IMEOn
+DirectInput	F13	IMEOn
+DirectInput	Hankaku/Zenkaku	IMEOn
+DirectInput	Henkan	Reconvert
+DirectInput	Hiragana	IMEOn
+DirectInput	Kanji	IMEOn
+DirectInput	Katakana	IMEOn
+DirectInput	ON	IMEOn
+Precomposition	ASCII	InsertCharacter
+Precomposition	Backspace	Revert
+Precomposition	Ctrl Backspace	Undo
+Precomposition	Eisu	ToggleAlphanumericMode
+Precomposition	Hankaku/Zenkaku	IMEOff
+Precomposition	Henkan	Reconvert
+Precomposition	Hiragana	CompositionModeHiragana
+Precomposition	Kanji	IMEOff
+Precomposition	Katakana	CompositionModeFullKatakana
+Precomposition	Muhenkan	CompositionModeSwitchKanaType
+Precomposition	OFF	IMEOff
+Precomposition	ON	IMEOn
+Precomposition	Shift Muhenkan	ToggleAlphanumericMode
+Precomposition	Shift Space	InsertAlternateSpace
+Precomposition	Space	InsertSpace
+Prediction	Ctrl Delete	DeleteSelectedCandidate
