@@ -71,11 +71,16 @@ SEND_AUTO_REPEAT_KEY	Right
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	2
 SEND_KEY	Right
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
-# End and Home while selecting: the last and the first.
+# End while selecting: the last block. Home: composing at the start.
 SEND_KEY	End
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	2
 SEND_KEY	Home
-EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_KEY	ESC
+SEND_KEY	ESC
+SEND_KEYS	watashinonamaehanakanodesu
+SEND_KEY	Right
 
 # Typing goes to the end (nothing was fixed: composing as usual).
 SEND_KEY	a
@@ -334,6 +339,30 @@ EXPECT_PREEDIT_IN_DETAIL	わ	たしの	名前
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	0
 SEND_KEY	ESC
 SEND_KEY	ESC
+# From a selected block with its menu open, and from the candidates of Space:
+# the candidate chosen is kept.
+CLEAR_USER_PREDICTION
+SEND_KEYS	watashinonamae
+SEND_KEY	Left
+SEND_KEY	Space
+SEND_KEY	Home
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_KEY	a
+EXPECT_PREEDIT_CURSOR_POS	1
+SEND_KEY	ESC
+SEND_KEY	ESC
+SEND_KEYS	watashinonamae
+SEND_KEY	Space
+EXPECT_PREEDIT	ワタシの名前
+SEND_KEY	Home
+EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
+EXPECT_PREEDIT_CURSOR_POS	0
+SEND_KEY	a
+EXPECT_PREEDIT_CURSOR_POS	1
+EXPECT_PREEDIT	あワタシの名前
+SEND_KEY	Enter
+EXPECT_RESULT	あワタシの名前
 
 # Typing while the menu is open: all that is shown is committed, the key
 # starts the next text; punctuation too.

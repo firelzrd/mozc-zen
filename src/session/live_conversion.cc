@@ -215,6 +215,17 @@ bool LiveConversion::EnterAtStart(commands::Command* command) {
   return true;
 }
 
+bool LiveConversion::FromConverting(commands::Command* command) {
+  // Home (the key that puts the caret at the start while composing) does so
+  // from the candidates too (Space), as from a selected block.
+  if (!session_->IsLiveConversion() ||
+      context()->state() != ImeContext::CONVERSION ||
+      !IsCaretToStart(command->input().key())) {
+    return false;
+  }
+  return EnterAtStart(command);
+}
+
 bool LiveConversion::FromComposing(commands::Command* command) {
   // Under live conversion what is composed is shown converted: a key does
   // what the conversion keymap binds it to (moving between the segments
@@ -245,6 +256,13 @@ bool LiveConversion::FromComposing(commands::Command* command) {
     return session_->Delete(command);
   }
   return false;
+}
+
+bool LiveConversion::IsCaretToStart(const commands::KeyEvent& key) const {
+  CompositionCommand composing = keymap::CompositionState::NONE;
+  return context()->GetKeyMapManager().GetCommandComposition(key,
+                                                             &composing) &&
+         composing == keymap::CompositionState::MOVE_CURSOR_TO_BEGINNING;
 }
 
 bool LiveConversion::IsDeleting(const commands::KeyEvent& key) const {
@@ -677,6 +695,12 @@ bool LiveConversion::HandleSelecting(commands::Command* command,
       edge_backspace ? c->Backspace() : c->Delete();
       return !edge_backspace;
     });
+    return true;
+  }
+  if (IsCaretToStart(key)) {
+    // Home: composing at the start, as while composing.
+    editor_->CaretToStart();
+    Finish(command);
     return true;
   }
   if (IsDeleting(key)) {

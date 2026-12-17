@@ -74,6 +74,8 @@ class LiveConversion {
   // A key the conversion keymap binds to a segment command, while composing
   // without the editor.
   bool FromComposing(commands::Command* command);
+  // Home from the candidates (Space): composing at the start.
+  bool FromConverting(commands::Command* command);
   // A key or command while active: true if handled (else the session's usual
   // handling follows, the editor ended if the text changes).
   bool HandleKey(commands::Command* command);
@@ -113,6 +115,8 @@ class LiveConversion {
   bool HandleComposing(commands::Command* command,
                        keymap::CompositionState::Commands composing,
                        keymap::ConversionState::Commands conversion);
+  // The key puts the caret at the start while composing (Home).
+  bool IsCaretToStart(const commands::KeyEvent& key) const;
   bool IsDeleting(const commands::KeyEvent& key) const;
   static std::optional<Script> ScriptOf(
       keymap::ConversionState::Commands command);

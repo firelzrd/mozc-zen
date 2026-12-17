@@ -580,7 +580,8 @@ bool Session::SendKey(commands::Command* command) {
     MaybeSetUndoStatus(command);
     return true;
   }
-  if (!live().active() && live().FromComposing(command)) {
+  if (!live().active() &&
+      (live().FromComposing(command) || live().FromConverting(command))) {
     MaybeSetUndoStatus(command);
     return true;
   }
