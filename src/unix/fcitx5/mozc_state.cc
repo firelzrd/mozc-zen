@@ -53,6 +53,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "base/process.h"
+#include "base/util.h"
 #include "base/vlog.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -507,6 +508,9 @@ void MozcState::UpdateCompletion(const mozc::commands::Output& output) {
       }
       reading += segment.key();
       display += segment.value();
+    }
+    if (output.preedit().cursor() != mozc::Util::CharsLen(display)) {
+      return;  // the caret is inside: a completion goes on from the end
     }
     for (const char c : reading) {
       if (absl::ascii_isalpha(static_cast<unsigned char>(c))) {
