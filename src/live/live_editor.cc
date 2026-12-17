@@ -929,6 +929,9 @@ bool LiveEditor::CaretToEnd() {
     return false;
   }
   typed_ = false;
+  // Back at the end, as with Return: what is shown stays until the next
+  // edit (the block edited is converted by itself).
+  held_ = true;
   AskNext();
   return true;
 }
