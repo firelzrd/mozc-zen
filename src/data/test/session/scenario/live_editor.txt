@@ -33,7 +33,7 @@
 # conversions are Mozc's.
 
 SET_CONFIG	preedit_method	ROMAN
-SET_CONFIG	session_keymap	MSIME
+SET_CONFIG	session_keymap	MOZC_ZEN
 SEND_KEY	ON
 RESET_CONTEXT
 SWITCH_COMPOSITION_MODE	HIRAGANA
@@ -476,13 +476,13 @@ SEND_KEY	Left
 EXPECT_PREEDIT_IN_DETAIL	私の名前はなかの	です
 SEND_KEY	Shift Right
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	1
-SEND_KEY	Down
+SEND_KEY	Left
 EXPECT_PREEDIT_IN_DETAIL	私の名前はなかの	で	す
 SEND_KEY	Backspace
 EXPECT_HIGHLIGHTED_SEGMENT_INDEX	-1
 SEND_KEY	ESC
 SEND_KEY	ESC
-SET_CONFIG	session_keymap	MSIME
+SET_CONFIG	session_keymap	MOZC_ZEN
 
 # From the whole-sentence candidates (Space): Shift+Left resizes all of it;
 # Backspace goes back, held it goes on deleting; Shift+Backspace edits at

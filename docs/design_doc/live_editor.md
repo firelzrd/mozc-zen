@@ -189,7 +189,7 @@ R1 と R6 は `CheckInvariants()` で確かめます。ほかは、無作為の�
 |---|---|---|
 | StartResize(方向) | SegmentWidth*、MoveCut*、**MenuPrevOrExpand / MenuNextOrShrink**（入力中の文末） | 全文の伸縮を始める。← 側なら末尾の 1 文字前までを、→ 側なら先頭の 1 文字を選ぶ |
 | MoveFocus(方向, 反復) | SegmentFocus*、MoveBlock* | 隣の文節を選ぶ。入力中からは、最初／最後の文節を選ぶ |
-| FocusFirst / FocusLast | **FocusFirstBlock / FocusLastBlock** | 最初／最後の文節を選ぶ（入力中と Space の候補からも）。既定のキー設定には割り当てない |
+| FocusFirst / FocusLast | **FocusFirstBlock / FocusLastBlock** | 最初／最後の文節を選ぶ（入力中と Space の候補からも）。どのプリセットにも割り当てない |
 | Resize(方向, 反復) | SegmentWidth*、MoveCut*、**MenuPrevOrExpand / MenuNextOrShrink**（メニューなし） | focus（途中では open）の右端を動かす（User）。メニューは閉じる。長さは 1 文字以上 |
 | Convert(方向) | ConvertNext / Prev、**MenuNextOrShrink / MenuPrevOrExpand**（メニューあり） | メニューを開く、次／前の候補へ（User） |
 | Choose(番号) | 候補ウィンドウの数字（1〜9） | 表示している頁のその候補へ（User）。その候補がなければ、文字と同じ |
@@ -206,17 +206,17 @@ R1 と R6 は `CheckInvariants()` で確かめます。ほかは、無作為の�
 
 - **MenuNextOrShrink / MenuPrevOrExpand**：↓ と ↑ に割り当てます。Space と ↓ は今は同じ ConvertNext なので、分けるために要ります。メニューがなければ縮める／伸ばす（入力中も）、あれば次／前の候補です。ライブ変換を使わない普通の変換では、ConvertNext / ConvertPrev と同じです。
 - **BlockBackspace / BlockDelete**：変換中の Shift + Backspace と Shift + Delete に割り当てます。ライブ変換を使わない普通の変換では、Cancel と同じです。
-- **FocusFirstBlock / FocusLastBlock**：Home と End が文頭・文末で入力中にするキーになったので、最初／最後の文節を選ぶ従来の動きを残すためのコマンドです。既定のキー設定には割り当てません。ライブ変換を使わないときは SegmentFocusFirst / Last と同じです。
+- **FocusFirstBlock / FocusLastBlock**：Home と End が文頭・文末で入力中にするキーになったので、最初／最後の文節を選ぶ従来の動きを残すためのコマンドです。どのプリセットにも割り当てません。ライブ変換を使わないときは SegmentFocusFirst / Last と同じです。
 
 Backspace と Esc は、変換中のキー設定ではどちらも Cancel です。そこで、**入力中のキー設定で Backspace に割り当てたキー**を Return とみなします（Ctrl + 文字に割り当てている場合も同じ）。ただし、変換中に BlockBackspace を割り当てたキーは、そちらを先に見ます。
 
-既定のキー設定で変えるのは、変換中の次の行です。利用者が自分で作ったキー設定は書き換えないので、新しいコマンドは自分で足してもらいます。
+新しいコマンドを割り当てるのは、Mozc Zen 専用のプリセット「Mozc Zen」の変換中の次の行です。MS-IME・ATOK・ことえりなどのプリセットは元の Mozc のままにします。利用者が自分で作ったキー設定は書き換えないので、新しいコマンドは自分で足してもらいます。
 
-| キー | 今 | 新しい割り当て |
+| キー | MS-IME 風 | Mozc Zen |
 |---|---|---|
-| ↓ | ConvertNext（ATOK 風は CommitOnlyFirstSegment） | MenuNextOrShrink |
+| ↓ | ConvertNext | MenuNextOrShrink |
 | ↑ | ConvertPrev | MenuPrevOrExpand |
-| Shift + Backspace | Cancel（ATOK 風・ことえり風は割り当てなし） | BlockBackspace |
+| Shift + Backspace | Cancel | BlockBackspace |
 | Shift + Delete | 割り当てなし | BlockDelete |
 
 ### 状態の移り方

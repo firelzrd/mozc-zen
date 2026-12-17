@@ -89,7 +89,7 @@ Conversion	Ctrl Up	ConvertPrev
 Conversion	Ctrl x	ConvertNext
 Conversion	Ctrl z	Cancel
 Conversion	Delete	Cancel
-Conversion	Down	MenuNextOrShrink
+Conversion	Down	ConvertNext
 Conversion	Eisu	ToggleAlphanumericMode
 Conversion	End	SegmentFocusLast
 Conversion	Enter	Commit
@@ -114,8 +114,7 @@ Conversion	ON	IMEOn
 Conversion	PageDown	ConvertNextPage
 Conversion	PageUp	ConvertPrevPage
 Conversion	Right	SegmentFocusRight
-Conversion	Shift Backspace	BlockBackspace
-Conversion	Shift Delete	BlockDelete
+Conversion	Shift Backspace	Cancel
 Conversion	Shift Down	ConvertNextPage
 Conversion	Shift ESC	Cancel
 Conversion	Shift Henkan	ConvertPrev
@@ -127,7 +126,7 @@ Conversion	Shift Tab	ConvertPrev
 Conversion	Shift Up	ConvertPrevPage
 Conversion	Space	ConvertNext
 Conversion	Tab	PredictAndConvert
-Conversion	Up	MenuPrevOrExpand
+Conversion	Up	ConvertPrev
 Conversion	VirtualLeft	SegmentWidthShrink
 Conversion	VirtualRight	SegmentWidthExpand
 Conversion	VirtualEnter	CommitOnlyFirstSegment

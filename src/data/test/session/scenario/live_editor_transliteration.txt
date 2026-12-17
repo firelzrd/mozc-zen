@@ -34,7 +34,7 @@
 # test engine has no supplemental model: the conversions are Mozc's.
 
 SET_CONFIG	preedit_method	ROMAN
-SET_CONFIG	session_keymap	MSIME
+SET_CONFIG	session_keymap	MOZC_ZEN
 SEND_KEY	ON
 RESET_CONTEXT
 SWITCH_COMPOSITION_MODE	HIRAGANA
