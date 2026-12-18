@@ -29,6 +29,7 @@
 
 #include "zenz/zenz_supplemental_model.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -59,6 +60,7 @@
 #include "testing/gunit.h"
 #include "zen/learning/fake_user_dictionary.h"
 #include "zenz/learned_bias.h"
+#include "zenz/zenz_model.h"
 
 namespace mozc::zenz {
 namespace {
@@ -69,21 +71,6 @@ ConversionRequest RequestWith(const config::Config& config,
       .SetConfig(config)
       .SetRequest(request)
       .Build();
-}
-
-// Space computed ahead follows the user's setting in the session's config
-// as it is, request by request: turning it off or on needs no restart.
-TEST(ZenzSupplementalModelTest, SpeculationFollowsTheConfigLive) {
-  config::Config config;
-  const commands::Request request;
-  EXPECT_FALSE(ZenzSupplementalModel::SpeculationRequested(
-      RequestWith(config, request)));  // the default
-  config.mutable_zen_config()->set_npu_speculate_space(true);
-  EXPECT_TRUE(ZenzSupplementalModel::SpeculationRequested(
-      RequestWith(config, request)));
-  config.mutable_zen_config()->set_npu_speculate_space(false);
-  EXPECT_FALSE(ZenzSupplementalModel::SpeculationRequested(
-      RequestWith(config, request)));
 }
 
 // A session uses zenz only with the mark ApplyZenRequest sets from the
@@ -303,8 +290,8 @@ void ALearnedSpanIsShownByTheLiveDisplay(const std::string& path) {
       {{"いま", "今"}, {"なんじ？", "何時？"}},
       {{"いま", "今"}, {"なんじ", "何時"}, {"？", "？"}}};
   // The first result of PostCorrect: the live display (suggestion: the
-  // greedy decode gated by the span's confidence; prediction: the beam
-  // gated by the beam's agreement).
+  // greedy decode gated by the span's confidence; prediction: the greedy
+  // decode). A new table clears what was decoded, as ZenzSwitcher does.
   auto shown = [&](ConversionRequest::RequestType type,
                    const std::vector<std::pair<std::string, std::string>>&
                        segments,
@@ -324,11 +311,13 @@ void ALearnedSpanIsShownByTheLiveDisplay(const std::string& path) {
   for (const auto type :
        {ConversionRequest::SUGGESTION, ConversionRequest::PREDICTION}) {
     zenz->SetLearnedBias(nullptr);
+    zenz->ClearCache();
     for (const auto& segments : bases) {
       std::cout << "type " << type << " plain segments=" << segments.size()
                 << ": " << shown(type, segments, "いまなんじ？") << "\n";
     }
     zenz->SetLearnedBias(ImaBias("なんじ？"));
+    zenz->ClearCache();
     for (const auto& segments : bases) {
       const std::string value = shown(type, segments, "いまなんじ？");
       std::cout << "type " << type << " learned segments=" << segments.size()
@@ -342,6 +331,7 @@ void ALearnedSpanIsShownByTheLiveDisplay(const std::string& path) {
     std::cout << "type " << type << " control ねこは: "
               << shown(type, {{"ねこは", "猫は"}}, "ねこは") << "\n";
     zenz->SetLearnedBias(NameBias("あゆみ", "歩"));
+    zenz->ClearCache();
     for (const auto& segments : bases) {
       EXPECT_EQ(shown(type, segments, "いまなんじ？"), "今何時？") << type;
     }
@@ -532,6 +522,62 @@ TEST(ZenzSupplementalModelTest, ALearnedSpanIsShownByTheLiveDisplay) {
   for (const std::string& model : models) {
     SCOPED_TRACE(model);
     ALearnedSpanIsShownByTheLiveDisplay(model);
+  }
+}
+
+// With a real model: Space's list (prediction) and the conversion are the
+// greedy conversion first, then Mozc's results; no beam search runs
+// (candidate_lists.md §2).
+void SpaceListsTheGreedyConversionWithoutBeam(const std::string& path) {
+  ZenzModel::Options model_options;
+  model_options.n_threads = 4;
+  absl::StatusOr<std::unique_ptr<ZenzModel>> model =
+      ZenzModel::Create(path, model_options);
+  ASSERT_TRUE(model.ok()) << model.status();
+  ZenzModel* raw = model->get();
+  ZenzSupplementalModel zenz(*std::move(model),
+                             ZenzSupplementalModel::Options());
+  commands::Request request;
+  request.set_enable_live_conversion(true);
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const int before = raw->BeamSearchesForTest();
+  for (const auto type :
+       {ConversionRequest::PREDICTION, ConversionRequest::CONVERSION}) {
+    const ConversionRequest conversion = ConversionRequestBuilder()
+                                             .SetConfig(config::Config())
+                                             .SetRequest(request)
+                                             .SetRequestType(type)
+                                             .SetKey("いまなんじ？")
+                                             .Build();
+    prediction::Result mozc = NanjiBase({{"いま", "今"}, {"なんじ？", "何時？"}});
+    mozc.attributes |= converter::Attribute::REALTIME_TOP;
+    prediction::Result other =
+        NanjiBase({{"いま", "居間"}, {"なんじ？", "何時？"}});
+    std::vector<prediction::Result> results = {mozc, other};
+    zenz.PostCorrect(conversion, results);
+    ASSERT_GE(results.size(), 2) << type;
+    EXPECT_TRUE(results.front().attributes &
+                converter::Attribute::SUPPLEMENTAL_MODEL)
+        << type;
+    // Mozc's results follow, each once.
+    EXPECT_EQ(std::count_if(results.begin(), results.end(),
+                            [](const prediction::Result& r) {
+                              return r.value == "居間何時？";
+                            }),
+              1)
+        << type;
+  }
+  EXPECT_EQ(raw->BeamSearchesForTest(), before);
+}
+
+TEST(ZenzSupplementalModelTest, SpaceListsTheGreedyConversionWithoutBeam) {
+  const std::vector<std::string> models = TestModels();
+  if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";
+  for (const std::string& model : models) {
+    SCOPED_TRACE(model);
+    SpaceListsTheGreedyConversionWithoutBeam(model);
   }
 }
 

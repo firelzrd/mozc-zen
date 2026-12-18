@@ -163,11 +163,6 @@ std::unique_ptr<zenz::ZenzSupplementalModel> BuildZenz(
   zenz::ZenzSupplementalModel::Options options;
   options.completion_threshold = ZenSettingNumber(
       ReadZenSettings(), "completion_threshold", options.completion_threshold);
-  // Space's conversion can be computed ahead (on the NPU only); whether
-  // it is, is each session's (its user's setting, read as it is now:
-  // ZenzSupplementalModel::SpeculationRequested).
-  options.speculate_space = model_options.npu;
-  options.speculate_delay_ms = settings.speculate_delay_ms;
   const absl::Time start = absl::Now();
   auto zenz = zenz::ZenzSupplementalModel::CreateFromFile(
       settings.model_path, model_options, options);

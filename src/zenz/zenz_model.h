@@ -200,7 +200,7 @@ class ZenzModel {
 
   // Runs each kind of decoding once, as the calls above do (a prompt with
   // left context in one batch, greedy steps, draft verification, scoring,
-  // a beam search of `beam_width`, reading prediction, and batches of each
+  // reading prediction, and batches of each
   // size class the GPU kernels are specialised for), so that the first real
   // calls do not pay for what a first use costs: GPU pipelines compiled
   // (with an empty shader cache), model pages read from disk. Leaves the
@@ -209,7 +209,7 @@ class ZenzModel {
   // stops when `cancel` becomes true; never runs again once another call
   // has been made. Returns whether it ran to the end. For a background
   // thread right after loading.
-  bool WarmUp(int beam_width, const std::atomic<bool>* cancel = nullptr)
+  bool WarmUp(const std::atomic<bool>* cancel = nullptr)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Decodes with `bias` (learned_bias.h) from now on: greedy decoding

@@ -61,9 +61,10 @@ namespace mozc::zenz {
 // (Converter::MaybeApplyPredictionToConversion).
 //
 // For SUGGESTION / PREDICTION zenz conversions lead the results; with
-// Request.enable_live_conversion the first one is the live display: the top
-// conversion with the spans the beam does not agree on left in kana,
-// followed by the top conversion itself.
+// Request.enable_live_conversion the first one is the live display: the
+// greedy conversion with the spans the model is not sure of left in kana,
+// followed by the greedy conversion itself. No beam search: Space lists the
+// greedy conversion and Mozc's (docs/design_doc/candidate_lists.md).
 //
 // PostCorrect is only called by the converter when the request has
 // RewriterInterface::kDisableCollocation in
@@ -90,13 +91,10 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   Aligned WithForms(const config::Config& config, Aligned a) const;
 
   struct Options {
-    int beam_width = 5;
-    // Also run for SUGGESTION / PREDICTION (every keystroke). A beam search
-    // costs tens of milliseconds on CPU.
+    // Also run for SUGGESTION / PREDICTION (every keystroke).
     bool enable_for_prediction = true;
-    int prediction_beam_width = 4;
-    // Live conversion keeps a span in kana unless this share of the beam
-    // probability agrees with the top candidate on it.
+    // Live conversion keeps a span in kana unless the product of its
+    // characters' probabilities reaches this.
     double span_confidence_threshold = 0.5;
     // A user dictionary word in Mozc's conversion gives way to the model's
     // conversion of its reading only when that is another dictionary word
@@ -113,12 +111,6 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
     // 0.005 mostly not.
     double completion_threshold = 0.05;
     int completion_max_chars = 16;
-    // Space's beam search can be computed ahead (ZenzModel::
-    // SpeculateConvert, which runs only on the NPU) in the background once
-    // a keystroke's decode is done and nothing else waits, after this
-    // delay; whether it is depends on the session (SpeculationRequested).
-    bool speculate_space = false;
-    int speculate_delay_ms = 0;
   };
 
   // A predicted continuation: its reading and its conversion.
@@ -156,8 +148,8 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // whose results would be thrown away (the warm-up, keystroke decodes not
   // yet done, comparisons, Space computed ahead, a completion: its `done`
   // gets no completion), is cancelled at once and none starts any more; no
-  // more callbacks. The calls made on it (a keystroke's conversion, Space's
-  // beam search) still finish with their results; the destructor then joins
+  // more callbacks. The calls made on it (a keystroke's conversion, Space's)
+  // still finish with their results; the destructor then joins
   // the worker.
   void StopBackground();
 
@@ -185,12 +177,6 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // which the model's lifetime follows: zen/engine_use.h); a session not
   // using it sends it nothing.
   static bool Requested(const ConversionRequest& request);
-  // Whether this request's session wants Space computed ahead: its user's
-  // setting (ZenConfig.npu_speculate_space), from the session's config as
-  // it is now (a new config reaches the sessions at once), so turning it
-  // on or off needs no restart. Applies only where the model can
-  // (Options::speculate_space).
-  static bool SpeculationRequested(const ConversionRequest& request);
 
   // Makes keystroke decoding asynchronous: a keystroke that appends to the
   // reading returns at once with the last result plus the new kana, decoding
@@ -351,6 +337,8 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // place after the same left context answers (typing on decides again in
   // the background without flipping the display back), else the user word.
   bool ZenzWins(CompareJob job, bool use_async) const;
+  // The greedy conversion of `key`. With `from_reading`, all of it from the
+  // reading: spoken parts and user words are not kept.
   bool ConvertKeystroke(const ConversionRequest& request,
                         const std::string& key,
                         const prediction::Result& base,
@@ -358,7 +346,8 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
                         absl::string_view left_context,
                         absl::string_view preedit, bool use_async,
                         Aligned& top, Aligned& gated, bool no_wait = false,
-                        bool peek = false, bool* refused = nullptr) const;
+                        bool peek = false, bool* refused = nullptr,
+                        bool from_reading = false) const;
   bool AppendTypedPiece(ZenzModel::GreedyResult g, const std::string& key,
                         const std::vector<std::string>& span_keys,
                         absl::string_view preedit, Aligned& top,

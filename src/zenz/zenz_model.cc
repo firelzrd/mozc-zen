@@ -1887,7 +1887,7 @@ double ZenzModel::Score(absl::string_view left_context,
                         : scores.front();
 }
 
-bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
+bool ZenzModel::WarmUp(const std::atomic<bool>* cancel) {
   const Stop stop = [this, cancel] {
     return called_.load() || (cancel != nullptr && cancel->load());
   };
@@ -1919,7 +1919,7 @@ bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
     finished = [&] {
       // Typing after some text: the prompt with its left context in one
       // batch, greedy steps; a character more, the last output verified as
-      // a draft in one batch; the user word comparison; Space.
+      // a draft in one batch; the user word comparison.
       constexpr absl::string_view kLeft = "今日はいい天気なので、";
       constexpr absl::string_view kReading = "こうえんにいく";
       ConvertGreedyLocked(kLeft, "", "こうえんに", stop);
@@ -1928,8 +1928,6 @@ bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
       if (stop()) return false;
       const std::string values[] = {"公園に行く", "講演に行く"};
       ScoreTailsLocked(kLeft, "", kReading, values, stop);
-      if (stop()) return false;
-      ConvertLocked(kLeft, "", kReading, beam_width, stop);
       if (stop()) return false;
       PredictReadingLocked(kLeft, "こうえんに", 4, stop);
       // Batches of every size class, with logits for each token: Vulkan
@@ -2053,7 +2051,7 @@ double ZenzModel::Score(absl::string_view left_context,
   return std::numeric_limits<double>::quiet_NaN();
 }
 
-bool ZenzModel::WarmUp(int beam_width, const std::atomic<bool>* cancel) {
+bool ZenzModel::WarmUp(const std::atomic<bool>* cancel) {
   return false;
 }
 

@@ -234,12 +234,6 @@ struct ZenzSupplementalModel::Async {
   double decode_ms ABSL_GUARDED_BY(mutex) = 0;
   std::thread worker;
   std::optional<CompletionJob> completion ABSL_GUARDED_BY(mutex);
-  // The input whose Space conversion is computed ahead (the latest
-  // keystroke decode's), when there is nothing else to do.
-  std::optional<Job> speculation ABSL_GUARDED_BY(mutex);
-  // Whether the latest keystroke's session wants it
-  // (SpeculationRequested).
-  std::atomic<bool> speculate{false};
   // Decodes of readings before a spoken part (not the one being typed).
   std::deque<std::pair<Job, ZenzModel::GreedyResult>> memo
       ABSL_GUARDED_BY(mutex);
@@ -300,7 +294,6 @@ void ZenzSupplementalModel::StopBackground() {
     async_->callback = nullptr;
     async_->pending.reset();
     async_->compares.clear();
-    async_->speculation.reset();
     completion = std::move(async_->completion);
     async_->completion.reset();
   }
@@ -328,40 +321,22 @@ void ZenzSupplementalModel::WorkerLoop() {
   // First the model's warm-up, which gives way to the first request: a
   // keystroke for the worker cancels it, a call from another thread
   // preempts it.
-  model()->WarmUp(options_.beam_width, &a.cancel);
+  model()->WarmUp(&a.cancel);
   while (true) {
     Async::Job job;
     int generation = 0;
     std::optional<CompareJob> compare;
     std::optional<CompletionJob> completion;
-    std::optional<Async::Job> speculation;
     {
       absl::MutexLock lock(a.mutex);
-      auto work = +[](Async* a) ABSL_EXCLUSIVE_LOCKS_REQUIRED(a->mutex) {
-        return a->stop || a->pending.has_value() || !a->compares.empty() ||
-               a->completion.has_value();
-      };
       a.mutex.Await(absl::Condition(
           +[](Async* a) ABSL_EXCLUSIVE_LOCKS_REQUIRED(a->mutex) {
             return a->stop || a->pending.has_value() ||
-                   !a->compares.empty() || a->completion.has_value() ||
-                   a->speculation.has_value();
+                   !a->compares.empty() || a->completion.has_value();
           },
           &a));
       if (a.stop) return;
-      // Only a speculation: after the delay, unless other work came.
-      if (!work(&a) && options_.speculate_delay_ms > 0) {
-        a.mutex.AwaitWithTimeout(
-            absl::Condition(work, &a),
-            absl::Milliseconds(options_.speculate_delay_ms));
-        if (a.stop) return;
-      }
-      if (!work(&a)) {
-        // (dropped if turned off since)
-        if (a.speculate) speculation = *std::move(a.speculation);
-        a.speculation.reset();
-        a.cancel = false;
-      } else if (!a.pending.has_value()) {
+      if (!a.pending.has_value()) {
         // Keystrokes first, then comparisons (of what the keystrokes
         // decoded, whose cache they reuse); a completion when there is none.
         if (!a.compares.empty()) {
@@ -388,15 +363,6 @@ void ZenzSupplementalModel::WorkerLoop() {
     if (completion.has_value()) {
       RunCompletion(*std::move(completion));
       completion.reset();
-      continue;
-    }
-    if (speculation.has_value()) {
-      // Gives way to any other model call and to the next keystroke (which
-      // cancels); what it did is kept for Space, or for the next try.
-      model()->SpeculateConvert(speculation->left, speculation->right,
-                               speculation->key,
-                               options_.prediction_beam_width, &a.cancel,
-                               speculation->segments);
       continue;
     }
     {
@@ -437,9 +403,6 @@ void ZenzSupplementalModel::WorkerLoop() {
       a.done = std::move(result);
       a.recent.emplace_front(*a.done_job, a.done);
       if (a.recent.size() > 8) a.recent.pop_back();
-      if (options_.speculate_space && a.speculate) {
-        a.speculation = *a.done_job;
-      }
       callback = a.callback;
     }
     if (callback) callback();
@@ -510,7 +473,6 @@ void ZenzSupplementalModel::ClearCache() {
   a.done = {};
   a.recent.clear();
   a.memo.clear();
-  a.speculation.reset();
 }
 
 void ZenzSupplementalModel::SetLearnedBias(
@@ -814,55 +776,6 @@ prediction::Result MakeResult(const prediction::Result& base,
   r.post_correction_prob = a.prob;
   r.cost = base.cost - 1;
   return r;
-}
-
-// Top conversion with the spans that the beam does not agree on (probability
-// share below `threshold`) replaced by their reading.
-Aligned GateBySpan(const std::string& key, const std::vector<Aligned>& beam,
-                   double threshold, absl::string_view preedit) {
-  const Aligned& top = beam.front();
-  std::vector<std::string> top_keys;
-  for (const AlignedSpan& s : top.spans) top_keys.push_back(s.key);
-  std::vector<double> agree(top.spans.size(), 0.0);
-  double total = 0;
-  for (const Aligned& c : beam) {
-    const std::optional<std::vector<AlignedSpan>> spans =
-        AlignToSpans(key, c.value, top_keys);
-    const bool aligned = spans.has_value() && spans->size() == top.spans.size();
-    // Where the top has spans a learned surface wrote, the others agree
-    // among the candidates that have them too: the model's probabilities
-    // are those of its own choice, which the correction overruled (§6).
-    bool same_learned = true;
-    for (size_t k = 0; k < top.spans.size(); ++k) {
-      if (!top.spans[k].learned) continue;
-      same_learned = same_learned && aligned &&
-                     (*spans)[k].value == top.spans[k].value;
-    }
-    if (!same_learned) continue;
-    total += c.prob;
-    if (!aligned) continue;
-    for (size_t k = 0; k < spans->size(); ++k) {
-      if ((*spans)[k].value == top.spans[k].value) agree[k] += c.prob;
-    }
-  }
-  Aligned gated{.prob = top.prob};
-  for (size_t k = 0; k < top.spans.size(); ++k) {
-    const AlignedSpan& s = top.spans[k];
-    // A span a learned surface wrote is kept: the beam's probabilities are
-    // the model's own, the user's correction is not in them (§6).
-    const bool keep = IsHiragana(s.value) || s.learned ||
-                      (total > 0 && agree[k] / total >= threshold);
-    // A span left in kana is written as the preedit shows it ("？", not
-    // the query's "?"), and not by the model.
-    AlignedSpan g = s;
-    if (!keep) {
-      g.value = MatchSymbolForms(s.key, preedit);
-      MarkUnwritten(g);
-    }
-    gated.spans.push_back(std::move(g));
-    gated.value += gated.spans.back().value;
-  }
-  return gated;
 }
 
 }  // namespace
@@ -1462,10 +1375,9 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     const prediction::Result& base,
     const std::vector<std::string>& span_keys, absl::string_view left_context,
     absl::string_view preedit, bool use_async, Aligned& top, Aligned& gated,
-    bool no_wait, bool peek, bool* refused) const {
+    bool no_wait, bool peek, bool* refused, bool from_reading) const {
   top = Aligned{.prob = 1.0};
   gated = Aligned{.prob = 1.0};
-  async_->speculate = SpeculationRequested(request);
   const std::string& right = request.context().following_text();
   const std::vector<std::string> key_chars = SplitChars(key);
   // Where the learned bias's dictionary words apply (`key` is base's).
@@ -1474,8 +1386,9 @@ bool ZenzSupplementalModel::ConvertKeystroke(
   // Without waiting: one background decode of the whole reading (the pieces
   // before the last one would be decoded in the foreground), but around
   // what is shown as it is (the live editor's voice blocks).
+  const std::vector<composer::SpokenSpan> none;
   const std::vector<composer::SpokenSpan>& spoken =
-      request.composer().spoken_spans();
+      from_reading ? none : request.composer().spoken_spans();
   const std::vector<Piece> pieces =
       no_wait ? (spoken.empty()
                      ? std::vector<Piece>{{0, key_chars.size(), std::nullopt}}
@@ -1491,7 +1404,9 @@ bool ZenzSupplementalModel::ConvertKeystroke(
       return false;
     }
     gated.prob = top.prob;
-    KeepUserWords(base, left_context, right, key, use_async, top, gated);
+    if (!from_reading) {
+      KeepUserWords(base, left_context, right, key, use_async, top, gated);
+    }
     DropSuppressedWords(base, top, gated);
     return true;
   }
@@ -1551,7 +1466,9 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     left += top.value.substr(top_size);
   }
   gated.prob = top.prob;
-  KeepUserWords(base, left_context, right, key, use_async, top, gated);
+  if (!from_reading) {
+    KeepUserWords(base, left_context, right, key, use_async, top, gated);
+  }
   DropSuppressedWords(base, top, gated);
   return true;
 }
@@ -1609,11 +1526,6 @@ const prediction::Result* ZenzSupplementalModel::SuggestionBase(
 bool ZenzSupplementalModel::Requested(const ConversionRequest& request) {
   return RewriterInterface::DisableLegacyRewriter(
       request, RewriterInterface::kDisableCollocation);
-}
-
-bool ZenzSupplementalModel::SpeculationRequested(
-    const ConversionRequest& request) {
-  return request.config().zen_config().npu_speculate_space();
 }
 
 // The exit of the form layer (docs/design_doc/form_layer.md §6): the widths
@@ -1799,8 +1711,7 @@ void ZenzSupplementalModel::PostCorrectPrediction(
 
   // Keystrokes (suggestion): one greedy decode with draft verification; the
   // live display gates spans by the product of their characters'
-  // probabilities. Space (prediction) and conversion use beam search for a
-  // list of alternatives.
+  // probabilities.
   const bool is_keystroke =
       request.options().is_keystroke_suggestion ||
       request.request_type() == ConversionRequest::SUGGESTION ||
@@ -1811,129 +1722,36 @@ void ZenzSupplementalModel::PostCorrectPrediction(
     return;
   }
 
-  // Long input cut into pieces (see CutLongPieces): the beam reconverts the
-  // last typed piece only, after the earlier pieces as converted for the
-  // display; otherwise the whole reading.
-  const std::vector<std::string> key_chars = SplitChars(key);
-  const std::vector<Piece> pieces = CutLongPieces(
-      key_chars, SplitBySpoken(key_chars, request.composer().spoken_spans()));
-  Aligned prefix{.prob = 1.0};
-  std::string beam_key = key;
-  std::vector<std::string> beam_span_keys = span_keys;
-  std::vector<MozcSegment> beam_segments = MozcSegments(base_copy);
-  if (pieces.size() > 1 && !pieces.back().spoken.has_value()) {
-    Aligned top, gated;
-    const size_t tail_begin = pieces.back().begin;
-    const size_t prefix_bytes = JoinChars(key_chars, 0, tail_begin).size();
-    if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,
-                         preedit, /*use_async=*/false, top, gated)) {
-      size_t bytes = 0;
-      for (const AlignedSpan& span : top.spans) {
-        if (bytes >= prefix_bytes) break;
-        prefix.spans.push_back(span);
-        prefix.value += span.value;
-        bytes += span.key.size();
-      }
-      if (bytes == prefix_bytes) {
-        beam_key = JoinChars(key_chars, tail_begin, key_chars.size());
-        beam_span_keys =
-            SpanKeysIn(key_chars, span_keys, tail_begin, key_chars.size());
-        beam_segments =
-            SegmentsIn(beam_segments, tail_begin, key_chars.size());
-      } else {
-        prefix = Aligned{.prob = 1.0};  // pieces not aligned: the whole
-      }
-    }
+  // Space (prediction) and conversion: the greedy conversion too, as the
+  // keystrokes decoded it (remembered); no beam search (candidate_lists.md).
+  Aligned top, gated;
+  if (!ConvertKeystroke(request, key, base_copy, span_keys, left_context,
+                        preedit, /*use_async=*/false, top, gated)) {
+    return;
   }
-  std::string beam_left(left_context);
-  beam_left += prefix.value;
-
-  CancelBackground();  // the beam search needs the model now
-  const std::vector<ZenzModel::Candidate> candidates = model()->Convert(
-      beam_left, request.context().following_text(), beam_key,
-      is_conversion ? options_.beam_width : options_.prediction_beam_width,
-      beam_segments);
-
-  std::vector<Aligned> beam;
-  for (const ZenzModel::Candidate& c : candidates) {
-    const std::string value = StripAddedPunctuation(beam_key, c.value);
-    if (value.empty()) continue;
-    std::optional<std::vector<AlignedSpan>> spans =
-        AlignToSpans(beam_key, value, beam_span_keys);
-    if (!spans.has_value() || spans->empty()) continue;
-    // Written past the reading: the next candidate.
-    if (!AgreesWithReading(*spans)) continue;
-    Aligned a{.value = prefix.value,
-              .prob = std::exp(c.log_prob),
-              .spans = prefix.spans};
-    // Punctuation as the preedit shows it (the query may have "?" where the
-    // preedit shows "？"; zenz writes half-width).
-    size_t at = 0;  // in characters of the candidate's value
-    for (AlignedSpan& s : *spans) {
-      // (The value's punctuation was stripped from its end only.)
-      const size_t len = Util::CharsLen(s.value);
-      for (size_t i = at; i < at + len && i < c.applied.size(); ++i) {
-        if (c.applied[i] == nullptr) continue;
-        s.learned = true;
-        s.applied.resize(len);
-        s.applied[i - at] = c.applied[i];
-      }
-      at += len;
-      s.value = MatchSymbolForms(s.value, preedit);
-      a.value += s.value;
-      a.spans.push_back(std::move(s));
-    }
-    auto same = std::find_if(
-        beam.begin(), beam.end(),
-        [&](const Aligned& b) { return b.value == a.value; });
-    if (same != beam.end()) {
-      same->prob += a.prob;  // e.g. differing only in stripped punctuation
-      continue;
-    }
-    beam.push_back(std::move(a));
-  }
-  // The user dictionary's suppression words are in none of them (the
-  // display drops them the same way: DropSuppressedWords).
-  std::erase_if(beam, [&](const Aligned& a) {
-    return !SuppressedSpans(base_copy, a).empty();
-  });
-  if (beam.empty()) return;
-
   std::vector<prediction::Result> zenz_results;
-  // Spoken parts and user dictionary words: the conversion that keeps them
-  // leads; the beam reconverts them from the reading as alternatives. (What
-  // the live display showed is put first by the engine itself:
-  // EngineConverter::PredictForLiveConversion, LiveEditor::OnCandidates.)
-  if (HasSpoken(pieces) || !UserWordSpans(base_copy).empty()) {
-    Aligned top, gated;
+  zenz_results.push_back(
+      MakeResult(base_copy, key, WithForms(request.config(), top)));
+  // Spoken parts and user words are kept in it; the reading converted
+  // again without them is the alternative (§2.3).
+  const std::vector<std::string> key_chars = SplitChars(key);
+  if (HasSpoken(SplitBySpoken(key_chars, request.composer().spoken_spans())) ||
+      !UserWordSpans(base_copy).empty()) {
+    Aligned again, again_gated;
     if (ConvertKeystroke(request, key, base_copy, span_keys, left_context,
-                         preedit, /*use_async=*/false, top, gated)) {
-      prediction::Result r = MakeResult(base_copy, key, WithForms(request.config(), top));
-      if (!r.inner_segment_boundary.empty()) {
+                         preedit, /*use_async=*/false, again, again_gated,
+                         /*no_wait=*/false, /*peek=*/false, /*refused=*/nullptr,
+                         /*from_reading=*/true)) {
+      prediction::Result r =
+          MakeResult(base_copy, key, WithForms(request.config(), again));
+      if (r.value != zenz_results.front().value) {
         zenz_results.push_back(std::move(r));
       }
     }
   }
-  // The live display only matters when live conversion shows it; otherwise
-  // the plain top conversion leads (e.g. what right Shift peeks at).
-  if (!is_conversion && request.request().enable_live_conversion()) {
-    const Aligned gated =
-        GateBySpan(key, beam, options_.span_confidence_threshold, preedit);
-    if (gated.value != beam.front().value) {
-      zenz_results.push_back(MakeResult(base_copy, key, WithForms(request.config(), gated)));
-    }
-  }
-  for (const Aligned& a : beam) {
-    prediction::Result r = MakeResult(base_copy, key, WithForms(request.config(), a));
-    if (r.inner_segment_boundary.empty() ||
-        std::any_of(zenz_results.begin(), zenz_results.end(),
-                    [&](const prediction::Result& z) {
-                      return z.value == r.value;
-                    })) {
-      continue;
-    }
-    zenz_results.push_back(std::move(r));
-  }
+  std::erase_if(zenz_results, [](const prediction::Result& r) {
+    return r.inner_segment_boundary.empty();
+  });
   if (zenz_results.empty()) return;
 
   // zenz results first, then Mozc's results not already included.
