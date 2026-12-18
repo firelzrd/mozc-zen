@@ -57,7 +57,6 @@ struct ZenzEngineSettings {
   std::string gpu_device_pci;
   bool npu = false;
   std::string npu_root;  // empty: the default engines' directory
-  int speculate_delay_ms = 0;
   bool operator==(const ZenzEngineSettings&) const = default;
 };
 

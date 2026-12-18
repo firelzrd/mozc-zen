@@ -63,8 +63,6 @@ class EngineSettingsTest : public ::testing::Test {
             {"zenz_model", "small"},
             {"zenz_gpu", "0"},
             {"zenz_npu", "1"},
-            {"zenz_npu_speculate", "1"},
-            {"zenz_npu_speculation_delay_ms", "0"},
             {"completion", "1"},
             {"completion_threshold", "0.050000"},
             {"voice", "1"},
@@ -81,10 +79,12 @@ TEST_F(EngineSettingsTest, SettingsReadAtEachUseReloadNothing) {
   ASSERT_TRUE(zenz.has_value());
   ASSERT_TRUE(voice.has_value());
   // The Mozc Zen tab but its use switches, and other settings; also the
-  // switches the engines followed before 1.2.0 (no more read).
+  // switches the engines followed before 1.2.0 and Space computed ahead
+  // (no more read).
   for (const auto& [name, value] :
        {std::pair<const char*, const char*>{"live_conversion", "0"},
         {"zenz_npu_speculate", "0"},
+        {"zenz_npu_speculation_delay_ms", "100"},
         {"completion", "0"},
         {"completion_threshold", "0.2"},
         {"voice_hold_ms", "500"},
@@ -106,8 +106,7 @@ TEST_F(EngineSettingsTest, TheAiTabsSettingsReloadTheirEngine) {
   for (const auto& [name, value] :
        {std::pair<const char*, const char*>{"zenz_threads", "3"},
         {"zenz_gpu", "1"},
-        {"zenz_npu", "0"},
-        {"zenz_npu_speculation_delay_ms", "100"}}) {
+        {"zenz_npu", "0"}}) {
     ZenSettings changed = defaults;
     changed[name] = value;
     EXPECT_NE(ZenzEngineSettingsOf(changed), zenz) << name;

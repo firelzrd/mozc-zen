@@ -97,8 +97,6 @@ std::optional<ZenzEngineSettings> ZenzEngineSettingsOf(
   } else {
     engine.npu = ZenSettingIsOn(settings, "zenz_npu", true);
   }
-  engine.speculate_delay_ms = static_cast<int>(
-      ZenSettingNumber(settings, "zenz_npu_speculation_delay_ms", 0));
   return engine;
 }
 

@@ -414,8 +414,9 @@ message Config {
     // NPU acceleration of the conversion (an AMD XDNA NPU, Linux;
     // experimental), used when the GPU is not; without a usable NPU, the CPU.
     optional bool npu = 20 [default = true];
-    // With the NPU: the conversion of Space is computed ahead while typing
-    // pauses, npu_speculation_delay_ms after a keystroke's conversion.
+    // No longer read (since the conversion of Space has no beam search):
+    // with the NPU, the conversion of Space was computed ahead while typing
+    // paused, npu_speculation_delay_ms after a keystroke's conversion.
     optional bool npu_speculate_space = 21 [default = false];
     optional int32 npu_speculation_delay_ms = 22 [default = 0];
     // No longer read (never released): the machine's switches of the

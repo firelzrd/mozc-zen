@@ -612,8 +612,6 @@ void ConfigDialog::SetUpZenTab() {
   FillZenGpuDevices("", "");
   npu_present_ = zenz::HasSupportedNpu();
   zen_npu_ = new QCheckBox(tr("NPU acceleration (experimental)"));
-  zen_npu_speculate_ =
-      new QCheckBox(tr("Precompute the Space conversion (NPU)"));
   zen_completion_ = new QCheckBox(tr("Next-phrase completion"));
   zen_completion_threshold_ = ZenSpinBox(1, 100, QStringLiteral(" %"));
   zen_completion_key_ = new QComboBox;
@@ -689,9 +687,7 @@ void ConfigDialog::SetUpZenTab() {
   QFormLayout* conversion = group(form, tr("Conversion", "settings group"));
   conversion->addRow(zen_live_conversion_);
   conversion->addRow(zen_zenz_);
-  // What zenz does: Space computed ahead (on the NPU, a choice of the
-  // user's), next-phrase completion.
-  conversion->addRow(under(zen_npu_speculate_));
+  // What zenz does: next-phrase completion.
   conversion->addRow(under(zen_completion_));
   zen_completion_threshold_label_ =
       under_label(tr("Completion confidence threshold:"));
@@ -797,10 +793,7 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   // it is, for a machine that has one).
   zen_gpu_->setChecked(ZenGpuBoxShown(GpuPresent(), zen.gpu()).checked);
   FillZenGpuDevices(zen.gpu_device(), zen.gpu_device_pci());
-  const ZenNpuBoxes npu =
-      ZenNpuBoxesShown(npu_present_, zen.npu(), zen.npu_speculate_space());
-  zen_npu_->setChecked(npu.npu_checked);
-  zen_npu_speculate_->setChecked(npu.speculate_checked);
+  zen_npu_->setChecked(ZenNpuBoxShown(npu_present_, zen.npu()).checked);
   zen_completion_->setChecked(zen.completion());
   zen_completion_threshold_->setValue(zen.completion_threshold_percent());
   SelectZenKey(zen_completion_key_, zen.completion_key());
@@ -827,7 +820,6 @@ void ConfigDialog::UpdateZenEnabled() {
       .auto_commit = zen_auto_commit_->isChecked(),
       .voice = zen_voice_->isChecked(),
       .npu = zen_npu_->isChecked(),
-      .speculate = zen_npu_speculate_->isChecked(),
   });
   zen_completion_->setEnabled(state.completion_enabled);
   for (QWidget* w : {static_cast<QWidget*>(zen_completion_threshold_),
@@ -844,8 +836,7 @@ void ConfigDialog::UpdateZenEnabled() {
                      static_cast<QWidget*>(zen_voice_min_level_label_)}) {
     w->setEnabled(state.voice_options_enabled);
   }
-  zen_npu_->setEnabled(state.npu.npu_enabled);
-  zen_npu_speculate_->setEnabled(state.npu.speculate_enabled);
+  zen_npu_->setEnabled(state.npu.enabled);
   zen_gpu_->setEnabled(state.gpu.enabled);
   // (shown whatever the box, as the other settings that follow one)
   zen_gpu_device_->setEnabled(state.gpu.device_enabled);
@@ -902,8 +893,7 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   ZenGpuBoxToConfig(GpuPresent(), zen_gpu_->isChecked(),
                     gpu_device.value(0).toStdString(),
                     gpu_device.value(1).toStdString(), zen);
-  ZenNpuBoxesToConfig(npu_present_, zen_npu_->isChecked(),
-                      zen_npu_speculate_->isChecked(), zen);
+  ZenNpuBoxToConfig(npu_present_, zen_npu_->isChecked(), zen);
   zen->set_completion(zen_completion_->isChecked());
   zen->set_completion_threshold_percent(zen_completion_threshold_->value());
   zen->set_completion_key(

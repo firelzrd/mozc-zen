@@ -33,12 +33,9 @@
 
 namespace mozc::gui {
 
-ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate) {
-  if (!supported) return ZenNpuBoxes();
-  return {.npu_checked = npu,
-          .npu_enabled = true,
-          .speculate_checked = speculate,
-          .speculate_enabled = npu};
+ZenNpuBox ZenNpuBoxShown(bool supported, bool npu) {
+  if (!supported) return ZenNpuBox();
+  return {.checked = npu, .enabled = true};
 }
 
 ZenGpuBox ZenGpuBoxShown(bool present, bool gpu) {
@@ -52,18 +49,15 @@ ZenTabState ZenTabStateOf(const ZenTabBoxes& b) {
   s.completion_options_enabled = b.zenz && b.completion;
   s.auto_commit_chars_enabled = b.auto_commit;
   s.voice_options_enabled = b.voice;
-  s.npu = ZenNpuBoxesShown(b.npu_supported, b.npu, b.speculate);
-  s.npu.speculate_enabled = s.npu.speculate_enabled && b.zenz;
+  s.npu = ZenNpuBoxShown(b.npu_supported, b.npu);
   s.gpu = ZenGpuBoxShown(b.gpu_present, b.gpu);
   return s;
 }
 
-void ZenNpuBoxesToConfig(bool supported, bool npu_checked,
-                         bool speculate_checked,
-                         config::Config::ZenConfig* zen) {
+void ZenNpuBoxToConfig(bool supported, bool checked,
+                       config::Config::ZenConfig* zen) {
   if (!supported) return;
-  zen->set_npu(npu_checked);
-  zen->set_npu_speculate_space(speculate_checked);
+  zen->set_npu(checked);
 }
 
 void ZenGpuBoxToConfig(bool present, bool checked, const std::string& device,

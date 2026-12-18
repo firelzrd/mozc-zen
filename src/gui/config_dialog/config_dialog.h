@@ -109,7 +109,6 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   bool GpuPresent() const { return !zen_gpu_devices_.empty(); }
   bool npu_present_ = false;
   QCheckBox* zen_npu_ = nullptr;
-  QCheckBox* zen_npu_speculate_ = nullptr;
   QCheckBox* zen_completion_ = nullptr;
   QSpinBox* zen_completion_threshold_ = nullptr;
   QComboBox* zen_completion_key_ = nullptr;

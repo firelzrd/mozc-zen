@@ -723,10 +723,6 @@
         <translation>NPU acceleration (experimental)</translation>
     </message>
     <message>
-        <source>Precompute the Space conversion (NPU)</source>
-        <translation>Precompute the Space conversion (NPU)</translation>
-    </message>
-    <message>
         <source>Auto-commit finished sentences of long input</source>
         <translation>Auto-commit finished sentences of long input</translation>
     </message>

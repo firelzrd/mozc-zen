@@ -35,75 +35,52 @@
 namespace mozc::gui {
 namespace {
 
-TEST(ZenNpuBoxesTest, SupportedShowsTheStoredValues) {
-  for (bool speculate : {false, true}) {
-    const ZenNpuBoxes on = ZenNpuBoxesShown(true, true, speculate);
-    EXPECT_TRUE(on.npu_checked);
-    EXPECT_TRUE(on.npu_enabled);
-    EXPECT_EQ(on.speculate_checked, speculate);
-    EXPECT_TRUE(on.speculate_enabled);
-    // NPU off: the second is disabled but keeps showing its value.
-    const ZenNpuBoxes off = ZenNpuBoxesShown(true, false, speculate);
-    EXPECT_FALSE(off.npu_checked);
-    EXPECT_TRUE(off.npu_enabled);
-    EXPECT_EQ(off.speculate_checked, speculate);
-    EXPECT_FALSE(off.speculate_enabled);
+TEST(ZenNpuBoxTest, SupportedShowsTheStoredValue) {
+  for (bool npu : {false, true}) {
+    const ZenNpuBox box = ZenNpuBoxShown(true, npu);
+    EXPECT_EQ(box.checked, npu);
+    EXPECT_TRUE(box.enabled);
   }
 }
 
-TEST(ZenNpuBoxesTest, UnsupportedShowsBothOffAndDisabled) {
+TEST(ZenNpuBoxTest, UnsupportedShowsOffAndDisabled) {
   for (bool npu : {false, true}) {
-    for (bool speculate : {false, true}) {
-      const ZenNpuBoxes b = ZenNpuBoxesShown(false, npu, speculate);
-      EXPECT_FALSE(b.npu_checked);
-      EXPECT_FALSE(b.npu_enabled);
-      EXPECT_FALSE(b.speculate_checked);
-      EXPECT_FALSE(b.speculate_enabled);
-    }
+    const ZenNpuBox box = ZenNpuBoxShown(false, npu);
+    EXPECT_FALSE(box.checked);
+    EXPECT_FALSE(box.enabled);
   }
 }
 
-TEST(ZenNpuBoxesTest, UnsupportedKeepsTheStoredValues) {
+TEST(ZenNpuBoxTest, UnsupportedKeepsTheStoredValue) {
   for (bool npu : {false, true}) {
-    for (bool speculate : {false, true}) {
-      config::Config::ZenConfig zen;
-      zen.set_npu(npu);
-      zen.set_npu_speculate_space(speculate);
-      // as the dialog shows them (unchecked)
-      ZenNpuBoxesToConfig(false, false, false, &zen);
-      EXPECT_EQ(zen.npu(), npu);
-      EXPECT_EQ(zen.npu_speculate_space(), speculate);
-    }
+    config::Config::ZenConfig zen;
+    zen.set_npu(npu);
+    ZenNpuBoxToConfig(false, false, &zen);  // as the dialog shows it
+    EXPECT_EQ(zen.npu(), npu);
   }
   config::Config::ZenConfig unset;
-  ZenNpuBoxesToConfig(false, false, false, &unset);
+  ZenNpuBoxToConfig(false, false, &unset);
   EXPECT_FALSE(unset.has_npu());
-  EXPECT_FALSE(unset.has_npu_speculate_space());
-  EXPECT_TRUE(unset.npu());  // the defaults
-  EXPECT_FALSE(unset.npu_speculate_space());
+  EXPECT_TRUE(unset.npu());  // the default
 }
 
-TEST(ZenNpuBoxesTest, SupportedSavesWhatIsShown) {
+TEST(ZenNpuBoxTest, SupportedSavesWhatIsShown) {
   config::Config::ZenConfig zen;
-  ZenNpuBoxesToConfig(true, false, true, &zen);
+  ZenNpuBoxToConfig(true, false, &zen);
   EXPECT_FALSE(zen.npu());
-  EXPECT_TRUE(zen.npu_speculate_space());  // kept while disabled
-  ZenNpuBoxesToConfig(true, true, false, &zen);
+  ZenNpuBoxToConfig(true, true, &zen);
   EXPECT_TRUE(zen.npu());
-  EXPECT_FALSE(zen.npu_speculate_space());
 }
 
 TEST(ZenTabStateTest, OptionsFollowTheirFeature) {
   ZenTabBoxes b{.npu_supported = true, .zenz = true, .completion = true,
-                .auto_commit = true, .voice = true, .npu = true,
-                .speculate = true};
+                .auto_commit = true, .voice = true, .npu = true};
   ZenTabState s = ZenTabStateOf(b);
   EXPECT_TRUE(s.completion_enabled);
   EXPECT_TRUE(s.completion_options_enabled);
   EXPECT_TRUE(s.auto_commit_chars_enabled);
   EXPECT_TRUE(s.voice_options_enabled);
-  EXPECT_TRUE(s.npu.npu_enabled);
-  EXPECT_TRUE(s.npu.speculate_enabled);
+  EXPECT_TRUE(s.npu.enabled);
 
   b.completion = false;
   b.auto_commit = false;
@@ -117,14 +94,11 @@ TEST(ZenTabStateTest, OptionsFollowTheirFeature) {
 
 TEST(ZenTabStateTest, WithoutZenzNothingOfZenz) {
   const ZenTabState s = ZenTabStateOf(
-      {.npu_supported = true, .zenz = false, .completion = true, .npu = true,
-       .speculate = true});
+      {.npu_supported = true, .zenz = false, .completion = true, .npu = true});
   EXPECT_FALSE(s.completion_enabled);
   EXPECT_FALSE(s.completion_options_enabled);
-  EXPECT_FALSE(s.npu.speculate_enabled);
-  // still showing the stored values
-  EXPECT_TRUE(s.npu.npu_checked);
-  EXPECT_TRUE(s.npu.speculate_checked);
+  // still showing the stored value
+  EXPECT_TRUE(s.npu.checked);
 }
 
 TEST(ZenTabStateTest, UseSwitchesLeaveTheAiTabAlone) {
@@ -132,25 +106,15 @@ TEST(ZenTabStateTest, UseSwitchesLeaveTheAiTabAlone) {
   // when it next loads).
   const ZenTabState s = ZenTabStateOf(
       {.npu_supported = true, .zenz = false, .completion = false,
-       .auto_commit = false, .voice = false, .npu = true, .speculate = true});
-  EXPECT_TRUE(s.npu.npu_enabled);
-}
-
-TEST(ZenTabStateTest, SpeculationNeedsTheNpu) {
-  const ZenTabState s = ZenTabStateOf(
-      {.npu_supported = true, .zenz = true, .npu = false, .speculate = true});
-  EXPECT_TRUE(s.npu.npu_enabled);
-  EXPECT_FALSE(s.npu.speculate_enabled);
-  EXPECT_TRUE(s.npu.speculate_checked);
+       .auto_commit = false, .voice = false, .npu = true});
+  EXPECT_TRUE(s.npu.enabled);
 }
 
 TEST(ZenTabStateTest, UnsupportedNpuStaysOffAndDisabled) {
   const ZenTabState s = ZenTabStateOf(
-      {.npu_supported = false, .zenz = true, .npu = true, .speculate = true});
-  EXPECT_FALSE(s.npu.npu_checked);
-  EXPECT_FALSE(s.npu.npu_enabled);
-  EXPECT_FALSE(s.npu.speculate_checked);
-  EXPECT_FALSE(s.npu.speculate_enabled);
+      {.npu_supported = false, .zenz = true, .npu = true});
+  EXPECT_FALSE(s.npu.checked);
+  EXPECT_FALSE(s.npu.enabled);
 }
 
 }  // namespace

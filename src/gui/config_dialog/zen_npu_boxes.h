@@ -36,20 +36,16 @@
 
 namespace mozc::gui {
 
-// The settings tool's two NPU check boxes: NPU acceleration, and Space's
-// conversion computed ahead (which needs the NPU).
-struct ZenNpuBoxes {
-  bool npu_checked = false;
-  bool npu_enabled = false;
-  bool speculate_checked = false;
-  bool speculate_enabled = false;
+// The settings tool's NPU check box (NPU acceleration).
+struct ZenNpuBox {
+  bool checked = false;
+  bool enabled = false;
 };
 
-// Where NPU acceleration can be used (zenz::HasSupportedNpu), the
-// boxes show the stored values; the second is disabled (still showing its
-// value) while the first is off. Elsewhere both are disabled and unchecked,
-// whatever is stored.
-ZenNpuBoxes ZenNpuBoxesShown(bool supported, bool npu, bool speculate);
+// Where NPU acceleration can be used (zenz::HasSupportedNpu), the box
+// shows the stored value; elsewhere it is disabled and unchecked, whatever
+// is stored.
+ZenNpuBox ZenNpuBoxShown(bool supported, bool npu);
 
 // The GPU box and its device menu, in the same way: where a usable GPU is
 // found the box shows the stored value and the menu follows the box;
@@ -66,10 +62,9 @@ ZenGpuBox ZenGpuBoxShown(bool present, bool gpu);
 // (how the engines are built) depends on no switch but the NPU's support:
 // an engine runs while its use switch of the Mozc Zen tab is on
 // (zen/engine_use.h), and its settings apply when it next loads. In the
-// Mozc Zen tab, what neural conversion does (completion, Space computed
-// ahead) only while it is used, the voice input options while speech
-// recognition is; the options of a feature only while it is on; Space
-// computed ahead also only with the NPU.
+// Mozc Zen tab, what neural conversion does (completion) only while it is
+// used, the voice input options while speech recognition is; the options
+// of a feature only while it is on.
 struct ZenTabBoxes {
   bool npu_supported = false;
   bool gpu_present = false;
@@ -78,25 +73,22 @@ struct ZenTabBoxes {
   bool completion = false;
   bool auto_commit = false;
   bool voice = false;
-  bool npu = false;        // as stored
-  bool speculate = false;  // as stored
+  bool npu = false;  // as stored
 };
 struct ZenTabState {
   bool completion_enabled = false;
   bool completion_options_enabled = false;
   bool auto_commit_chars_enabled = false;
   bool voice_options_enabled = false;
-  ZenNpuBoxes npu;  // the NPU boxes (also off and disabled if unsupported)
+  ZenNpuBox npu;  // the NPU box (also off and disabled if unsupported)
   ZenGpuBox gpu;    // the GPU box (also off and disabled without a GPU)
 };
 ZenTabState ZenTabStateOf(const ZenTabBoxes& boxes);
 
-// What the settings get from the boxes: their values where the NPU is
-// supported (the second's kept while disabled); elsewhere the stored
-// values stay as they are.
-void ZenNpuBoxesToConfig(bool supported, bool npu_checked,
-                         bool speculate_checked,
-                         config::Config::ZenConfig* zen);
+// What the settings get from the box: its value where the NPU is
+// supported; elsewhere the stored value stays as it is.
+void ZenNpuBoxToConfig(bool supported, bool checked,
+                       config::Config::ZenConfig* zen);
 // The same for the GPU box: without a GPU the stored value (and device)
 // stay as they are; `device` and `pci` are the menu's choice.
 void ZenGpuBoxToConfig(bool present, bool checked, const std::string& device,
