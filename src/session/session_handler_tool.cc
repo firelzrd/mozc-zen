@@ -46,6 +46,8 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 #include "absl/types/span.h"
 #include "base/config_file_stream.h"
 #include "base/file_util.h"
@@ -705,6 +707,13 @@ absl::Status SessionHandlerInterpreter::Eval(
     MOZC_ASSERT_EQ(2, args.size());
     MOZC_ASSERT_TRUE(client_->InsertSpokenText(args[1], last_output_.get()));
   } else if (command == "REFRESH_SUGGESTION") {
+    MOZC_ASSERT_TRUE(client_->RefreshSuggestion(last_output_.get()));
+  } else if (command == "REDRAW_AFTER_PAUSE") {
+    // The keys pause: what is shown changes by itself after the time the
+    // output says (Output.redraw_after_ms), and the frontend asks again.
+    if (last_output_->has_redraw_after_ms()) {
+      absl::SleepFor(absl::Milliseconds(last_output_->redraw_after_ms()));
+    }
     MOZC_ASSERT_TRUE(client_->RefreshSuggestion(last_output_.get()));
   } else if (command == "COMMIT_READING") {
     MOZC_ASSERT_TRUE(client_->CommitReading(last_output_.get()));

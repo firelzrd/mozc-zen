@@ -42,6 +42,8 @@
 
 #include "absl/log/log.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/time.h"
+#include "base/clock.h"
 #include "base/util.h"
 #include "composer/composer.h"
 #include "composer/key_event_util.h"
@@ -192,6 +194,7 @@ bool LiveConversion::Start() {
         editor_.get(), converter->GetLiveProvider());
   }
   driver_->Reset();  // nothing from before
+  kana_until_.reset();
   editor_->Start(std::move(shown), context()->client_context().preceding_text(),
                  std::move(original));
   return editor_->active();
@@ -216,6 +219,7 @@ bool LiveConversion::EnterResize(commands::Command* command,
   if (!Start()) return false;
   editor_->Resize(direction, command->input().key().is_auto_repeat(),
                   /*whole=*/true);
+  Resized();
   Finish(command);
   return true;
 }
@@ -311,7 +315,12 @@ void LiveConversion::Refresh(commands::Command* command) {
   Finish(command);
 }
 
+void LiveConversion::Resized() {
+  kana_until_ = Clock::GetAbslTime() + kResizeKanaTime;
+}
+
 void LiveConversion::Leave() {
+  kana_until_.reset();
   editor_->Cancel();
   driver_->Reset();
   context()->mutable_composer()->MoveCursorToEnd();
@@ -647,6 +656,8 @@ bool LiveConversion::HandleKey(commands::Command* command) {
     return false;
   }
   context()->mutable_converter()->SetLiveContext(context()->client_context());
+  // Any key ends the kana of a block resized (a resize starts it again).
+  kana_until_.reset();
   const commands::KeyEvent& key = command->input().key();
   const keymap::KeyMapManager& keymap = context()->GetKeyMapManager();
   // What the key does composing, and converting.
@@ -681,6 +692,7 @@ bool LiveConversion::HandleKey(commands::Command* command) {
               : ComposingResizeDirection(conversion);
       direction != 0) {
     editor_->Resize(direction, key.is_auto_repeat());
+    Resized();
     Finish(command);
     return true;
   }
@@ -747,6 +759,7 @@ bool LiveConversion::HandleSelecting(commands::Command* command,
         editor_->Convert(+1);
       } else {
         editor_->Resize(-1, key.is_auto_repeat());
+        Resized();
       }
       break;
     case keymap::ConversionState::MENU_PREV_OR_EXPAND:
@@ -754,6 +767,7 @@ bool LiveConversion::HandleSelecting(commands::Command* command,
         editor_->Convert(-1);
       } else {
         editor_->Resize(+1, key.is_auto_repeat());
+        Resized();
       }
       break;
     case keymap::ConversionState::CONVERT_NEXT:
@@ -846,10 +860,12 @@ bool LiveConversion::HandleComposing(commands::Command* command,
     case keymap::CompositionState::MOVE_CURSOR_LEFT:
     case keymap::CompositionState::MOVE_CUT_LEFT:
       editor_->Resize(-1, repeat);
+      Resized();
       break;
     case keymap::CompositionState::MOVE_CURSOR_RIGHT:
     case keymap::CompositionState::MOVE_CUT_RIGHT:
       editor_->Resize(+1, repeat);
+      Resized();
       break;
     case keymap::CompositionState::MOVE_BLOCK_LEFT:
       editor_->MoveFocus(-1, repeat);
@@ -944,15 +960,21 @@ bool LiveConversion::HandleCommand(commands::Command* command) {
   context()->mutable_converter()->SetLiveContext(context()->client_context());
   switch (command->input().command().type()) {
     case commands::SessionCommand::REFRESH_SUGGESTION:
-      // The display is sent either way (the frontend redraws from it).
+      // The display is sent either way (the frontend redraws from it); the
+      // kana of a block resized end once the keys have paused long enough.
+      if (kana_until_.has_value() && Clock::GetAbslTime() >= *kana_until_) {
+        kana_until_.reset();
+      }
       command->mutable_output()->set_consumed(true);
       driver_->OnBackgroundUpdate();
       if (Checked(command)) Show(command);
       return true;
     case commands::SessionCommand::SUBMIT:
+      kana_until_.reset();
       Commit(command, /*all=*/true);
       return true;
     case commands::SessionCommand::INSERT_SPOKEN_TEXT:
+      kana_until_.reset();
       return InsertSpokenText(command);
     case commands::SessionCommand::SWITCH_COMPOSITION_MODE:
     case commands::SessionCommand::GET_STATUS:
@@ -975,7 +997,17 @@ void LiveConversion::Show(commands::Command* command) {
   commands::Output* output = command->mutable_output();
   output->clear_preedit();
   output->clear_candidate_window();
-  const live::LiveEditor::View view = editor_->GetView();
+  // A block resized, in kana until the keys pause: the frontend asks again
+  // when it is time to show it converted.
+  const bool kana = kana_until_.has_value() &&
+                    editor_->state() == live::State::kSelecting &&
+                    !editor_->menu_open();
+  if (kana) {
+    const absl::Duration left = *kana_until_ - Clock::GetAbslTime();
+    output->set_redraw_after_ms(static_cast<int32_t>(std::max<int64_t>(
+        1, absl::ToInt64Milliseconds(absl::Ceil(left, absl::Milliseconds(1))))));
+  }
+  const live::LiveEditor::View view = editor_->GetView(kana);
   commands::Preedit* preedit = output->mutable_preedit();
   size_t pos = 0;
   for (const live::LiveEditor::Segment& segment : view.segments) {

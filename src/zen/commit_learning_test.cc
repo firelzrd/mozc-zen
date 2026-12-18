@@ -319,8 +319,9 @@ TEST_F(CommitLearningTest, TheLiveEditorsBlock) {
   config.mutable_zen_config()->set_enter_commits_to_block(true);
   SetConfig(config);
   ASSERT_EQ(Preedit(Type("kikaiwo")), "機会を");
-  // Resized to before を: the block is converted by itself.
-  ASSERT_EQ(Preedit(Key("Shift Left")), "機械を");
+  // Resized to before を: the block is converted by itself (shown in its
+  // reading, and the block after it, until the keys pause).
+  ASSERT_EQ(Preedit(Key("Shift Left")), "きかいを");
   Key("Enter");
   EXPECT_EQ(committed_, "機械");
   ASSERT_EQ(model_->records().size(), 1);

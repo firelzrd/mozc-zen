@@ -1534,6 +1534,10 @@ message Output {
     optional int32 candidate_id = 3;  // for SUBMIT_CANDIDATE
   }
   optional ZenPeek zen_peek = 103;
+  // Mozc Zen: what is shown changes by itself after this many milliseconds
+  // (a block being resized is shown in kana until the keys pause); every
+  // frontend, also one that is called back, sends REFRESH_SUGGESTION then.
+  optional int32 redraw_after_ms = 104;
 }
 
 message Command {

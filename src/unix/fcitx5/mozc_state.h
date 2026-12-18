@@ -230,6 +230,8 @@ class MozcState : public InputContextProperty {
   uint64_t completion_seq_ = 0;
   std::unique_ptr<EventSourceTime> tab_timer_;
   std::unique_ptr<EventSourceTime> voice_timer_;
+  // Output.redraw_after_ms: REFRESH_SUGGESTION when it is time.
+  std::unique_ptr<EventSourceTime> redraw_timer_;
   std::string voice_partial_;
   // A recording's results are dropped once it is cancelled (focus out etc.).
   uint64_t voice_epoch_ = 0;

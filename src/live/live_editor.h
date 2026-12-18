@@ -272,7 +272,10 @@ class LiveEditor {
   // Ends the editor (what the user fixed is given up).
   void Cancel();
 
-  View GetView() const;
+  // What is shown; with `resize_kana`, while selecting without a menu, the
+  // selected block and the one after it as their readings (a block being
+  // resized: where the cut is in the reading; live_editor.md §3).
+  View GetView(bool resize_kana = false) const;
 
   // What was shown before the user changed anything (docs/design_doc/
   // zenz_learning.md §2: S0, a sentence, not the blocks): the display the

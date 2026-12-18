@@ -36,7 +36,9 @@
 #include <wil/resource.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -646,9 +648,18 @@ HRESULT TipEditSessionImpl::UpdateContext(TipTextService* text_service,
   const HRESULT result =
       DoEditSessionInComposition(text_service, context, write_cookie, output);
   UpdateUI(text_service, context, write_cookie);
-  if (output.has_refresh_after_ms()) {
-    // Mozc Zen: the server converts in the background; ask again.
-    text_service->ScheduleRefresh(output.refresh_after_ms());
+  // Mozc Zen: the server converts in the background, or what is shown
+  // changes by itself (a block resized, in kana until the keys pause); ask
+  // again, at the earlier of the two.
+  if (output.has_refresh_after_ms() || output.has_redraw_after_ms()) {
+    int delay_ms = std::numeric_limits<int>::max();
+    if (output.has_refresh_after_ms()) {
+      delay_ms = std::min<int>(delay_ms, output.refresh_after_ms());
+    }
+    if (output.has_redraw_after_ms()) {
+      delay_ms = std::min<int>(delay_ms, output.redraw_after_ms());
+    }
+    text_service->ScheduleRefresh(delay_ms);
   }
   return result;
 }

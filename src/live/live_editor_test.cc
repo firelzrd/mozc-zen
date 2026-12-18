@@ -361,6 +361,41 @@ TEST_F(LiveEditorTest, ResizedBlocksAreShownConvertedWhileWaiting) {
   EXPECT_EQ(editor_.blocks()[2].origin, Origin::kUser);
 }
 
+// While the keys go on, the block resized and the one after it are shown as
+// their readings (where the cut is in the reading); the rest as converted.
+TEST_F(LiveEditorTest, ResizingShowsTheBlockAndTheNextInKana) {
+  StartWith(kSentence);
+  ASSERT_TRUE(Move(+1));
+  ASSERT_TRUE(Move(+1));
+  ASSERT_TRUE(Move(+1));  // 名前
+  ASSERT_TRUE(Resize(+1));
+  ASSERT_TRUE(Resize(+1));
+  auto texts = [&](const bool kana) {
+    std::string out;
+    for (const auto& segment : editor_.GetView(kana).segments) {
+      if (!out.empty()) out += "|";
+      out += segment.text;
+    }
+    return out;
+  };
+  EXPECT_EQ(texts(/*kana=*/false), "私|の|名前はな|かのです");
+  EXPECT_EQ(texts(/*kana=*/true), "私|の|なまえはな|かのです");
+  // The caret at the right edge of the block, in what is shown.
+  EXPECT_EQ(editor_.GetView(/*resize_kana=*/true).cursor, 7);
+  // A shorter block: the one after it gets what it gave back.
+  ASSERT_TRUE(Resize(-1));
+  ASSERT_TRUE(Resize(-1));
+  ASSERT_TRUE(Resize(-1));
+  EXPECT_EQ(texts(/*kana=*/true), "私|の|なま|えは|中野|です");
+  // The last block: nothing after it.
+  StartWith("わたしのなまえ");
+  ASSERT_TRUE(Resize(-1));
+  EXPECT_EQ(texts(/*kana=*/true), "わたしのなま|え");
+  // With the menu open, the candidates are shown as they are.
+  ASSERT_TRUE(editor_.Convert(+1));
+  EXPECT_EQ(texts(/*kana=*/true), texts(/*kana=*/false));
+}
+
 TEST_F(LiveEditorTest, AnUnsureConversionKeepsTheQuickOne) {
   StartWith("けんこう");
   provider_.ready = false;

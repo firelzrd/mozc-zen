@@ -1139,16 +1139,22 @@ void LiveEditor::EditOriginal(const size_t begin, const size_t end,
   original_ = std::move(edited);
 }
 
-LiveEditor::View LiveEditor::GetView() const {
+LiveEditor::View LiveEditor::GetView(const bool resize_kana) const {
   View view;
   size_t pos = 0;
+  const bool kana =
+      resize_kana && state_ == State::kSelecting && !menu_.has_value();
   for (size_t i = 0; i < blocks_.size(); ++i) {
     const Span& block = blocks_[i];
     const bool selected = state_ == State::kSelecting && i == focus_;
-    pos += Len(block.display);
+    const std::string& text =
+        kana && (i == focus_ || i == focus_ + 1) && !block.reading.empty()
+            ? block.reading
+            : block.display;
+    pos += Len(text);
     if (selected || open_ == i) view.cursor = pos;
-    if (block.display.empty()) continue;
-    view.segments.push_back({block.display, block.reading, selected});
+    if (text.empty()) continue;
+    view.segments.push_back({text, block.reading, selected});
   }
   if (at_end()) view.cursor = pos;
   if (menu_.has_value()) {

@@ -42,6 +42,7 @@
 #include <optional>
 #include <string>
 
+#include "absl/time/time.h"
 #include "live/live_driver.h"
 #include "live/live_editor.h"
 #include "protocol/commands.pb.h"
@@ -163,10 +164,18 @@ class LiveConversion {
   int Shortcut(const commands::KeyEvent& key) const;
   // The rules; when one is broken, the editor ends (composing again).
   bool Checked(commands::Command* command);
+  // A block was resized: it and the one after it are shown in kana until
+  // the keys pause (kResizeKanaTime).
+  void Resized();
+
+  // How long a resized block stays in kana after the last key.
+  static constexpr absl::Duration kResizeKanaTime = absl::Milliseconds(400);
 
   Session* session_;
   std::unique_ptr<live::LiveEditor> editor_;
   std::unique_ptr<live::LiveDriver> driver_;
+  // Until when the block resized is shown in kana (none: as converted).
+  std::optional<absl::Time> kana_until_;
 };
 
 }  // namespace session

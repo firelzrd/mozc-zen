@@ -42,6 +42,7 @@
 #include <fcitx/text.h>
 #include <fcitx/userinterface.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -686,6 +687,22 @@ bool MozcState::ParseResponse(const mozc::commands::Output& raw_response) {
   }
   OpenUrl();
   UpdateCompletion(raw_response);
+  // What is shown changes by itself (a block being resized is shown in kana
+  // until the keys pause): asked for again then.
+  if (raw_response.has_redraw_after_ms()) {
+    redraw_timer_ = engine_->instance()->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC,
+        now(CLOCK_MONOTONIC) +
+            uint64_t{1000} *
+                static_cast<uint64_t>(
+                    std::max<int32_t>(1, raw_response.redraw_after_ms())),
+        0, [this](EventSourceTime*, uint64_t) {
+          RefreshSuggestion();
+          return true;
+        });
+  } else {
+    redraw_timer_.reset();
+  }
   DrawAll();
   if (oldMode != composition_mode_ && aux_.empty() && preedit_.empty() &&
       !ic_->inputPanel().candidateList()) {
