@@ -322,6 +322,8 @@ TEST_F(CommitLearningTest, TheLiveEditorsBlock) {
   // Resized to before を: the block is converted by itself (shown in its
   // reading, and the block after it, until the keys pause).
   ASSERT_EQ(Preedit(Key("Shift Left")), "きかいを");
+  // Enter while the kana is shown commits the conversion: the kana only shows
+  // the boundary, and what is committed must not depend on a 400 ms timing.
   Key("Enter");
   EXPECT_EQ(committed_, "機械");
   ASSERT_EQ(model_->records().size(), 1);
