@@ -107,7 +107,7 @@ zen::form::ExplicitForm    // 利用者が明示的に選んだ形（範囲つ�
 | 流れ | 層の使い方 |
 |---|---|
 | ライブ表示 | composer の読み（query の形）→ `Canonicalize` → zenz（正規形だけ）→ 正規形のスパン → `ResolveForms(kConversion)` → `Render` → Mozc の書き換え。`MatchSymbolForms`（reading_alignment.cc:274）は不要になる |
-| Space の全文候補 | ビーム候補を、同じ `Resolve`→`Render`。全角と半角の変種は、**別個の候補**として並ぶ。**層が作る**（決定 Q3）。モデルありでは、`variants_rewriter` は、変種を作らず、**学習も消去もしない**（差分 3） |
+| Space の全文候補 | 一覧の候補（candidate_lists.md）を、同じ `Resolve`→`Render`。全角と半角の変種は、**別個の候補**として並ぶ。**層が作る**（決定 Q3）。モデルありでは、`variants_rewriter` は、変種を作らず、**学習も消去もしない**（差分 3） |
 | ブロック候補、切る操作 | 切る位置を、正規形の位置で持つ。`ToIme` で IME に戻す |
 | F6〜F10 | F6 と F7 は**内容**（ひらがな／カタカナ）。**F8 は、F7 の結果に変種の連を付ける**（`Render(F7, 全カタカナが変種)`）。F9 と F10 は、ASCII 類の連の変種／正規。ローマ字の途中で切る設計は、変えない。選んだ結果は `Canonicalize` で、(正規形, 形の記録) の対になり、S0 の対と比べて、**直しの検出**に入る |
 | Tab と基準 B | 選んだ候補の読み（query の形）を `Canonicalize` → `LiveSpans`（正規形）→ `Resolve`→`Render` が B。選んだ候補を `Canonicalize` して、**対で比べる** |

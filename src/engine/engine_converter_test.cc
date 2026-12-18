@@ -2707,6 +2707,40 @@ TEST_F(CandidateListsTest, WhileTypingTheListIsGrouped) {
                 {"公園", "講演", "後援", "公園に行く", "講演会"}));
 }
 
+// Space's list: the list while typing without the longer readings, then
+// the new prediction (the supplemental model's and Mozc's), each value
+// once.
+TEST_F(CandidateListsTest, SpaceGoesOnFromTheListWhileTyping) {
+  request_->set_enable_live_conversion(true);
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>(WhileTyping()), Return(true)));
+  const Segments space = Predicted({{"こうえん", "公園"},
+                                    {"こうえん", "好演"},
+                                    {"こうえん", "講演"},
+                                    {"こうえん", "こうえん"},
+                                    {"こうえん", "コウエン"}});
+  EXPECT_CALL(*mock_converter, StartPredictionWithPreviousSuggestion(_, _, _))
+      .WillRepeatedly(DoAll(SetArgPointee<2>(space), Return(true)));
+  composer_->InsertCharacterPreedit(kReading);
+  ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+  const std::vector<std::string> typing = Values(converter);
+  ASSERT_TRUE(
+      converter.PredictForLiveConversion(*composer_, Context::default_instance()));
+  const std::vector<std::string> listed = Values(converter);
+  EXPECT_EQ(listed, std::vector<std::string>({"公園", "講演", "後援", "好演",
+                                              "こうえん", "コウエン"}));
+  // Its start is the list while typing without the longer readings.
+  ASSERT_GE(typing.size(), 3);
+  ASSERT_GE(listed.size(), 3);
+  EXPECT_EQ(std::vector<std::string>(typing.begin(), typing.begin() + 3),
+            std::vector<std::string>(listed.begin(), listed.begin() + 3));
+}
+
 TEST_F(CandidateListsTest, WithoutLiveConversionOrTheModelMozcsOrder) {
   std::vector<std::string> mozc;
   const Segments typing = WhileTyping();

@@ -1116,9 +1116,19 @@ bool EngineConverter::PredictForLiveConversion(
   // The dictionary predictor does not even look them up; other predictors
   // (e.g. user history) may still add some, which are dropped below.
   exact_key_prediction_ = true;
-  // A new prediction, not the suggestions shown while typing (Predict()
-  // would only prepend those): the supplemental model's whole-sentence
-  // alternatives come from it.
+  // With the model, Space's list starts as the list while typing (Tab's)
+  // without the longer readings, the user history's results included
+  // (candidate_lists.md §2.2, §4); the new prediction follows.
+  std::vector<converter::Candidate> typed;
+  if (ModelDecidesLiveConversion()) {
+    const std::string query = composer.GetQueryForPrediction();
+    for (size_t i = 0; i < previous_suggestions_.candidates_size(); ++i) {
+      const converter::Candidate& c = previous_suggestions_.candidate(i);
+      if (IsQueryKey(c.key, query)) typed.push_back(c);
+    }
+  }
+  // A new prediction, not only the suggestions shown while typing
+  // (Predict() would only prepend those).
   previous_suggestions_.Clear();
   const bool predicted = Predict(composer, context);
   exact_key_prediction_ = false;
@@ -1142,6 +1152,24 @@ bool EngineConverter::PredictForLiveConversion(
       UpdateCandidateList();
       InitializeSelectedCandidateIndices();
     }
+  }
+  if (!typed.empty() && segments_.conversion_segments_size() == 1) {
+    Segment* segment = segments_.mutable_conversion_segment(0);
+    for (int i = static_cast<int>(segment->candidates_size()) - 1; i >= 0;
+         --i) {
+      const std::string& value = segment->candidate(i).value;
+      if (std::any_of(typed.begin(), typed.end(),
+                      [&](const converter::Candidate& c) {
+                        return c.value == value;
+                      })) {
+        segment->erase_candidate(i);
+      }
+    }
+    for (size_t i = 0; i < typed.size(); ++i) {
+      *segment->insert_candidate(i) = std::move(typed[i]);
+    }
+    UpdateCandidateList();
+    InitializeSelectedCandidateIndices();
   }
   // What live conversion showed is the first candidate, whatever order the
   // prediction found the others in, so that Space goes from it to the next.
