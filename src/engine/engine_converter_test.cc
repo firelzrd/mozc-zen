@@ -2637,6 +2637,88 @@ TEST_F(LiveDisplayOptionTest, WithoutTheModelNothingChanges) {
             std::vector<Ask>({{false, false}}));
 }
 
+// The list while typing and Space's list (candidate_lists.md): with live
+// conversion and the model, one list.
+class CandidateListsTest : public EngineConverterTest {
+ protected:
+  static constexpr absl::string_view kReading = "こうえん";
+
+  // A prediction's segment: (key, value) pairs.
+  static Segments Predicted(
+      const std::vector<std::pair<std::string, std::string>>& candidates) {
+    Segments segments;
+    Segment* segment = segments.add_segment();
+    segment->set_key(kReading);
+    for (const auto& [key, value] : candidates) {
+      converter::Candidate* candidate = segment->add_candidate();
+      candidate->key = key;
+      candidate->content_key = key;
+      candidate->value = value;
+      candidate->content_value = value;
+    }
+    return segments;
+  }
+
+  static std::vector<std::string> Values(const EngineConverter& converter) {
+    std::vector<std::string> values;
+    const Segment& segment = GetSegments(converter).conversion_segment(0);
+    for (size_t i = 0; i < segment.candidates_size(); ++i) {
+      values.push_back(segment.candidate(i).value);
+    }
+    return values;
+  }
+
+  // What Mozc's suggestion gives while typing こうえん, the first being
+  // what is shown.
+  static Segments WhileTyping() {
+    return Predicted({{"こうえん", "公園"},
+                      {"こうえんにいく", "公園に行く"},
+                      {"こうえん", "講演"},
+                      {"こうえん", "こうえん"},
+                      {"こうえん", "コウエン"},
+                      {"こうえん", "KOUEN"},
+                      {"こうえんかい", "講演会"},
+                      {"こうえん", "後援"}});
+  }
+
+  // The list Suggest leaves, with live conversion and the model or not.
+  std::vector<std::string> Suggested(bool live, bool model_loaded) {
+    request_->set_enable_live_conversion(live);
+    auto mock_converter = std::make_shared<MockConverter>();
+    engine::MockSupplementalModel model;
+    if (model_loaded) {
+      ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+          .WillByDefault(Return(&model));
+    }
+    EngineConverter converter(mock_converter, request_, config_);
+    EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+        .WillOnce(DoAll(SetArgPointee<1>(WhileTyping()), Return(true)));
+    composer_->InsertCharacterPreedit(kReading);
+    EXPECT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+    return Values(converter);
+  }
+};
+
+// What is shown; the other ways of writing the reading (none in kana or
+// Latin letters only); the longer readings; each group in Mozc's order.
+TEST_F(CandidateListsTest, WhileTypingTheListIsGrouped) {
+  EXPECT_EQ(Suggested(/*live=*/true, /*model_loaded=*/true),
+            std::vector<std::string>(
+                {"公園", "講演", "後援", "公園に行く", "講演会"}));
+}
+
+TEST_F(CandidateListsTest, WithoutLiveConversionOrTheModelMozcsOrder) {
+  std::vector<std::string> mozc;
+  const Segments typing = WhileTyping();
+  const Segment& segment = typing.conversion_segment(0);
+  for (size_t i = 0; i < segment.candidates_size(); ++i) {
+    mozc.push_back(segment.candidate(i).value);
+  }
+  EXPECT_EQ(Suggested(/*live=*/false, /*model_loaded=*/true), mozc);
+  SetUp();
+  EXPECT_EQ(Suggested(/*live=*/true, /*model_loaded=*/false), mozc);
+}
+
 TEST_F(EngineConverterTest, SuggestAndPredict) {
   auto mock_converter = std::make_shared<MockConverter>();
   EngineConverter converter(mock_converter, request_, config_);

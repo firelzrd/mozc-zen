@@ -95,6 +95,31 @@ bool IsQueryKey(absl::string_view key, absl::string_view query) {
                               query);
 }
 
+// Whether `value` is written in kana or Latin letters only (long vowel
+// marks, punctuation and other symbols not counted): such a way of writing
+// the reading is F6 to F10's, not one of the list's (candidate_lists.md
+// §2.1). Digits and kanji are not.
+bool IsKanaOrLatinOnly(absl::string_view value) {
+  bool any = false;
+  while (!value.empty()) {
+    size_t len = 0;
+    switch (Util::GetFirstScriptType(value, &len)) {
+      case Util::HIRAGANA:
+      case Util::KATAKANA:
+      case Util::ALPHABET:
+        any = true;
+        break;
+      case Util::UNKNOWN_SCRIPT:
+        break;
+      default:
+        return false;
+    }
+    if (len == 0) break;
+    value.remove_prefix(len);
+  }
+  return any;
+}
+
 absl::string_view GetCandidateShortcuts(
     config::Config::SelectionShortcut selection_shortcut) {
   // Keyboard shortcut for candidates.
@@ -887,6 +912,7 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   DCHECK_EQ(segments_.conversion_segments_size(), 1);
 
   KeepSpokenInSuggestion(composer);
+  GroupSuggestions(composer);
 
   // Copy current suggestions so that we can merge
   // prediction/suggestions later
@@ -903,6 +929,33 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   candidate_list_visible_ = true;
   InitializeSelectedCandidateIndices();
   return true;
+}
+
+void EngineConverter::GroupSuggestions(const composer::Composer& composer) {
+  if (!ModelDecidesLiveConversion() ||
+      segments_.conversion_segments_size() != 1) {
+    return;
+  }
+  Segment* segment = segments_.mutable_conversion_segment(0);
+  if (segment->candidates_size() < 2) return;
+  // What is shown first; then the other ways of writing the reading; then
+  // the longer readings (completions), each group in Mozc's order.
+  const std::string query = composer.GetQueryForPrediction();
+  std::vector<converter::Candidate> same, longer;
+  for (size_t i = 1; i < segment->candidates_size(); ++i) {
+    const converter::Candidate& c = segment->candidate(i);
+    if (!IsQueryKey(c.key, query)) {
+      longer.push_back(c);
+    } else if (!IsKanaOrLatinOnly(c.value)) {
+      same.push_back(c);
+    }
+  }
+  segment->erase_candidates(1, segment->candidates_size() - 1);
+  for (std::vector<converter::Candidate>* group : {&same, &longer}) {
+    for (converter::Candidate& c : *group) {
+      *segment->push_back_candidate() = std::move(c);
+    }
+  }
 }
 
 void EngineConverter::KeepSpokenInSuggestion(
