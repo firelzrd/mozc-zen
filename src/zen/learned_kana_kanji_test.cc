@@ -55,9 +55,11 @@
 #include "base/file/temp_dir.h"
 #include "base/system_util.h"
 #include "base/util.h"
+#include "config/config_handler.h"
 #include "converter/inner_segment.h"
 #include "data_manager/oss/oss_data_manager.h"
 #include "engine/commit_record.h"
+#include "engine/commit_record_forms.h"
 #include "engine/modules.h"
 #include "live/live_editor.h"
 #include "prediction/result.h"
@@ -114,7 +116,9 @@ std::optional<prediction::Result> Display(zenz::ZenzSupplementalModel& zenz,
           RewriterInterface::kDisableCollocation);
   const ConversionRequest suggestion =
       ConversionRequestBuilder()
-          .SetConfig(config::Config())
+          // The settings of a new user (the conversion forms of the live
+          // display: Latin letters in their last form, half-width).
+          .SetConfig(config::ConfigHandler::DefaultConfig())
           .SetRequest(request)
           .SetRequestType(ConversionRequest::SUGGESTION)
           .SetKey(key)
@@ -215,6 +219,9 @@ class LearnedKanaKanjiTest : public testing::Test {
     for (const auto& [reading, surface] : c.committed) {
       record.committed.push_back({reading, surface, /*chosen=*/true});
     }
+    // Zen sees no width (form_layer.md §13): the engine hands the record
+    // over canonical.
+    engine::CanonicalizeForLearning(&record);
     const ConversionRequest request;
     ASSERT_EQ(learning_->RecordCommit(request, record), 1)
         << "the correction of " << before->value << " is recorded";
