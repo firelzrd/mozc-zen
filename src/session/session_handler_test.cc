@@ -1392,6 +1392,36 @@ TEST_F(SessionHandlerTest, AResizedBlockIsInKanaUntilTheKeysPause) {
   EXPECT_FALSE(output.has_redraw_after_ms());
   EXPECT_NE(shown(output).find_first_not_of("=|"), std::string::npos);
 
+  // The time is the user's (zen_config.resize_kana_ms), read at each resize.
+  auto set_kana_ms = [&](const int32_t ms) {
+    config::Config config = config::ConfigHandler::GetCopiedConfig();
+    config.mutable_zen_config()->set_resize_kana_ms(ms);
+    commands::Command command;
+    command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+    *command.mutable_input()->mutable_config() = config;
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  };
+  // (The focus is on the last but one of three blocks: it and the last are
+  // in kana.)
+  set_kana_ms(1000);
+  output = special(commands::KeyEvent::LEFT, true);
+  EXPECT_TRUE(shown(output).ends_with("|=|=")) << shown(output);
+  EXPECT_EQ(output.redraw_after_ms(), 1000);
+  clock->Advance(absl::Milliseconds(400));
+  output = refresh();
+  EXPECT_TRUE(shown(output).ends_with("|=|=")) << shown(output);
+  EXPECT_EQ(output.redraw_after_ms(), 600);
+  clock->Advance(absl::Milliseconds(600));
+  output = refresh();
+  EXPECT_FALSE(output.has_redraw_after_ms());
+  EXPECT_FALSE(shown(output).ends_with("|=|=")) << shown(output);
+  // 0: never in kana.
+  set_kana_ms(0);
+  output = special(commands::KeyEvent::LEFT, true);
+  EXPECT_FALSE(output.has_redraw_after_ms());
+  EXPECT_NE(shown(output).find_first_not_of("=|"), std::string::npos);
+  set_kana_ms(400);
+
   config::Config config = config::ConfigHandler::GetCopiedConfig();
   config.set_session_keymap(config::Config::MSIME);
   config.clear_custom_keymap_table();

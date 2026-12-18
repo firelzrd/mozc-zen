@@ -643,6 +643,9 @@ void ConfigDialog::SetUpZenTab() {
       tr("Henkan turns the IME on and Muhenkan off (whatever the keymap)"));
   zen_enter_commits_to_block_ =
       new QCheckBox(tr("Enter commits up to the current segment"));
+  zen_resize_kana_ms_ = ZenSpinBox(0, 2000, tr(" ms"));
+  zen_resize_kana_ms_->setSingleStep(50);
+  zen_resize_kana_ms_->setSpecialValueText(tr("Off"));
 
   // A titled group of rows, as the other tabs' (setting-group-header,
   // setting-group-line, setting-group-layout); a setting that depends on
@@ -710,6 +713,16 @@ void ConfigDialog::SetUpZenTab() {
   // Live conversion: Enter after the cut or the blocks were used commits up
   // to the current block (else all that is shown).
   editing->addRow(zen_enter_commits_to_block_);
+  // Live conversion: a segment being resized and the one after it are in
+  // kana until this long after the last resize.
+  const QString resize_kana_note =
+      tr("While a segment is being resized, it and the next segment are "
+         "shown in kana, so that the boundary is seen in the reading, until "
+         "this long after the last resize key.");
+  auto* resize_kana_label = new QLabel(tr("Kana while resizing a segment:"));
+  resize_kana_label->setToolTip(resize_kana_note);
+  zen_resize_kana_ms_->setToolTip(resize_kana_note);
+  editing->addRow(resize_kana_label, zen_resize_kana_ms_);
   // Keys: turning the IME on / off, the key that shows the reading (as soon
   // as it is pressed: zen/hold_keys.cc PeekKey, no hold time), and the hold
   // time of the keys held (completion, voice).
@@ -806,6 +819,7 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_auto_commit_->setChecked(zen.auto_commit());
   zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
   zen_enter_commits_to_block_->setChecked(zen.enter_commits_to_block());
+  zen_resize_kana_ms_->setValue(zen.resize_kana_ms());
   zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
   UpdateZenEnabled();
 }
@@ -907,6 +921,7 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   zen->set_auto_commit(zen_auto_commit_->isChecked());
   zen->set_auto_commit_chars(zen_auto_commit_chars_->value());
   zen->set_enter_commits_to_block(zen_enter_commits_to_block_->isChecked());
+  zen->set_resize_kana_ms(zen_resize_kana_ms_->value());
   zen->set_henkan_muhenkan_on_off(zen_henkan_muhenkan_->isChecked());
 }
 

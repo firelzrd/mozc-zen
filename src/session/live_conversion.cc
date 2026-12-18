@@ -316,7 +316,14 @@ void LiveConversion::Refresh(commands::Command* command) {
 }
 
 void LiveConversion::Resized() {
-  kana_until_ = Clock::GetAbslTime() + kResizeKanaTime;
+  // Read here, so a change applies at once.
+  const int32_t ms = std::clamp<int32_t>(
+      context()->GetConfig().zen_config().resize_kana_ms(), 0, 2000);
+  if (ms == 0) {
+    kana_until_.reset();
+    return;
+  }
+  kana_until_ = Clock::GetAbslTime() + absl::Milliseconds(ms);
 }
 
 void LiveConversion::Leave() {

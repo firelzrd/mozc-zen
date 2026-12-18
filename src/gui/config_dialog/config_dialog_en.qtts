@@ -731,6 +731,14 @@
         <translation>Enter commits up to the current segment</translation>
     </message>
     <message>
+        <source>Kana while resizing a segment:</source>
+        <translation>Kana while resizing a segment:</translation>
+    </message>
+    <message>
+        <source>While a segment is being resized, it and the next segment are shown in kana, so that the boundary is seen in the reading, until this long after the last resize key.</source>
+        <translation>While a segment is being resized, it and the next segment are shown in kana, so that the boundary is seen in the reading, until this long after the last resize key.</translation>
+    </message>
+    <message>
         <source>Completion confidence threshold:</source>
         <translation>Completion confidence threshold:</translation>
     </message>

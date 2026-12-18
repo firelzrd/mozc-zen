@@ -436,6 +436,9 @@ message Config {
     // The keymap was looked at by a version with the Mozc Zen keymap: before
     // (1.4.0 and older), MS-IME, the default then, becomes Mozc Zen once.
     optional bool mozc_zen_keymap_offered = 28 [default = false];
+    // Live conversion: how long a block being resized and the one after it
+    // stay in kana after the last resize (0: never in kana; at most 2000).
+    optional int32 resize_kana_ms = 29 [default = 400];
   }
   optional ZenConfig zen_config = 500;
 

@@ -165,11 +165,8 @@ class LiveConversion {
   // The rules; when one is broken, the editor ends (composing again).
   bool Checked(commands::Command* command);
   // A block was resized: it and the one after it are shown in kana until
-  // the keys pause (kResizeKanaTime).
+  // the keys pause (zen_config.resize_kana_ms).
   void Resized();
-
-  // How long a resized block stays in kana after the last key.
-  static constexpr absl::Duration kResizeKanaTime = absl::Milliseconds(400);
 
   Session* session_;
   std::unique_ptr<live::LiveEditor> editor_;

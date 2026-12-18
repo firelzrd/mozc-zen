@@ -754,6 +754,14 @@
         <translation>Enter で今いる文節まで確定する</translation>
     </message>
     <message>
+        <source>Kana while resizing a segment:</source>
+        <translation>文節の伸縮中にかなで見せる時間:</translation>
+    </message>
+    <message>
+        <source>While a segment is being resized, it and the next segment are shown in kana, so that the boundary is seen in the reading, until this long after the last resize key.</source>
+        <translation>文節を伸縮している間、その文節と次の文節をかなで見せて、読みのどこで区切れているかがわかるようにします。最後に伸縮のキーを押してから、この時間がたつと変換した表示に戻ります。</translation>
+    </message>
+    <message>
         <source>Completion confidence threshold:</source>
         <translation>補完に必要な確信度:</translation>
     </message>
