@@ -3021,8 +3021,8 @@ bool Session::PredictAndConvert(commands::Command* command) {
   }
 
   command->mutable_output()->set_consumed(true);
-  if (context_->mutable_converter()->Predict(context_->composer(),
-                                             context_->client_context())) {
+  if (context_->mutable_converter()->PredictFromShown(
+          context_->composer(), context_->client_context())) {
     SetSessionState(ImeContext::CONVERSION, context_.get());
     Output(command);
   } else {

@@ -2780,6 +2780,31 @@ TEST_F(CandidateListsTest, SpaceGoesOnFromTheListWhileTyping) {
   EXPECT_EQ(Selected(converter), "講演");
 }
 
+// Tab while typing: the list while typing, whose first is what is shown;
+// one Tab goes on to the second (as Space), so that it changes the text.
+TEST_F(CandidateListsTest, TabGoesOnFromWhatIsShown) {
+  request_->set_enable_live_conversion(true);
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>(WhileTyping()), Return(true)));
+  // Tab lists what was suggested while typing (as the converter does).
+  EXPECT_CALL(*mock_converter, PrependCandidates(_, _, _))
+      .WillRepeatedly([](const ConversionRequest&, const Segment& segment,
+                         Segments* segments) {
+        segments->PrependCandidates(segment);
+      });
+  composer_->InsertCharacterPreedit(kReading);
+  ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+  ASSERT_TRUE(
+      converter.PredictFromShown(*composer_, Context::default_instance()));
+  EXPECT_EQ(Values(converter).front(), "公園");
+  EXPECT_EQ(Selected(converter), "公園に行く");
+}
+
 // Space before the model's conversion of all that is typed was shown (the
 // display was an interim one, or from an older keystroke): that conversion,
 // waited for, is the first candidate and selected, as the user has not seen

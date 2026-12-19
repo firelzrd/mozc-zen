@@ -179,6 +179,12 @@ class EngineConverterInterface {
   virtual bool PredictForLiveConversion(const composer::Composer& composer,
                                         const commands::Context& context) = 0;
 
+  // Tab while typing: Predict(), and when the first candidate is what the
+  // live preedit showed, focuses the next one (as Space), so that one Tab
+  // always changes the text.
+  virtual bool PredictFromShown(const composer::Composer& composer,
+                                const commands::Context& context) = 0;
+
   // Clear conversion segments, but keep the context.
   virtual void Cancel() = 0;
 

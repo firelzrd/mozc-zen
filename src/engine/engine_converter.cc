@@ -1230,6 +1230,23 @@ bool EngineConverter::PredictForLiveConversion(
   return true;
 }
 
+bool EngineConverter::PredictFromShown(const composer::Composer& composer,
+                                       const commands::Context& context) {
+  std::string shown;
+  std::string pending;
+  if (const converter::Candidate* live = GetLiveCandidate(composer, &pending)) {
+    shown = absl::StrCat(live->value, pending);
+  }
+  if (!Predict(composer, context)) return false;
+  // What was shown is the first candidate (live_display_first): Tab goes
+  // on to the next, as Space does.
+  if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
+      candidate_list_.size() > 1 && GetSelectedCandidateValue(0) == shown) {
+    CandidateNext(composer);
+  }
+  return true;
+}
+
 void EngineConverter::MaybeExpandPrediction(
     const composer::Composer& composer) {
   DCHECK(CheckState(PREDICTION | CONVERSION));

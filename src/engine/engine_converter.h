@@ -120,6 +120,8 @@ class EngineConverter : public EngineConverterInterface,
                const ConversionPreferences& preferences) override;
   bool PredictForLiveConversion(const composer::Composer& composer,
                                 const commands::Context& context) override;
+  bool PredictFromShown(const composer::Composer& composer,
+                        const commands::Context& context) override;
 
   // Clears conversion segments, but keep the context.
   void Cancel() override;
