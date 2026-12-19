@@ -207,6 +207,8 @@ struct ZenzModel::Impl {
   // The segments last_result was decoded with (the learned bias's user
   // dictionary words apply there).
   std::vector<MozcSegment> last_segments;
+  // The last decode's prompt: tokens decoded, and all (PromptDecodedForTest).
+  std::pair<size_t, size_t> prompt_decoded;
 
   // The learned bias (SetLearnedBias; null: none), and the tokens by their
   // bytes (built when a bias is first set), to find those that continue a
@@ -359,6 +361,10 @@ struct ZenzModel::Impl {
 #endif  // MOZC_ZENZ_NPU
     return n_seq_max - 1;
   }
+  // The sequence the greedy cache (sequence 0) is kept in while
+  // ConvertGreedyAside decodes another input there: the one before the
+  // scratch (none, -1, without one).
+  int KeepSeq() const { return ScratchSeq() > 1 ? ScratchSeq() - 1 : -1; }
 
   // A beam search, resumable between its steps: the root (the prompt) and
   // then the beams in sequences 1 .. B.
@@ -1343,6 +1349,11 @@ int ZenzModel::BeamSearchesForTest() {
   return impl_->beam_starts;
 }
 
+std::pair<size_t, size_t> ZenzModel::PromptDecodedForTest() {
+  absl::MutexLock lock(mutex_);
+  return impl_->prompt_decoded;
+}
+
 bool ZenzModel::SpeculateConvert(absl::string_view left_context,
                                  absl::string_view right_context,
                                  absl::string_view reading, int beam_width,
@@ -1418,6 +1429,51 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
   });
 }
 
+ZenzModel::GreedyResult ZenzModel::ConvertGreedyAside(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, const std::atomic<bool>* cancel) {
+  called_ = true;
+  Waiting waiting(waiting_);
+  absl::MutexLock lock(mutex_);
+  return impl_->Fitting([&] {
+    Impl& m = *impl_;
+    const Stop stop = [cancel] { return cancel != nullptr && cancel->load(); };
+    const llama_seq_id keep = m.KeepSeq();
+    if (keep < 0) {
+      return ConvertGreedyLocked(left_context, right_context, reading, stop);
+    }
+    // The greedy cache, set aside (in llama.cpp's unified cache a copy only
+    // marks the cells) and put back after.
+    m.SeqRm(keep, -1, -1);
+    const llama_pos kept = m.SeqPosMax(0) + 1;
+    if (kept > 0) m.SeqCp(0, keep, -1, -1);
+    std::vector<llama_token> cached = m.cached;
+    const size_t cached_prompt_len = m.cached_prompt_len;
+    std::vector<llama_token> last_output = m.last_output;
+    GreedyResult last_result = m.last_result;
+    std::vector<MozcSegment> last_segments = m.last_segments;
+    GreedyResult result =
+        ConvertGreedyLocked(left_context, right_context, reading, stop);
+    m.SeqRm(0, -1, -1);
+    if (m.SeqPosMax(keep) + 1 == kept) {
+      if (kept > 0) m.SeqCp(keep, 0, -1, -1);
+      m.cached = std::move(cached);
+      m.cached_prompt_len = cached_prompt_len;
+      m.last_output = std::move(last_output);
+      m.last_result = std::move(last_result);
+      m.last_segments = std::move(last_segments);
+    } else {
+      // Lost meanwhile (a failed decode clears everything): none.
+      m.cached.clear();
+      m.cached_prompt_len = 0;
+      m.last_output.clear();
+      m.last_result = {};
+    }
+    m.SeqRm(keep, -1, -1);
+    return result;
+  });
+}
+
 ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, const Stop& stop,
@@ -1489,6 +1545,7 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   }
   m.cached.insert(m.cached.end(), pt.begin() + common, pt.end());
   m.cached_prompt_len = pt.size();
+  m.prompt_decoded = {pt.size() - common, pt.size()};
 
   // Logits predicting output token i: batch index (pt.size() - common - 1) + i
   // for i <= draft.size().
@@ -1713,11 +1770,19 @@ ZenzModel::Prediction ZenzModel::PredictReadingLocked(
     return {};
   }
 
-  m.MemClear();
-  m.cached.clear();  // the greedy cache is gone
-  m.cached_prompt_len = 0;
-  m.last_output.clear();
-  m.last_result = {};
+  // In the scratch sequence, emptied before and after: the greedy cache
+  // (sequence 0) stays for the keystrokes.
+  const llama_seq_id kScratch = m.ScratchSeq();
+  m.SeqRm(kScratch, -1, -1);
+  auto remove_scratch = absl::Cleanup([&] { m.SeqRm(kScratch, -1, -1); });
+  // After a failed decode nothing is trusted (as ConvertGreedy).
+  auto forget_all = [&] {
+    m.MemClear();
+    m.cached.clear();
+    m.cached_prompt_len = 0;
+    m.last_output.clear();
+    m.last_result = {};
+  };
   llama_batch batch = llama_batch_init(512, 0, 1);
   auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
   batch.n_tokens = 0;
@@ -1725,11 +1790,14 @@ ZenzModel::Prediction ZenzModel::PredictReadingLocked(
     batch.token[i] = tokens[i];
     batch.pos[i] = i;
     batch.n_seq_id[i] = 1;
-    batch.seq_id[i][0] = 0;
+    batch.seq_id[i][0] = kScratch;
     batch.logits[i] = (i + 1 == tokens.size());
     batch.n_tokens++;
   }
-  if (m.Decode(batch) != 0) return {};
+  if (m.Decode(batch) != 0) {
+    forget_all();
+    return {};
+  }
 
   Prediction prediction{.prob = 1.0};
   std::string pending;
@@ -1770,11 +1838,17 @@ ZenzModel::Prediction ZenzModel::PredictReadingLocked(
       ++chars;
       if (punctuation && chars > 1) break;  // a leading one goes on
     }
-    llama_token last = t;
-    llama_batch one = llama_batch_get_one(&last, 1);
-    if (m.Decode(one) != 0) break;
+    batch.n_tokens = 1;
+    batch.token[0] = t;
+    batch.pos[0] = static_cast<llama_pos>(tokens.size() - 1);
+    batch.n_seq_id[0] = 1;
+    batch.seq_id[0][0] = kScratch;
+    batch.logits[0] = true;
+    if (m.Decode(batch) != 0) {
+      forget_all();
+      break;
+    }
   }
-  m.MemClear();
   prediction.reading = japanese::KatakanaToHiragana(prediction.reading);
   return prediction;
 }
@@ -2026,6 +2100,8 @@ bool ZenzModel::SpeculateConvert(absl::string_view left_context,
 
 int ZenzModel::BeamSearchesForTest() { return 0; }
 
+std::pair<size_t, size_t> ZenzModel::PromptDecodedForTest() { return {}; }
+
 ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
     absl::string_view left_context, absl::string_view right_context,
     absl::string_view reading, const std::atomic<bool>* cancel,
@@ -2036,6 +2112,12 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedy(
 ZenzModel::Prediction ZenzModel::PredictReading(
     absl::string_view left_context, absl::string_view reading, int max_chars,
     const std::atomic<bool>* cancel) {
+  return {};
+}
+
+ZenzModel::GreedyResult ZenzModel::ConvertGreedyAside(
+    absl::string_view left_context, absl::string_view right_context,
+    absl::string_view reading, const std::atomic<bool>* cancel) {
   return {};
 }
 

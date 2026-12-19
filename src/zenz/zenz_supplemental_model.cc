@@ -452,7 +452,7 @@ void ZenzSupplementalModel::RunCompletion(CompletionJob job) const {
       [](char c) { return static_cast<unsigned char>(c) >= 0x80; }) &&
       p.reading != "、" && p.reading != "。";
   if (words && p.prob >= job.threshold) {
-    const ZenzModel::GreedyResult g = model()->ConvertGreedy(
+    const ZenzModel::GreedyResult g = model()->ConvertGreedyAside(
         job.left + job.display, "", p.reading, &async_->cancel);
     if (!g.value.empty()) {
       completion = {p.reading, g.value, p.prob};

@@ -135,6 +135,14 @@ class ZenzModel {
                              absl::Span<const MozcSegment> segments = {})
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // ConvertGreedy of another input (a completion's) that leaves the greedy
+  // cache as it was: the keystrokes' next decode still reuses it.
+  GreedyResult ConvertGreedyAside(absl::string_view left_context,
+                                  absl::string_view right_context,
+                                  absl::string_view reading,
+                                  const std::atomic<bool>* cancel = nullptr)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
   struct Prediction {
     std::string reading;  // hiragana (katakana-only words become hiragana)
     // Product of the characters' probabilities.
@@ -143,8 +151,8 @@ class ZenzModel {
   // Predicts how the reading goes on after `reading` (hiragana, may be
   // empty): the model continues the input (as azooKey's input prediction),
   // greedily, up to and including the next punctuation (one right at the
-  // start goes on to the next), at most `max_chars` characters. Clears the
-  // greedy cache.
+  // start goes on to the next), at most `max_chars` characters. The greedy
+  // cache stays (a sequence of its own is used).
   Prediction PredictReading(absl::string_view left_context,
                             absl::string_view reading, int max_chars,
                             const std::atomic<bool>* cancel = nullptr)
@@ -178,6 +186,9 @@ class ZenzModel {
   // Beam searches started since loading (or since WarmUp; one Convert or
   // SpeculateConvert reuses for its input is not counted): for tests.
   int BeamSearchesForTest() ABSL_LOCKS_EXCLUDED(mutex_);
+  // The last ConvertGreedy's prompt: its tokens decoded (not reused from the
+  // greedy cache) and all of them.
+  std::pair<size_t, size_t> PromptDecodedForTest() ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Log probabilities of `values`, conversions of `reading` (each tokenized
   // as text and followed by the end of the output), counted from the first

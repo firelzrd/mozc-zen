@@ -125,6 +125,32 @@ TEST(ZenzModelTest, GreedyGoesOnWithTheReading) {
   }
 }
 
+// A completion (the reading predicted, then converted) between two
+// keystrokes leaves the greedy cache: the next keystroke's decode reuses the
+// prompt it shares with the last one, and gives what it gives without the
+// completion in between.
+TEST(ZenzModelTest, ACompletionLeavesTheKeystrokesCache) {
+  std::unique_ptr<ZenzModel> model = LoadModel();
+  if (model == nullptr) GTEST_SKIP() << "no $MOZC_ZENZ_TEST_MODEL";
+  const char* left = "昨日は雨だったが、";
+  const ZenzModel::GreedyResult first =
+      model->ConvertGreedy(left, "", "きょうはいいてんき");
+  ASSERT_FALSE(first.value.empty());
+  const ZenzModel::Prediction p =
+      model->PredictReading(left, "きょうはいいてんき", 8);
+  model->ConvertGreedyAside(std::string(left) + first.value, "",
+                            p.reading.empty() ? "です" : p.reading);
+  const ZenzModel::GreedyResult next =
+      model->ConvertGreedy(left, "", "きょうはいいてんきです");
+  const auto [decoded, all] = model->PromptDecodedForTest();
+  EXPECT_LT(decoded, all / 2) << decoded << " of " << all;
+  // The same as without the completion.
+  std::unique_ptr<ZenzModel> fresh = LoadModel();
+  ASSERT_NE(fresh, nullptr);
+  EXPECT_EQ(next.value,
+            fresh->ConvertGreedy(left, "", "きょうはいいてんきです").value);
+}
+
 // A learned name (a correction, not triggered): wherever its reading is.
 std::shared_ptr<const LearnedBias> NameBias(std::string reading,
                                             std::string surface) {
