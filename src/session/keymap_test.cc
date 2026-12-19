@@ -307,7 +307,6 @@ TEST_F(KeyMapTest, MozcZenCtrlKeysStandForOtherKeys) {
       {"Ctrl k", "Right"},
       {"Ctrl h", "Shift Left"},
       {"Ctrl l", "Shift Right"},
-      {"Ctrl ;", "Enter"},
       {"Ctrl u", "Backspace"},
       {"Ctrl i", "Shift Tab"},
       {"Ctrl n", "F6"},
@@ -350,6 +349,20 @@ TEST_F(KeyMapTest, MozcZenCtrlKeysStandForOtherKeys) {
     EXPECT_FALSE(manager.GetCommandConversion(event, &converting) &&
                  converting != ConversionState::NONE);
   }
+}
+
+// No Ctrl key of Mozc Zen's keymap stands for Enter: used to it, one would
+// press it after committing too, for a new line, where it is not Enter.
+TEST_F(KeyMapTest, MozcZenHasNoCtrlKeyForEnter) {
+  KeyMapManager manager(GetDefaultConfig(config::Config::MOZC_ZEN));
+  commands::KeyEvent key_event;
+  ASSERT_TRUE(KeyParser::ParseKey("Ctrl ;", &key_event));
+  CompositionState::Commands composing = CompositionState::NONE;
+  manager.GetCommandComposition(key_event, &composing);
+  EXPECT_NE(composing, CompositionState::COMMIT);
+  ConversionState::Commands converting = ConversionState::NONE;
+  manager.GetCommandConversion(key_event, &converting);
+  EXPECT_NE(converting, ConversionState::COMMIT);
 }
 
 TEST_F(KeyMapTest, HenkanAndMuhenkanTurnTheImeOnAndOffOverAnyKeymap) {

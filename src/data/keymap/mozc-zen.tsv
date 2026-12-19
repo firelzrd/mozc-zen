@@ -1,16 +1,17 @@
 status	key	command
 # Mozc Zen. Ctrl + a key of the right hand stands for another key, the same
 # while composing and converting (rows made from that key's): Ctrl+J / K =
-# Left / Right, Ctrl+H / L = Shift+Left / Right, Ctrl+; = Enter, Ctrl+U =
-# Backspace, Ctrl+I = Shift+Tab, Ctrl+N M , . / = F6 to F10, Ctrl+Space =
-# Space, Ctrl+Shift+Space = Shift+Space, and Ctrl+Z = Esc. Before typing,
-# Ctrl keys go to the application (Ctrl+Backspace undoes the commit).
+# Left / Right, Ctrl+H / L = Shift+Left / Right, Ctrl+U = Backspace,
+# Ctrl+I = Shift+Tab, Ctrl+N M , . / = F6 to F10, Ctrl+Space = Space,
+# Ctrl+Shift+Space = Shift+Space, and Ctrl+Z = Esc. Before typing, Ctrl
+# keys go to the application (Ctrl+Backspace undoes the commit). No Ctrl
+# key stands for Enter: used to it, one would press it after committing too,
+# for a new line.
 Composition	ASCII	InsertCharacter
 Composition	Backspace	Backspace
 Composition	Ctrl ,	ConvertToHalfWidth
 Composition	Ctrl .	ConvertToFullAlphanumeric
 Composition	Ctrl /	ConvertToHalfAlphanumeric
-Composition	Ctrl ;	Commit
 Composition	Ctrl Backspace	Backspace
 Composition	Ctrl Enter	Commit
 Composition	Ctrl Left	MoveCursorToBeginning
@@ -63,7 +64,6 @@ Conversion	Backspace	Cancel
 Conversion	Ctrl ,	ConvertToHalfWidth
 Conversion	Ctrl .	ConvertToFullAlphanumeric
 Conversion	Ctrl /	ConvertToHalfAlphanumeric
-Conversion	Ctrl ;	Commit
 Conversion	Ctrl Backspace	Cancel
 Conversion	Ctrl Down	CommitOnlyFirstSegment
 Conversion	Ctrl Enter	Commit
