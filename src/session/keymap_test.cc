@@ -308,6 +308,7 @@ TEST_F(KeyMapTest, MozcZenCtrlKeysStandForOtherKeys) {
       {"Ctrl h", "Shift Left"},
       {"Ctrl l", "Shift Right"},
       {"Ctrl u", "Backspace"},
+      {"Ctrl y", "Shift Backspace"},
       {"Ctrl i", "Shift Tab"},
       {"Ctrl n", "F6"},
       {"Ctrl m", "F7"},

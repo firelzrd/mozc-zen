@@ -16,7 +16,7 @@ Mozc Zen の変更を、新しいものから順に記録します。
 - キー設定に、変換中のコマンドを四つ足しました：「次候補／文節を縮める」（MenuNextOrShrink）、「前候補／文節を伸ばす」（MenuPrevOrExpand）、「文節の右端の前の文字を削除」（BlockBackspace）、「文節の右端の後ろの文字を削除」（BlockDelete）。キー設定「Mozc Zen」では ↓、↑、Shift + Backspace、Shift + Delete です（MS-IME 風などは元の Mozc のままです）。自分で作ったキー設定には、自分で足してください。ライブ変換を使わないときは、次候補、前候補、キャンセル、キャンセルとして働きます。
 - キー設定に、「最初の文節を選ぶ」（FocusFirstBlock）と「最後の文節を選ぶ」（FocusLastBlock）を足しました。Home と End の以前の動きを使いたいときに割り当てます。どのキー設定にも割り当てていません。
 
-- キー設定に、Mozc Zen 専用の「Mozc Zen」を足しました。MS-IME 風をもとに、右手の Ctrl + 文字キーを、ほかのキーの代わりに割り当てています（入力中も選択中も同じ意味）。Ctrl + J / K は ← / →、Ctrl + H / L は Shift + ← / →、Ctrl + U は Backspace、Ctrl + I は Shift + Tab、Ctrl + N M , . / は F6〜F10、Ctrl + Space は Space、Ctrl + Shift + Space は Shift + Space、Ctrl + Z は Esc です。そのほかの Ctrl + 文字キーと、予測を ↓ や Shift + Enter で選ぶキー、F1・F3（Google への不具合報告）は割り当てていません。入力していないときの Ctrl キーはアプリに届きます（Ctrl + Backspace の確定の取り消しを除く）。
+- キー設定に、Mozc Zen 専用の「Mozc Zen」を足しました。MS-IME 風をもとに、右手の Ctrl + 文字キーを、ほかのキーの代わりに割り当てています（入力中も選択中も同じ意味）。Ctrl + J / K は ← / →、Ctrl + H / L は Shift + ← / →、Ctrl + U は Backspace、Ctrl + Y は Shift + Backspace、Ctrl + I は Shift + Tab、Ctrl + N M , . / は F6〜F10、Ctrl + Space は Space、Ctrl + Shift + Space は Shift + Space、Ctrl + Z は Esc です。そのほかの Ctrl + 文字キーと、予測を ↓ や Shift + Enter で選ぶキー、F1・F3（Google への不具合報告）は割り当てていません。入力していないときの Ctrl キーはアプリに届きます（Ctrl + Backspace の確定の取り消しを除く）。
 
 - 入力中の予測の一覧（Tab で選ぶ一覧）を、表示しているもの、同じ読みの別の書き方（かなやアルファベットだけのものは除く。F6〜F10 で出せるため）、続きの読みの予測（補完）の順に並べました。
 
