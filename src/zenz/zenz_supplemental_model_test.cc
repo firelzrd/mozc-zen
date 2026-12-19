@@ -917,6 +917,51 @@ TEST(ZenzSupplementalModelTest, DictionaryWordsAtTheBasesSegments) {
   }
 }
 
+// With a real model: a keystroke never waits for the model. A reading
+// without a result to show is decoded in the background only, and Mozc's
+// conversion is shown meanwhile; the model's comes once it is done.
+TEST(ZenzSupplementalModelTest, AKeystrokeNeverWaitsForTheModel) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  zenz->SetUpdateCallback([] {});
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  // Mozc's conversion, one the model would not write.
+  const std::vector<std::pair<std::string, std::string>> segments = {
+      {"きょうは", "今日破"}, {"いいてんき", "いい天気"}, {"です", "です"}};
+  const std::string key = "きょうはいいてんきです";
+  auto typed = [&] {
+    const ConversionRequest conversion =
+        ConversionRequestBuilder()
+            .SetConfig(config::Config())
+            .SetRequest(request)
+            .SetRequestType(ConversionRequest::SUGGESTION)
+            .SetKey(key)
+            .Build();
+    prediction::Result mozc = NanjiBase(segments);
+    mozc.attributes |= converter::Attribute::REALTIME_TOP;
+    std::vector<prediction::Result> results = {mozc};
+    zenz->PostCorrect(conversion, results);
+    return results.empty() ? std::string("(none)") : results.front().value;
+  };
+  EXPECT_EQ(typed(), "今日破いい天気です");
+  std::string later = "今日破いい天気です";
+  for (int i = 0; i < 600 && later == "今日破いい天気です"; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    later = typed();
+  }
+  EXPECT_NE(later, "今日破いい天気です");
+}
+
 // With a real model: Space right after a keystroke, whose decode is still in
 // the background, gives that decode's own result (waited for, not decoded a
 // second time, never the interim display): the same as the live display

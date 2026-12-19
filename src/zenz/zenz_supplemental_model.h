@@ -276,14 +276,17 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // result of the reading itself, never an interim one: a decode of it in the
   // background (running or next) is waited for, what runs before it (an
   // outdated decode, a completion) stopped; else everything is stopped and
-  // it is decoded now.
+  // it is decoded now. With `typing` (a keystroke), never decoded now: a
+  // reading without a result to show (not even an interim one) is decoded in
+  // the background only, and the result is empty (Mozc's is shown), so that
+  // a key never waits for the model's other work.
   // `segments`: Mozc's conversion of `key` (MozcSegments), part of what a
   // result is remembered for.
   ZenzModel::GreedyResult KeystrokeGreedy(
       absl::string_view left_context, absl::string_view right_context,
       const std::string& key, const std::vector<MozcSegment>& segments,
       const PieceOf* piece_of = nullptr, bool no_wait = false,
-      bool peek = false, bool wait = false) const;
+      bool peek = false, bool wait = false, bool typing = false) const;
   // Synchronous decode, remembered for readings that come before a spoken
   // part (`only_cached`: none, only what is remembered; else empty).
   ZenzModel::GreedyResult CachedGreedy(
@@ -344,7 +347,8 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
   // The greedy conversion of `key`. With `from_reading`, all of it from the
   // reading: spoken parts and user words are not kept. With `wait` (and
   // `use_async`), as the keystrokes decode it, but the last piece's own
-  // result (KeystrokeGreedy) and the user words compared at once.
+  // result (KeystrokeGreedy) and the user words compared at once. With
+  // `typing`, KeystrokeGreedy's.
   bool ConvertKeystroke(const ConversionRequest& request,
                         const std::string& key,
                         const prediction::Result& base,
@@ -353,7 +357,8 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
                         absl::string_view preedit, bool use_async,
                         Aligned& top, Aligned& gated, bool no_wait = false,
                         bool peek = false, bool* refused = nullptr,
-                        bool from_reading = false, bool wait = false) const;
+                        bool from_reading = false, bool wait = false,
+                        bool typing = false) const;
   bool AppendTypedPiece(ZenzModel::GreedyResult g, const std::string& key,
                         const std::vector<std::string>& span_keys,
                         absl::string_view preedit, Aligned& top,
