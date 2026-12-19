@@ -2320,24 +2320,12 @@ std::vector<std::string> EngineConverter::Candidates(
       }
     }
   }
-  // The supplemental model's full conversion first (waiting for it), on
-  // Mozc's segments.
-  if (const engine::SupplementalModelInterface* model =
-          converter_->GetLoadedSupplementalModel()) {
-    Segments mozc;
-    if (converter_->StartConversion(request, &mozc)) {
-      if (const std::optional<prediction::Result> base =
-              ConversionSegmentsToResult(mozc.conversion_segments())) {
-        // Not when it is the reading itself (converting is asked for).
-        if (const std::optional<prediction::Result> full =
-                model->LiveConvert(request, *base);
-            full.has_value() && full->value != reading) {
-          add(full->value);
-        }
-      }
-    }
-  }
-  // Then Mozc's candidates for the reading as one segment.
+  // No new conversion by the supplemental model: what the block shows is
+  // already its conversion (made while typing), the first of the menu (the
+  // editor puts it there); a conversion of the block alone would make the
+  // user wait for the model (a full decode, its prompt never cached) for a
+  // candidate rarely other than that (candidate_lists.md §2.6).
+  // Mozc's candidates for the reading as one segment.
   if (one_ok) {
     const size_t length = Util::CharsLen(reading);
     const size_t first = one.conversion_segment(0).key_len();

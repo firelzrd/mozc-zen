@@ -2720,6 +2720,25 @@ TEST_F(CandidateListsTest, WhileTypingTheListIsInMozcsOrder) {
                 {"公園", "公園に行く", "講演", "講演会", "後援"}));
 }
 
+// A block's menu (live editor): Mozc's candidates for the reading as one
+// segment, then the reading; no conversion by the model (the block shows
+// its conversion already), which would make the user wait for it.
+TEST_F(CandidateListsTest, ABlocksMenuDoesNotWaitForTheModel) {
+  request_->set_enable_live_conversion(true);
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EXPECT_CALL(model, LiveConvert(_, _)).Times(0);
+  EngineConverter converter(mock_converter, request_, config_);
+  EXPECT_CALL(*mock_converter, StartConversion(_, _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>(Predicted({{"こうえん", "公園"},
+                                                        {"こうえん", "講演"}})),
+                            Return(true)));
+  EXPECT_EQ(converter.Candidates("今日は", "こうえん", /*words_first=*/false),
+            std::vector<std::string>({"公園", "講演", "こうえん"}));
+}
+
 // Space's list: the list while typing without the longer readings, then
 // the new prediction (the supplemental model's and Mozc's), each value
 // once.
