@@ -1169,6 +1169,51 @@ void VoiceTextIsShownAsRecognized(const std::string& path) {
   }
 }
 
+// With a real model: the live display never decodes in the foreground. A
+// reading typed before a fixed part (spoken, or a block the user chose)
+// is decoded in the background, the display given once it is done (it
+// was decoded at once, the key waiting for the model).
+TEST(ZenzSupplementalModelTest, TheLiveDisplayDecodesBeforeAFixedPartInTheBackground) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  zenz->SetUpdateCallback([] {});
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  auto table = std::make_shared<composer::Table>();
+  auto composer_request = std::make_shared<commands::Request>(request);
+  auto composer_config = std::make_shared<config::Config>();
+  composer::Composer composer(table, composer_request, composer_config);
+  composer.InsertCharacterPreedit("きょうは");
+  composer.InsertSpokenText("AGIをつかう", "AGIを使う");
+  const ConversionRequest conversion =
+      ConversionRequestBuilder()
+          .SetComposerData(composer.CreateComposerData())
+          .SetConfig(config::Config())
+          .SetRequest(request)
+          .Build();
+  prediction::Result base;
+  base.key = composer.GetQueryForPrediction();
+  base.value = "mozc:" + base.key;
+  EXPECT_FALSE(zenz->LiveDisplay(conversion, base, /*start=*/true).has_value());
+  std::optional<prediction::Result> shown;
+  for (int i = 0; i < 600 && !shown.has_value(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    shown = zenz->LiveDisplay(conversion, base, /*start=*/true);
+  }
+  ASSERT_TRUE(shown.has_value());
+  EXPECT_TRUE(absl::EndsWith(shown->value, "AGIを使う")) << shown->value;
+  EXPECT_FALSE(absl::StartsWith(shown->value, "mozc:")) << shown->value;
+}
+
 TEST(ZenzSupplementalModelTest, VoiceTextIsShownAsRecognized) {
   const std::vector<std::string> models = TestModels();
   if (models.empty()) GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL(S)";

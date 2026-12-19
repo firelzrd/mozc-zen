@@ -289,10 +289,12 @@ class ZenzSupplementalModel : public engine::SupplementalModelInterface {
       bool peek = false, bool wait = false, bool typing = false) const;
   // Synchronous decode, remembered for readings that come before a spoken
   // part (`only_cached`: none, only what is remembered; else empty).
+  // With `queue` (and `only_cached`): not decoded yet, it is decoded in
+  // the background (as KeystrokeGreedy's `no_wait`), the result empty.
   ZenzModel::GreedyResult CachedGreedy(
       absl::string_view left_context, absl::string_view right_context,
       const std::string& key, const std::vector<MozcSegment>& segments,
-      bool only_cached = false) const;
+      bool only_cached = false, bool queue = false) const;
   // A conversion of the whole reading for the keystroke path, with spoken
   // parts kept as recognized; `top` is ungated, `gated` the live display.
   // Puts the user words of `base` back into `top` and `gated` where zenz

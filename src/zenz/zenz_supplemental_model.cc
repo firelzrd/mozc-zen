@@ -256,6 +256,33 @@ struct ZenzSupplementalModel::Async {
   // Newest first, at most kMaxCompared each.
   std::deque<std::pair<CompareJob, bool>> decided ABSL_GUARDED_BY(mutex);
   std::deque<std::pair<CompareJob, double>> priors ABSL_GUARDED_BY(mutex);
+
+  // Decodes `job` in the background only: a recent result for it, else
+  // empty (it comes with the update callback).
+  ZenzModel::GreedyResult Queue(Job job, const bool typing)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex) {
+    // A recent result for this exact job is used as is.
+    for (const auto& [recent_job, result] : recent) {
+      if (recent_job == job) return result;
+    }
+    // Already being decoded: its result comes.
+    if (running && running_job == job) {
+      pending.reset();
+      return ZenzModel::GreedyResult();
+    }
+    // The newest job waits for the running one, unless that has only just
+    // begun (then it is replaced at once): results keep coming while the
+    // cut moves, and none is thrown away late.
+    pending = std::move(job);
+    const double elapsed = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - running_since)
+                               .count();
+    if (running && elapsed < decode_ms / 2) cancel = true;
+    // A keystroke's decode comes before a completion or a comparison under
+    // way: that gives way.
+    if (typing && !running) cancel = true;
+    return ZenzModel::GreedyResult();
+  }
   // Counts ClearCache calls: a decode that started before the latest one
   // is not remembered.
   int generation ABSL_GUARDED_BY(mutex) = 0;
@@ -611,29 +638,8 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
         }
       }
       if (no_wait || typing) {
-        // Only in the background; the caller shows what it has. A recent
-        // result for this exact job is used as is.
-        for (const auto& [recent_job, recent] : a.recent) {
-          if (recent_job == job) return recent;
-        }
-        // Already being decoded: its result comes.
-        if (a.running && a.running_job == job) {
-          a.pending.reset();
-          return ZenzModel::GreedyResult();
-        }
-        // The newest job waits for the running one, unless that has only
-        // just begun (then it is replaced at once): results keep coming
-        // while the cut moves, and none is thrown away late.
-        a.pending = std::move(job);
-        const double elapsed =
-            std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - a.running_since)
-                .count();
-        if (a.running && elapsed < a.decode_ms / 2) a.cancel = true;
-        // A keystroke's decode comes before a completion or a comparison
-        // under way: that gives way.
-        if (typing && !a.running) a.cancel = true;
-        return ZenzModel::GreedyResult();
+        // Only in the background; the caller shows what it has.
+        return a.Queue(std::move(job), typing);
       }
       // Anything else: decode now (after stopping the background).
       a.pending.reset();
@@ -654,7 +660,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
 ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
     absl::string_view left_context, absl::string_view right_context,
     const std::string& key, const std::vector<MozcSegment>& segments,
-    const bool only_cached) const {
+    const bool only_cached, const bool queue) const {
   Async& a = *async_;
   Async::Job job{std::string(left_context), std::string(right_context), key,
                  segments};
@@ -679,6 +685,9 @@ ZenzModel::GreedyResult ZenzSupplementalModel::CachedGreedy(
         if (a.memo.size() > 32) a.memo.pop_front();
         return *std::move(cut);
       }
+    }
+    if (only_cached && queue && a.callback) {
+      return a.Queue(std::move(job), /*typing=*/false);
     }
   }
   if (only_cached) return ZenzModel::GreedyResult();
@@ -1487,7 +1496,8 @@ bool ZenzSupplementalModel::ConvertKeystroke(
                               HasSpoken(pieces) ? nullptr : &piece_of,
                               no_wait, peek, wait, typing)
             : CachedGreedy(left, right, piece_key, piece_segments,
-                           /*only_cached=*/peek);
+                           /*only_cached=*/peek || no_wait,
+                           /*queue=*/no_wait && !peek);
     if (g.refused && refused != nullptr) *refused = true;
     // Not decoded yet (without waiting).
     if (no_wait && g.value.empty() && !g.refused) return false;
