@@ -2,11 +2,13 @@ status	key	command
 # Mozc Zen. Ctrl + a key of the right hand stands for another key, the same
 # while composing and converting (rows made from that key's): Ctrl+J / K =
 # Left / Right, Ctrl+H / L = Shift+Left / Right, Ctrl+U = Backspace,
-# Ctrl+Y = Shift+Backspace, Ctrl+I = Shift+Tab, Ctrl+N M , . / = F6 to F10, Ctrl+Space = Space,
-# Ctrl+Shift+Space = Shift+Space, and Ctrl+Z = Esc. Before typing, Ctrl
-# keys go to the application (Ctrl+Backspace undoes the commit). No Ctrl
-# key stands for Enter: used to it, one would press it after committing too,
-# for a new line.
+# Ctrl+Y = Shift+Backspace, Ctrl+I = Shift+Tab, Ctrl+N M , . / = F6 to F10,
+# Ctrl+Space = Space, Ctrl+Shift+Space = Shift+Space, and Ctrl+Z = Esc.
+# Before typing, Ctrl keys go to the application (Ctrl+Backspace undoes the
+# commit). No Ctrl key stands for Enter: used to it, one would press it
+# after committing too, for a new line. Held, Backspace goes on deleting in
+# the application once the input is empty; Ctrl+U, Shift+Backspace and
+# Ctrl+Y (BackspaceInInput) stay in the input, as Esc and Ctrl+Z do.
 Composition	ASCII	InsertCharacter
 Composition	Backspace	Backspace
 Composition	Ctrl ,	ConvertToHalfWidth
@@ -24,8 +26,8 @@ Composition	Ctrl k	MoveCursorRight
 Composition	Ctrl l	MoveCursorRight
 Composition	Ctrl m	ConvertToFullKatakana
 Composition	Ctrl n	ConvertToHiragana
-Composition	Ctrl u	Backspace
-Composition	Ctrl y	Backspace
+Composition	Ctrl u	BackspaceInInput
+Composition	Ctrl y	BackspaceInInput
 Composition	Ctrl z	Cancel
 Composition	Delete	Delete
 Composition	Down	MoveCursorToEnd
@@ -50,7 +52,7 @@ Composition	Muhenkan	SwitchKanaType
 Composition	OFF	IMEOff
 Composition	ON	IMEOn
 Composition	Right	MoveCursorRight
-Composition	Shift Backspace	Backspace
+Composition	Shift Backspace	BackspaceInInput
 Composition	Shift ESC	Cancel
 Composition	Shift Left	MoveCursorLeft
 Composition	Shift Muhenkan	ConvertToFullAlphanumeric

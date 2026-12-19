@@ -300,7 +300,8 @@ class Session {
   // Mozc Zen: shown in place of the composition while the peek key is held.
   std::optional<std::string> peek_;
   // Mozc Zen: the key (KeyEventUtil::GetKeyInformation) that last emptied
-  // the input without committing, an erase or a cancel (Backspace, Esc, ...).
+  // the input without committing, an erase or a cancel (BackspaceInInput,
+  // Esc, ...; not Backspace or Delete, KeyMapManager::GoesOnOnceEmpty).
   // Held on, its automatic repeats once nothing is typed are swallowed, not
   // passed to the application: pressed again, it is passed.
   std::optional<uint64_t> eraser_key_;

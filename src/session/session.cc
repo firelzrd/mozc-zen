@@ -584,10 +584,16 @@ bool Session::SendKey(commands::Command* command) {
     return true;
   }
   // A key that empties the input without committing is an erase or a cancel:
-  // held on, its repeats are not the application's (eraser_key_).
+  // held on, its repeats are not the application's (eraser_key_), but those
+  // of Backspace and Delete, which go on deleting there.
   const bool had_input = HasInput();
+  const bool goes_on =
+      context_->state() == ImeContext::COMPOSITION &&
+      context_->GetKeyMapManager().GoesOnOnceEmpty(
+          command->input().key(), context_->converter().CheckState(
+                                      EngineConverterInterface::SUGGESTION));
   const bool result = SendKeyBody(command);
-  if (had_input && !HasInput() && command->output().consumed() &&
+  if (had_input && !goes_on && !HasInput() && command->output().consumed() &&
       !command->output().has_result()) {
     uint64_t key = 0;
     if (KeyEventUtil::GetKeyInformation(command->input().key(), &key)) {

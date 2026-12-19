@@ -32,6 +32,10 @@
         <translation>Backspace (erase character before cursor)</translation>
     </message>
     <message>
+        <source>BackspaceInInput</source>
+        <translation>Backspace (held, stays in the input)</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Cancel</translation>
     </message>

@@ -32,6 +32,10 @@
         <translation>左の文字を削除</translation>
     </message>
     <message>
+        <source>BackspaceInInput</source>
+        <translation>左の文字を削除（長押しは入力の中だけ）</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>キャンセル</translation>
     </message>

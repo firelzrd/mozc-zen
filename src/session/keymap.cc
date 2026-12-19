@@ -620,6 +620,8 @@ void KeyMapManager::InitCommandData() {
                              CompositionState::INSERT_CHARACTER);
   RegisterCompositionCommand("Delete", CompositionState::DEL);
   RegisterCompositionCommand("Backspace", CompositionState::BACKSPACE);
+  RegisterCompositionCommand("BackspaceInInput",
+                             CompositionState::BACKSPACE_IN_INPUT);
   RegisterCompositionCommand("InsertSpace", CompositionState::INSERT_SPACE);
   RegisterCompositionCommand("InsertAlternateSpace",
                              CompositionState::INSERT_ALTERNATE_SPACE);
@@ -840,7 +842,24 @@ bool KeyMapManager::GetCommandPrecomposition(
 bool KeyMapManager::GetCommandComposition(
     const commands::KeyEvent& key_event,
     CompositionState::Commands* command) const {
-  return keymap_composition_.GetCommand(key_event, command);
+  if (!keymap_composition_.GetCommand(key_event, command)) return false;
+  // BackspaceInInput is Backspace but to GoesOnOnceEmpty.
+  if (*command == CompositionState::BACKSPACE_IN_INPUT) {
+    *command = CompositionState::BACKSPACE;
+  }
+  return true;
+}
+
+bool KeyMapManager::GoesOnOnceEmpty(const commands::KeyEvent& key_event,
+                                    const bool suggesting) const {
+  // As GetCommandSuggestion / GetCommandComposition, before BackspaceInInput
+  // is given as Backspace.
+  CompositionState::Commands command = CompositionState::NONE;
+  const bool found =
+      (suggesting && keymap_suggestion_.GetCommand(key_event, &command)) ||
+      keymap_composition_.GetCommand(key_event, &command);
+  return found && (command == CompositionState::BACKSPACE ||
+                   command == CompositionState::DEL);
 }
 
 bool KeyMapManager::GetCommandZeroQuerySuggestion(
@@ -859,10 +878,13 @@ bool KeyMapManager::GetCommandSuggestion(
     CompositionState::Commands* command) const {
   // try suggestion rule first
   if (keymap_suggestion_.GetCommand(key_event, command)) {
+    if (*command == CompositionState::BACKSPACE_IN_INPUT) {
+      *command = CompositionState::BACKSPACE;
+    }
     return true;
   }
   // use composition rule
-  return keymap_composition_.GetCommand(key_event, command);
+  return GetCommandComposition(key_event, command);
 }
 
 bool KeyMapManager::GetCommandConversion(

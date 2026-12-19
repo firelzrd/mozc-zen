@@ -155,6 +155,10 @@ struct CompositionState {
     MOVE_CUT_RIGHT,
     MOVE_BLOCK_LEFT,
     MOVE_BLOCK_RIGHT,
+    // Mozc Zen: Backspace that, held, stays in the input: once the input is
+    // empty its repeats are not the application's (Session::eraser_key_).
+    // GetCommandComposition gives it as BACKSPACE.
+    BACKSPACE_IN_INPUT,
   };
 };
 
@@ -269,6 +273,12 @@ class KeyMapManager {
 
   bool GetCommandComposition(const commands::KeyEvent& key_event,
                              CompositionState::Commands* command) const;
+  // Mozc Zen: whether the key, held while composing, goes on to the
+  // application once the input is empty: Backspace and Delete (not
+  // BackspaceInInput, nor any other key that empties the input).
+  // `suggesting`: as GetCommandSuggestion, else GetCommandComposition.
+  bool GoesOnOnceEmpty(const commands::KeyEvent& key_event,
+                       bool suggesting) const;
 
   bool GetCommandConversion(const commands::KeyEvent& key_event,
                             ConversionState::Commands* command) const;
