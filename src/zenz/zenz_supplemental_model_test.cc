@@ -917,6 +917,58 @@ TEST(ZenzSupplementalModelTest, DictionaryWordsAtTheBasesSegments) {
   }
 }
 
+// With a real model: Space right after a keystroke, whose decode is still in
+// the background, gives that decode's own result (waited for, not decoded a
+// second time, never the interim display): the same as the live display
+// once it is done, and as Space then.
+TEST(ZenzSupplementalModelTest, SpaceWaitsForTheKeystrokesDecode) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  zenz->SetUpdateCallback([] {});
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  const std::vector<std::pair<std::string, std::string>> segments = {
+      {"きょうは", "今日は"}, {"いいてんき", "いい天気"}, {"です", "です"}};
+  const std::string key = "きょうはいいてんきです";
+  auto space = [&] {
+    const ConversionRequest conversion =
+        ConversionRequestBuilder()
+            .SetConfig(config::Config())
+            .SetRequest(request)
+            .SetRequestType(ConversionRequest::PREDICTION)
+            .SetKey(key)
+            .Build();
+    prediction::Result mozc = NanjiBase(segments);
+    mozc.attributes |= converter::Attribute::REALTIME_TOP;
+    std::vector<prediction::Result> results = {mozc};
+    zenz->PostCorrect(conversion, results);
+    return results.empty() ? std::string("(none)") : results.front().value;
+  };
+  const ConversionRequest typing = RequestWith(config::Config(), request);
+  // The keystroke: decoded in the background only.
+  zenz->LiveDisplay(typing, NanjiBase(segments), /*start=*/true);
+  const std::string at_once = space();
+  std::optional<prediction::Result> shown;
+  for (int i = 0; i < 600 && !shown.has_value(); ++i) {
+    shown = zenz->LiveDisplay(typing, NanjiBase(segments), /*start=*/false);
+    if (!shown.has_value()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+  ASSERT_TRUE(shown.has_value());
+  EXPECT_EQ(at_once, shown->value);
+  EXPECT_EQ(space(), at_once);
+}
+
 // With a real model: a voice result's blocks are shown as they are, each a
 // span of its own, not the model's (voice_segments.md V6), in the live
 // display (without waiting) and the conversion; the model converts what is

@@ -512,7 +512,7 @@ absl::string_view ZenzSupplementalModel::LeftContext(
 ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
     absl::string_view left_context, absl::string_view right_context,
     const std::string& key, const std::vector<MozcSegment>& segments,
-    const PieceOf* piece_of, bool no_wait, bool peek) const {
+    const PieceOf* piece_of, bool no_wait, bool peek, bool wait) const {
   Async& a = *async_;
   Async::Job job{std::string(left_context), std::string(right_context), key,
                  segments};
@@ -522,6 +522,35 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
     generation = a.generation;
     if (a.callback) {
       if (a.done_job == job) return a.done;
+      if (wait) {
+        for (const auto& [recent_job, recent] : a.recent) {
+          if (recent_job == job) return recent;
+        }
+        const bool running = a.running && a.running_job == job;
+        if (running || a.pending == job) {
+          // The background decodes it: whatever runs before it (an outdated
+          // decode, a completion) is stopped, and its result waited for.
+          if (!running) a.cancel = true;
+          struct Waiting {
+            Async* a;
+            const Async::Job* job;
+          } waiting{&a, &job};
+          a.mutex.Await(absl::Condition(
+              +[](Waiting* w) ABSL_NO_THREAD_SAFETY_ANALYSIS {
+                const Async& a = *w->a;
+                return a.stop || a.done_job == *w->job ||
+                       (!(a.running && a.running_job == *w->job) &&
+                        a.pending != *w->job);
+              },
+              &waiting));
+          if (a.done_job == job) return a.done;
+        }
+        // Else (or dropped meanwhile): decoded now, below, after stopping
+        // the background.
+        a.pending.reset();
+        a.cancel = true;
+        generation = a.generation;
+      }
       if (peek) {
         // Only what is decoded already; nothing started or stopped.
         for (const auto& [recent_job, recent] : a.recent) {
@@ -1375,7 +1404,8 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     const prediction::Result& base,
     const std::vector<std::string>& span_keys, absl::string_view left_context,
     absl::string_view preedit, bool use_async, Aligned& top, Aligned& gated,
-    bool no_wait, bool peek, bool* refused, bool from_reading) const {
+    bool no_wait, bool peek, bool* refused, bool from_reading,
+    bool wait) const {
   top = Aligned{.prob = 1.0};
   gated = Aligned{.prob = 1.0};
   const std::string& right = request.context().following_text();
@@ -1383,6 +1413,13 @@ bool ZenzSupplementalModel::ConvertKeystroke(
   // Where the learned bias's dictionary words apply (`key` is base's).
   const std::vector<MozcSegment> segments = MozcSegments(base);
   no_wait = no_wait && use_async;
+  wait = wait && use_async;
+  if (wait) {
+    // Space: the background's work other than a keystroke's decode (a
+    // completion, a comparison) gives way at once; the model is one.
+    absl::MutexLock lock(async_->mutex);
+    if (!async_->running) async_->cancel = true;
+  }
   // Without waiting: one background decode of the whole reading (the pieces
   // before the last one would be decoded in the foreground), but around
   // what is shown as it is (the live editor's voice blocks).
@@ -1397,7 +1434,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
   if (pieces.size() <= 1 && !HasSpoken(pieces)) {
     ZenzModel::GreedyResult g =
         use_async ? KeystrokeGreedy(left_context, right, key, segments,
-                                    nullptr, no_wait, peek)
+                                    nullptr, no_wait, peek, wait)
                   : CachedGreedy(left_context, right, key, segments);
     if (g.refused && refused != nullptr) *refused = true;
     if (!AppendTypedPiece(std::move(g), key, span_keys, preedit, top, gated)) {
@@ -1405,7 +1442,8 @@ bool ZenzSupplementalModel::ConvertKeystroke(
     }
     gated.prob = top.prob;
     if (!from_reading) {
-      KeepUserWords(base, left_context, right, key, use_async, top, gated);
+      KeepUserWords(base, left_context, right, key, use_async && !wait, top,
+                    gated);
     }
     DropSuppressedWords(base, top, gated);
     return true;
@@ -1443,7 +1481,7 @@ bool ZenzSupplementalModel::ConvertKeystroke(
         last && use_async
             ? KeystrokeGreedy(left, right, piece_key, piece_segments,
                               HasSpoken(pieces) ? nullptr : &piece_of,
-                              no_wait, peek)
+                              no_wait, peek, wait)
             : CachedGreedy(left, right, piece_key, piece_segments,
                            /*only_cached=*/peek);
     if (g.refused && refused != nullptr) *refused = true;
@@ -1467,7 +1505,8 @@ bool ZenzSupplementalModel::ConvertKeystroke(
   }
   gated.prob = top.prob;
   if (!from_reading) {
-    KeepUserWords(base, left_context, right, key, use_async, top, gated);
+    KeepUserWords(base, left_context, right, key, use_async && !wait, top,
+                  gated);
   }
   DropSuppressedWords(base, top, gated);
   return true;
@@ -1723,10 +1762,14 @@ void ZenzSupplementalModel::PostCorrectPrediction(
   }
 
   // Space (prediction) and conversion: the greedy conversion too, as the
-  // keystrokes decoded it (remembered); no beam search (candidate_lists.md).
+  // keystrokes decode it, its own result (waited for, never an interim one,
+  // and without decoding it twice: KeystrokeGreedy's `wait`); no beam search
+  // (candidate_lists.md).
   Aligned top, gated;
   if (!ConvertKeystroke(request, key, base_copy, span_keys, left_context,
-                        preedit, /*use_async=*/false, top, gated)) {
+                        preedit, /*use_async=*/true, top, gated,
+                        /*no_wait=*/false, /*peek=*/false, /*refused=*/nullptr,
+                        /*from_reading=*/false, /*wait=*/true)) {
     return;
   }
   std::vector<prediction::Result> zenz_results;

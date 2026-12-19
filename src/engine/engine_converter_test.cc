@@ -2659,6 +2659,18 @@ class CandidateListsTest : public EngineConverterTest {
     return segments;
   }
 
+  // The candidate selected (as the preedit shows it).
+  std::string Selected(EngineConverter& converter) {
+    commands::Output output;
+    converter.FillOutput(*composer_, &output);
+    std::string value;
+    for (const commands::Preedit::Segment& segment :
+         output.preedit().segment()) {
+      value += segment.value();
+    }
+    return value;
+  }
+
   static std::vector<std::string> Values(const EngineConverter& converter) {
     std::vector<std::string> values;
     const Segment& segment = GetSegments(converter).conversion_segment(0);
@@ -2739,6 +2751,39 @@ TEST_F(CandidateListsTest, SpaceGoesOnFromTheListWhileTyping) {
   ASSERT_GE(listed.size(), 3);
   EXPECT_EQ(std::vector<std::string>(typing.begin(), typing.begin() + 3),
             std::vector<std::string>(listed.begin(), listed.begin() + 3));
+  // The first is what was shown: Space goes on to the second.
+  EXPECT_EQ(Selected(converter), "講演");
+}
+
+// Space before the model's conversion of all that is typed was shown (the
+// display was an interim one, or from an older keystroke): that conversion,
+// waited for, is the first candidate and selected, as the user has not seen
+// it; what was shown follows it.
+TEST_F(CandidateListsTest, SpaceSelectsTheModelsConversionNotShownYet) {
+  request_->set_enable_live_conversion(true);
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>(WhileTyping()), Return(true)));
+  // The new prediction: the model's conversion first.
+  const Segments space = Predicted({{"こうえん", "好演"},
+                                    {"こうえん", "公園"},
+                                    {"こうえん", "講演"},
+                                    {"こうえん", "こうえん"}});
+  EXPECT_CALL(*mock_converter, StartPredictionWithPreviousSuggestion(_, _, _))
+      .WillRepeatedly(DoAll(SetArgPointee<2>(space), Return(true)));
+  composer_->InsertCharacterPreedit(kReading);
+  ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+  ASSERT_TRUE(
+      converter.PredictForLiveConversion(*composer_, Context::default_instance()));
+  const std::vector<std::string> listed = Values(converter);
+  ASSERT_GE(listed.size(), 2);
+  EXPECT_EQ(listed[0], "好演");
+  EXPECT_EQ(listed[1], "公園");  // what was shown
+  EXPECT_EQ(Selected(converter), "好演");
 }
 
 TEST_F(CandidateListsTest, WithoutLiveConversionOrTheModelMozcsOrder) {

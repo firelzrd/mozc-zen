@@ -1153,6 +1153,15 @@ bool EngineConverter::PredictForLiveConversion(
       InitializeSelectedCandidateIndices();
     }
   }
+  // With the model, the first of the new prediction is its conversion of
+  // all that is typed (waited for if the keystrokes had not decoded it yet):
+  // the first candidate, before the list while typing.
+  std::optional<converter::Candidate> model_top;
+  if (ModelDecidesLiveConversion() &&
+      segments_.conversion_segments_size() == 1 &&
+      segments_.conversion_segment(0).candidates_size() > 0) {
+    model_top = segments_.conversion_segment(0).candidate(0);
+  }
   if (!typed.empty() && segments_.conversion_segments_size() == 1) {
     Segment* segment = segments_.mutable_conversion_segment(0);
     for (int i = static_cast<int>(segment->candidates_size()) - 1; i >= 0;
@@ -1171,9 +1180,37 @@ bool EngineConverter::PredictForLiveConversion(
     UpdateCandidateList();
     InitializeSelectedCandidateIndices();
   }
-  // What live conversion showed is the first candidate, whatever order the
-  // prediction found the others in, so that Space goes from it to the next.
-  if (shown_candidate.has_value() &&
+  // The model's conversion is the first candidate. Space goes from what was
+  // shown to the next: when that is it (the keystrokes had decoded it), the
+  // second is selected; else (an interim display, or the shown text from an
+  // older keystroke) the first, which the user has not seen yet, and the
+  // shown text follows it.
+  if (model_top.has_value() && segments_.conversion_segments_size() == 1) {
+    Segment* segment = segments_.mutable_conversion_segment(0);
+    for (size_t i = 0; i < segment->candidates_size(); ++i) {
+      if (segment->candidate(i).value == model_top->value) {
+        if (i != 0) segment->move_candidate(i, 0);
+        break;
+      }
+    }
+    if (shown_candidate.has_value() && shown != model_top->value) {
+      bool found = false;
+      for (size_t i = 0; i < segment->candidates_size(); ++i) {
+        if (segment->candidate(i).value == shown) {
+          if (i > 1) segment->move_candidate(i, 1);
+          found = true;
+          break;
+        }
+      }
+      if (!found) *segment->insert_candidate(1) = *shown_candidate;
+    }
+    UpdateCandidateList();
+    InitializeSelectedCandidateIndices();
+  }
+  // Without the model: what live conversion showed is the first candidate,
+  // whatever order the prediction found the others in, so that Space goes
+  // from it to the next.
+  if (!model_top.has_value() && shown_candidate.has_value() &&
       segments_.conversion_segments_size() == 1) {
     Segment* segment = segments_.mutable_conversion_segment(0);
     int found = -1;
