@@ -912,7 +912,7 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   DCHECK_EQ(segments_.conversion_segments_size(), 1);
 
   KeepSpokenInSuggestion(composer);
-  GroupSuggestions(composer);
+  DropKanaWritings(composer);
 
   // Copy current suggestions so that we can merge
   // prediction/suggestions later
@@ -931,29 +931,20 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   return true;
 }
 
-void EngineConverter::GroupSuggestions(const composer::Composer& composer) {
+void EngineConverter::DropKanaWritings(const composer::Composer& composer) {
   if (!ModelDecidesLiveConversion() ||
       segments_.conversion_segments_size() != 1) {
     return;
   }
   Segment* segment = segments_.mutable_conversion_segment(0);
-  if (segment->candidates_size() < 2) return;
-  // What is shown first; then the other ways of writing the reading; then
-  // the longer readings (completions), each group in Mozc's order.
+  // After what is shown, Mozc's order, readings that match or not
+  // (completions among the others); without the reading's writings in kana
+  // or Latin letters only (F6 to F10 give them).
   const std::string query = composer.GetQueryForPrediction();
-  std::vector<converter::Candidate> same, longer;
-  for (size_t i = 1; i < segment->candidates_size(); ++i) {
+  for (size_t i = segment->candidates_size(); i-- > 1;) {
     const converter::Candidate& c = segment->candidate(i);
-    if (!IsQueryKey(c.key, query)) {
-      longer.push_back(c);
-    } else if (!IsKanaOrLatinOnly(c.value)) {
-      same.push_back(c);
-    }
-  }
-  segment->erase_candidates(1, segment->candidates_size() - 1);
-  for (std::vector<converter::Candidate>* group : {&same, &longer}) {
-    for (converter::Candidate& c : *group) {
-      *segment->push_back_candidate() = std::move(c);
+    if (IsQueryKey(c.key, query) && IsKanaOrLatinOnly(c.value)) {
+      segment->erase_candidate(i);
     }
   }
 }

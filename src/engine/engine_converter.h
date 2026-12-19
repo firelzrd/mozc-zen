@@ -446,11 +446,10 @@ class EngineConverter : public EngineConverterInterface,
   // Without a supplemental model: the live suggestion shows the spoken text
   // as recognized (voice_segments.md §5 ④).
   void KeepSpokenInSuggestion(const composer::Composer& composer);
-  // Under live conversion with the model: the list while typing (Tab's) as
-  // what is shown, the other ways of writing the reading (not in kana or
-  // Latin letters only), then the longer readings (candidate_lists.md
-  // §2.1).
-  void GroupSuggestions(const composer::Composer& composer);
+  // Under live conversion with the model: the list while typing (Tab's) in
+  // Mozc's order after what is shown, without the reading's writings in
+  // kana or Latin letters only (candidate_lists.md §2.1).
+  void DropKanaWritings(const composer::Composer& composer);
 
   // Mozc Zen (zenz_learning.md §2): what the conversion shows first, as
   // what was shown before the user changed it (S0).

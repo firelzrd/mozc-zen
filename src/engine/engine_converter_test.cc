@@ -2711,12 +2711,13 @@ class CandidateListsTest : public EngineConverterTest {
   }
 };
 
-// What is shown; the other ways of writing the reading (none in kana or
-// Latin letters only); the longer readings; each group in Mozc's order.
-TEST_F(CandidateListsTest, WhileTypingTheListIsGrouped) {
+// What is shown, then Mozc's order, the longer readings among the others
+// (not after them); none of the reading's writings in kana or Latin
+// letters only.
+TEST_F(CandidateListsTest, WhileTypingTheListIsInMozcsOrder) {
   EXPECT_EQ(Suggested(/*live=*/true, /*model_loaded=*/true),
             std::vector<std::string>(
-                {"公園", "講演", "後援", "公園に行く", "講演会"}));
+                {"公園", "公園に行く", "講演", "講演会", "後援"}));
 }
 
 // Space's list: the list while typing without the longer readings, then
@@ -2746,10 +2747,15 @@ TEST_F(CandidateListsTest, SpaceGoesOnFromTheListWhileTyping) {
   const std::vector<std::string> listed = Values(converter);
   EXPECT_EQ(listed, std::vector<std::string>({"公園", "講演", "後援", "好演",
                                               "こうえん", "コウエン"}));
-  // Its start is the list while typing without the longer readings.
-  ASSERT_GE(typing.size(), 3);
+  // Its start is the list while typing without the longer readings (公園に
+  // 行く, 講演会), in the same order.
+  std::vector<std::string> same_reading;
+  for (const std::string& value : typing) {
+    if (value != "公園に行く" && value != "講演会") same_reading.push_back(value);
+  }
+  ASSERT_EQ(same_reading.size(), 3);
   ASSERT_GE(listed.size(), 3);
-  EXPECT_EQ(std::vector<std::string>(typing.begin(), typing.begin() + 3),
+  EXPECT_EQ(same_reading,
             std::vector<std::string>(listed.begin(), listed.begin() + 3));
   // The first is what was shown: Space goes on to the second.
   EXPECT_EQ(Selected(converter), "講演");
