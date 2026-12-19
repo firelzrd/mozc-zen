@@ -1516,15 +1516,19 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   std::vector<llama_token> draft = m.last_output;
   if (static_cast<int>(draft.size()) > max_len) draft.resize(max_len);
 
-  // Decode the rest of the prompt followed by the draft in one batch, with
-  // logits at the last prompt token and at every draft token (no draft if
-  // that does not fit in one batch).
+  // Decode the rest of the prompt followed by the draft, with logits at the
+  // last prompt token and at every draft token (no draft if that does not
+  // fit in one batch). The draft goes in chunks, as far as it is accepted:
+  // a draft the output leaves early is not decoded to its end, and `stop`
+  // is seen between chunks (a decode no longer needed stops soon, not after
+  // all of the draft).
   constexpr size_t kMaxBatch = 512;  // n_batch / n_ubatch of the context
+  constexpr size_t kDraftChunk = 8;
   if (pt.size() - common + draft.size() > kMaxBatch) draft.clear();
-  const size_t n_new = pt.size() - common + draft.size();
-  llama_batch batch = llama_batch_init(std::max<size_t>(n_new, 1), 0, 1);
+  const size_t n_prompt = pt.size() - common;
+  llama_batch batch =
+      llama_batch_init(std::max<size_t>(n_prompt + kDraftChunk, 1), 0, 1);
   auto free_batch = absl::Cleanup([&] { llama_batch_free(batch); });
-  batch.n_tokens = 0;
   auto add = [&](llama_token t, size_t pos, bool logits) {
     const int k = batch.n_tokens++;
     batch.token[k] = t;
@@ -1533,23 +1537,32 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
     batch.seq_id[k][0] = 0;
     batch.logits[k] = logits;
   };
-  for (size_t i = common; i < pt.size(); ++i) add(pt[i], i, i + 1 == pt.size());
-  for (size_t i = 0; i < draft.size(); ++i) add(draft[i], pt.size() + i, true);
-  if (m.Decode(batch) != 0) {
+  auto failed = [&] {
     m.MemClear();
     m.cached.clear();
     m.cached_prompt_len = 0;
     m.last_output.clear();
     m.last_result = {};
+  };
+  // Draft tokens decoded, and the batch index of draft token 0 in the last
+  // batch (the draft tokens decoded by it: from draft_base_token on).
+  size_t decoded_draft = 0, draft_base_token = 0;
+  int draft_base_index = 0;
+  batch.n_tokens = 0;
+  for (size_t i = common; i < pt.size(); ++i) add(pt[i], i, i + 1 == pt.size());
+  for (; decoded_draft < std::min(draft.size(), kDraftChunk); ++decoded_draft) {
+    add(draft[decoded_draft], pt.size() + decoded_draft, true);
+  }
+  draft_base_index = static_cast<int>(n_prompt);
+  if (m.Decode(batch) != 0) {
+    failed();
     return {};
   }
   m.cached.insert(m.cached.end(), pt.begin() + common, pt.end());
   m.cached_prompt_len = pt.size();
-  m.prompt_decoded = {pt.size() - common, pt.size()};
+  m.prompt_decoded = {n_prompt, pt.size()};
+  const int prompt_logit = static_cast<int>(n_prompt) - 1;
 
-  // Logits predicting output token i: batch index (pt.size() - common - 1) + i
-  // for i <= draft.size().
-  const int first_logit = static_cast<int>(pt.size() - common) - 1;
   std::vector<llama_token> out;
   std::vector<double> token_probs;
   bool ended = false;
@@ -1651,8 +1664,34 @@ ZenzModel::GreedyResult ZenzModel::ConvertGreedyLocked(
   };
   size_t accepted = 0;
   for (; accepted <= draft.size(); ++accepted) {
-    const auto [t, p] =
-        pick(m.Logits(first_logit + accepted));
+    // The logits predicting output token `accepted`: the last prompt
+    // token's, or draft token accepted - 1's (the next chunk decoded first).
+    if (accepted > 0 && accepted - 1 >= decoded_draft) {
+      if (stop()) {
+        // Only the prompt is kept in the cache; the old output stays the
+        // draft (as when stopped below).
+        m.SeqRm(0, pt.size(), -1);
+        m.last_result = {};
+        return {};
+      }
+      batch.n_tokens = 0;
+      draft_base_token = decoded_draft;
+      draft_base_index = 0;
+      for (; decoded_draft < std::min(draft.size(),
+                                      draft_base_token + kDraftChunk);
+           ++decoded_draft) {
+        add(draft[decoded_draft], pt.size() + decoded_draft, true);
+      }
+      if (m.Decode(batch) != 0) {
+        failed();
+        return {};
+      }
+    }
+    const int logit =
+        accepted == 0 ? prompt_logit
+                      : draft_base_index +
+                            static_cast<int>(accepted - 1 - draft_base_token);
+    const auto [t, p] = pick(m.Logits(logit));
     if (t < 0 || m.IsEnd(t)) {
       ended = true;
       break;

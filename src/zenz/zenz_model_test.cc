@@ -151,6 +151,28 @@ TEST(ZenzModelTest, ACompletionLeavesTheKeystrokesCache) {
             fresh->ConvertGreedy(left, "", "きょうはいいてんきです").value);
 }
 
+// A long sentence typed a character at a time: the last output is the
+// draft, decoded in chunks as far as it is accepted; the result is that of
+// a model that decodes the sentence at once.
+TEST(ZenzModelTest, ALongDraftGivesTheSameOutput) {
+  std::unique_ptr<ZenzModel> model = LoadModel();
+  if (model == nullptr) GTEST_SKIP() << "no $MOZC_ZENZ_TEST_MODEL";
+  const std::string reading =
+      "あしたのかいぎでは、あたらしいきかくについてせつめいしてください";
+  std::string typed;
+  ZenzModel::GreedyResult last;
+  for (absl::string_view c : Util::SplitStringToUtf8Chars(reading)) {
+    absl::StrAppend(&typed, c);
+    last = model->ConvertGreedy("", "", typed);
+  }
+  std::unique_ptr<ZenzModel> fresh = LoadModel();
+  ASSERT_NE(fresh, nullptr);
+  EXPECT_EQ(last.value, fresh->ConvertGreedy("", "", reading).value);
+  // The same again: the draft is all accepted.
+  EXPECT_EQ(model->ConvertGreedy("", "", reading + "。").value,
+            fresh->ConvertGreedy("", "", reading + "。").value);
+}
+
 // A learned name (a correction, not triggered): wherever its reading is.
 std::shared_ptr<const LearnedBias> NameBias(std::string reading,
                                             std::string surface) {
