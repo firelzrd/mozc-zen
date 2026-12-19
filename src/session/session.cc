@@ -482,6 +482,10 @@ bool Session::TestSendKey(commands::Command* command) {
   }
 
   const commands::KeyEvent& key = command->input().key();
+  if (IsErasersRepeat(key)) {
+    command->mutable_output()->set_consumed(true);
+    return true;
+  }
 
   // To support indirect IME on/off by using KeyEvent::activated, use effective
   // state instead of directly using context_->state().
@@ -575,7 +579,42 @@ bool Session::SendKey(commands::Command* command) {
   // To support indirect IME on/off by using KeyEvent::activated, use effective
   // state instead of directly using context_->state().
   HandleIndirectImeOnOff(command);
+  if (IsErasersRepeat(command->input().key())) {
+    command->mutable_output()->set_consumed(true);
+    return true;
+  }
+  // A key that empties the input without committing is an erase or a cancel:
+  // held on, its repeats are not the application's (eraser_key_).
+  const bool had_input = HasInput();
+  const bool result = SendKeyBody(command);
+  if (had_input && !HasInput() && command->output().consumed() &&
+      !command->output().has_result()) {
+    uint64_t key = 0;
+    if (KeyEventUtil::GetKeyInformation(command->input().key(), &key)) {
+      eraser_key_ = key;
+    }
+  }
+  return result;
+}
 
+bool Session::IsErasersRepeat(const commands::KeyEvent& key) {
+  if (!key.is_auto_repeat()) {
+    eraser_key_.reset();
+    return false;
+  }
+  uint64_t info = 0;
+  return eraser_key_.has_value() &&
+         KeyEventUtil::GetKeyInformation(key, &info) && info == *eraser_key_ &&
+         !HasInput();
+}
+
+bool Session::HasInput() {
+  return (context_->state() &
+          (ImeContext::COMPOSITION | ImeContext::CONVERSION)) ||
+         live().active();
+}
+
+bool Session::SendKeyBody(commands::Command* command) {
   if (live().active() && live().HandleKey(command)) {
     MaybeSetUndoStatus(command);
     return true;

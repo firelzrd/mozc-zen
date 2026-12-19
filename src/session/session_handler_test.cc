@@ -1296,6 +1296,81 @@ TEST_F(SessionHandlerTest, FocusFirstAndLastBlock) {
 // one after it are shown as their readings; once the keys have paused for
 // 400 ms, the frontend asks again (Output.redraw_after_ms) and they are shown
 // converted. Any other key shows them converted at once.
+// Mozc Zen: a key that empties the input without committing (an erase or a
+// cancel), held on, does not go on to the application with its repeats; it
+// does when pressed again.
+TEST_F(SessionHandlerTest, AnErasersRepeatsAreNotTheApplications) {
+  SessionHandler handler(CreateMockDataEngine());
+  uint64_t id = 0;
+  ASSERT_TRUE(CreateSession(handler, &id));
+
+  auto send = [&](const commands::Input::CommandType type,
+                  const commands::KeyEvent& key) {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(type);
+    *command.mutable_input()->mutable_key() = key;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    return command.output();
+  };
+  auto key_of = [](const commands::KeyEvent::SpecialKey special_key,
+                   const bool repeat) {
+    commands::KeyEvent key;
+    key.set_special_key(special_key);
+    if (repeat) key.set_is_auto_repeat(true);
+    return key;
+  };
+  // Whether the key is the IME's (TestSendKey, as Windows asks first, then
+  // SendKey): both say the same.
+  auto consumed = [&](const commands::KeyEvent::SpecialKey special_key,
+                      const bool repeat = true) {
+    const commands::KeyEvent key = key_of(special_key, repeat);
+    const bool tested =
+        send(commands::Input::TEST_SEND_KEY, key).consumed();
+    const commands::Output output = send(commands::Input::SEND_KEY, key);
+    EXPECT_EQ(tested, output.consumed());
+    return output.consumed();
+  };
+  auto type = [&](const std::string& text) {
+    for (const char c : text) {
+      commands::KeyEvent key;
+      key.set_key_code(c);
+      send(commands::Input::SEND_KEY, key);
+    }
+  };
+  auto on = [&] {
+    commands::KeyEvent key;
+    key.set_special_key(commands::KeyEvent::ON);
+    send(commands::Input::SEND_KEY, key);
+  };
+  on();
+
+  // Backspace held: it deletes all, and its repeats after are swallowed.
+  type("ab");
+  EXPECT_TRUE(consumed(commands::KeyEvent::BACKSPACE, /*repeat=*/false));
+  EXPECT_TRUE(consumed(commands::KeyEvent::BACKSPACE));
+  EXPECT_TRUE(consumed(commands::KeyEvent::BACKSPACE));
+  EXPECT_TRUE(consumed(commands::KeyEvent::BACKSPACE));
+  // Another key's repeat is the application's.
+  EXPECT_FALSE(consumed(commands::KeyEvent::DEL));
+  // Pressed again, Backspace is the application's, and so are its repeats.
+  EXPECT_FALSE(consumed(commands::KeyEvent::BACKSPACE, /*repeat=*/false));
+  EXPECT_FALSE(consumed(commands::KeyEvent::BACKSPACE));
+
+  // Esc held: the same.
+  type("ab");
+  EXPECT_TRUE(consumed(commands::KeyEvent::ESCAPE, /*repeat=*/false));
+  EXPECT_TRUE(consumed(commands::KeyEvent::ESCAPE));
+  EXPECT_FALSE(consumed(commands::KeyEvent::ESCAPE, /*repeat=*/false));
+
+  // Enter commits: held on, its repeats are the application's (new lines).
+  type("ab");
+  const commands::Output committed =
+      send(commands::Input::SEND_KEY, key_of(commands::KeyEvent::ENTER, false));
+  EXPECT_TRUE(committed.has_result());
+  EXPECT_FALSE(consumed(commands::KeyEvent::ENTER));
+}
+
 TEST_F(SessionHandlerTest, AResizedBlockIsInKanaUntilTheKeysPause) {
   ScopedClockMock clock(absl::FromUnixSeconds(1000));
   SessionHandler handler(CreateMockDataEngine());

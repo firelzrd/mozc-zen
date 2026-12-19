@@ -34,6 +34,7 @@
 #define MOZC_SESSION_SESSION_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -298,6 +299,18 @@ class Session {
   std::optional<std::string> voice_overlay_;
   // Mozc Zen: shown in place of the composition while the peek key is held.
   std::optional<std::string> peek_;
+  // Mozc Zen: the key (KeyEventUtil::GetKeyInformation) that last emptied
+  // the input without committing, an erase or a cancel (Backspace, Esc, ...).
+  // Held on, its automatic repeats once nothing is typed are swallowed, not
+  // passed to the application: pressed again, it is passed.
+  std::optional<uint64_t> eraser_key_;
+  // The key is a repeat of eraser_key_ with nothing typed (swallowed); a key
+  // that is not a repeat forgets eraser_key_.
+  bool IsErasersRepeat(const commands::KeyEvent& key);
+  // Whether there is input (composing or converting, or the live editor).
+  bool HasInput();
+  // SendKey after the repeats swallowed.
+  bool SendKeyBody(commands::Command* command);
   LiveConversion& live();
   // For LiveConversion: the state as SetSessionState(), and back to
   // precomposition.
