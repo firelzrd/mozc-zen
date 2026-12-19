@@ -1295,7 +1295,7 @@ TEST_F(SessionHandlerTest, FocusFirstAndLastBlock) {
 
 // Mozc Zen (live_editor.md §3): while resizing, the block resized and the
 // one after it are shown as their readings; once the keys have paused for
-// 400 ms, the frontend asks again (Output.redraw_after_ms) and they are shown
+// 350 ms, the frontend asks again (Output.redraw_after_ms) and they are shown
 // converted. Any other key shows them converted at once.
 // Mozc Zen: a key that empties the input without committing (an erase or a
 // cancel), held on, does not go on to the application with its repeats; it
@@ -1468,17 +1468,17 @@ TEST_F(SessionHandlerTest, AResizedBlockIsInKanaUntilTheKeysPause) {
   commands::Output output = special(commands::KeyEvent::LEFT, true);
   ASSERT_EQ(output.preedit().segment_size(), 2);
   EXPECT_EQ(shown(output), "=|=");
-  EXPECT_EQ(output.redraw_after_ms(), 400);
+  EXPECT_EQ(output.redraw_after_ms(), 350);
   // Not yet: as it is.
   clock->Advance(absl::Milliseconds(150));
   output = refresh();
   EXPECT_EQ(shown(output), "=|=");
-  EXPECT_EQ(output.redraw_after_ms(), 250);
+  EXPECT_EQ(output.redraw_after_ms(), 200);
   // Another resize: from it again.
   output = special(commands::KeyEvent::LEFT, true);
   EXPECT_EQ(shown(output), "=|=");
-  EXPECT_EQ(output.redraw_after_ms(), 400);
-  clock->Advance(absl::Milliseconds(400));
+  EXPECT_EQ(output.redraw_after_ms(), 350);
+  clock->Advance(absl::Milliseconds(350));
   output = refresh();
   EXPECT_FALSE(output.has_redraw_after_ms());
   const std::string converted = shown(output);
@@ -1517,7 +1517,7 @@ TEST_F(SessionHandlerTest, AResizedBlockIsInKanaUntilTheKeysPause) {
   output = special(commands::KeyEvent::LEFT, true);
   EXPECT_FALSE(output.has_redraw_after_ms());
   EXPECT_NE(shown(output).find_first_not_of("=|"), std::string::npos);
-  set_kana_ms(400);
+  set_kana_ms(350);
 
   config::Config config = config::ConfigHandler::GetCopiedConfig();
   config.set_session_keymap(config::Config::MSIME);
