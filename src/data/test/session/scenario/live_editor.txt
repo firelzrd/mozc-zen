@@ -459,7 +459,8 @@ SEND_KEY	Space
 EXPECT_PREEDIT_IN_DETAIL	わたし	の	名前
 SEND_KEY	k
 EXPECT_RESULT	わたしの名前
-EXPECT_PREEDIT	k
+# (A short input: in kana, the romaji being typed as usual.)
+EXPECT_PREEDIT	ｋ
 SEND_KEY	a
 EXPECT_PREEDIT	か
 SEND_KEY	ESC
@@ -523,7 +524,8 @@ SEND_KEY	Down
 SEND_KEY	Space
 SEND_KEY	k
 EXPECT_RESULT	わたしの名前
-EXPECT_PREEDIT	k
+# (A short input: in kana, the romaji being typed as usual.)
+EXPECT_PREEDIT	ｋ
 SEND_KEY	ESC
 SET_CONFIG	zen_config	enter_commits_to_block	false
 

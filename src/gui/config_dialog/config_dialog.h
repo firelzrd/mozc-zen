@@ -130,6 +130,7 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   QSpinBox* zen_auto_commit_chars_ = nullptr;
   QCheckBox* zen_enter_commits_to_block_ = nullptr;
   QSpinBox* zen_resize_kana_ms_ = nullptr;
+  QSpinBox* zen_short_kana_chars_ = nullptr;
   QCheckBox* zen_henkan_muhenkan_ = nullptr;
 
   bool GetConfig(config::Config* config);

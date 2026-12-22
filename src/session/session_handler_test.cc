@@ -1393,6 +1393,88 @@ TEST_F(SessionHandlerTest, AnErasersRepeatsAreNotTheApplications) {
   }
 }
 
+// Mozc Zen: under live conversion, an input whose reading is no longer than
+// zen_config.short_kana_chars is shown in kana, and Enter commits that.
+TEST_F(SessionHandlerTest, AShortInputIsShownInKana) {
+  SessionHandler handler(CreateMockDataEngine());
+  uint64_t id = 0;
+  ASSERT_TRUE(CreateSession(handler, &id));
+  {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SET_REQUEST);
+    command.mutable_input()->mutable_request()->set_enable_live_conversion(
+        true);
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  }
+  auto set_chars = [&](const int32_t chars) {
+    config::Config config = config::ConfigHandler::GetCopiedConfig();
+    config.set_session_keymap(config::Config::MOZC_ZEN);
+    config.mutable_zen_config()->set_short_kana_chars(chars);
+    commands::Command command;
+    command.mutable_input()->set_type(commands::Input::SET_CONFIG);
+    *command.mutable_input()->mutable_config() = config;
+    ASSERT_TRUE(handler.EvalCommand(&command));
+  };
+  auto send = [&](const commands::KeyEvent& key) {
+    commands::Command command;
+    command.mutable_input()->set_id(id);
+    command.mutable_input()->set_type(commands::Input::SEND_KEY);
+    *command.mutable_input()->mutable_key() = key;
+    EXPECT_TRUE(handler.EvalCommand(&command));
+    return command.output();
+  };
+  auto type = [&](const std::string& text) {
+    commands::Output output;
+    for (const char c : text) {
+      commands::KeyEvent key;
+      key.set_key_code(c);
+      output = send(key);
+    }
+    return output;
+  };
+  auto shown = [](const commands::Output& output) {
+    std::string out;
+    for (const auto& segment : output.preedit().segment()) {
+      out += segment.value();
+    }
+    return out;
+  };
+  auto enter = [&] {
+    commands::KeyEvent key;
+    key.set_special_key(commands::KeyEvent::ENTER);
+    return send(key);
+  };
+  {
+    commands::KeyEvent on;
+    on.set_special_key(commands::KeyEvent::ON);
+    send(on);
+  }
+  EXPECT_EQ(config::ConfigHandler::DefaultConfig().zen_config()
+                .short_kana_chars(),
+            2);
+
+  // Converted when longer.
+  set_chars(0);
+  const std::string converted = shown(type("watashi"));
+  EXPECT_NE(converted, "わたし");
+  EXPECT_EQ(enter().result().value(), converted);
+  set_chars(2);
+  EXPECT_EQ(shown(type("watashi")), converted);
+  enter();
+
+  // As long as the setting or shorter: in kana, committed as shown.
+  set_chars(3);
+  EXPECT_EQ(shown(type("wa")), "わ");
+  EXPECT_EQ(shown(type("tashi")), "わたし");
+  EXPECT_EQ(enter().result().value(), "わたし");
+  // The romaji still being typed does not count.
+  EXPECT_EQ(shown(type("watashin")), "わたしｎ");
+  EXPECT_EQ(shown(type("o")), converted + "の");
+  enter();
+  set_chars(2);
+}
+
 TEST_F(SessionHandlerTest, AResizedBlockIsInKanaUntilTheKeysPause) {
   ScopedClockMock clock(absl::FromUnixSeconds(1000));
   SessionHandler handler(CreateMockDataEngine());

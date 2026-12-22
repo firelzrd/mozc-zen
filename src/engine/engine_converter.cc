@@ -2572,6 +2572,15 @@ const converter::Candidate* EngineConverter::GetLiveCandidate(
   if (candidate.key.empty() || !IsQueryKey(candidate.key, query)) {
     return nullptr;
   }
+  // A short input is shown in kana: converted, it would flicker at the
+  // start of every input and is mostly wrong without context. What is shown,
+  // Enter, Space and Tab all go by this. A spoken part is shown as spoken.
+  const int32_t short_kana = std::clamp<int32_t>(
+      config_->zen_config().short_kana_chars(), 0, 5);
+  if (Util::CharsLen(query) <= static_cast<size_t>(short_kana) &&
+      SpokenUnits(composer).empty()) {
+    return nullptr;
+  }
   const std::string preedit = composer.GetStringForPreedit();
   const absl::string_view rest =
       Util::Utf8SubString(preedit, Util::CharsLen(query));

@@ -396,6 +396,10 @@ TEST_F(CommitLearningTest, NothingInAPasswordField) {
 // IsModelOutputAsShown(), made by EngineConverter).
 TEST_F(CommitLearningTest, AnUncorrectedCommitDoesNotUndoACorrection) {
   model_->apply_learned_ = true;
+  // いま is two characters: shown converted, not as a short input in kana.
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.mutable_zen_config()->set_short_kana_chars(0);
+  SetConfig(config);
   // いま is shown as 今; the user corrects it to いま.
   ASSERT_EQ(Preedit(Type("ima")), "今");
   ASSERT_EQ(Preedit(Key("Space")), "いま");

@@ -439,6 +439,9 @@ message Config {
     // Live conversion: how long a block being resized and the one after it
     // stay in kana after the last resize (0: never in kana; at most 2000).
     optional int32 resize_kana_ms = 29 [default = 350];
+    // Live conversion: an input of this many characters of reading or fewer
+    // is shown in kana, not converted (0: always converted; at most 5).
+    optional int32 short_kana_chars = 30 [default = 2];
   }
   optional ZenConfig zen_config = 500;
 

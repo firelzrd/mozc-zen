@@ -646,6 +646,8 @@ void ConfigDialog::SetUpZenTab() {
   zen_resize_kana_ms_ = ZenSpinBox(0, 2000, tr(" ms"));
   zen_resize_kana_ms_->setSingleStep(50);
   zen_resize_kana_ms_->setSpecialValueText(tr("Off"));
+  zen_short_kana_chars_ = ZenSpinBox(0, 5, tr(" characters"));
+  zen_short_kana_chars_->setSpecialValueText(tr("Off"));
 
   // A titled group of rows, as the other tabs' (setting-group-header,
   // setting-group-line, setting-group-layout); a setting that depends on
@@ -723,6 +725,14 @@ void ConfigDialog::SetUpZenTab() {
   resize_kana_label->setToolTip(resize_kana_note);
   zen_resize_kana_ms_->setToolTip(resize_kana_note);
   editing->addRow(resize_kana_label, zen_resize_kana_ms_);
+  // Live conversion: an input this short or shorter is shown in kana.
+  const QString short_kana_note =
+      tr("An input of this many characters of reading or fewer is shown in "
+         "kana, not converted (Space converts it).");
+  auto* short_kana_label = new QLabel(tr("Kana for short input:"));
+  short_kana_label->setToolTip(short_kana_note);
+  zen_short_kana_chars_->setToolTip(short_kana_note);
+  editing->addRow(short_kana_label, zen_short_kana_chars_);
   // Keys: turning the IME on / off, the key that shows the reading (as soon
   // as it is pressed: zen/hold_keys.cc PeekKey, no hold time), and the hold
   // time of the keys held (completion, voice).
@@ -820,6 +830,7 @@ void ConfigDialog::ZenFromProto(const config::Config::ZenConfig& zen) {
   zen_auto_commit_chars_->setValue(zen.auto_commit_chars());
   zen_enter_commits_to_block_->setChecked(zen.enter_commits_to_block());
   zen_resize_kana_ms_->setValue(zen.resize_kana_ms());
+  zen_short_kana_chars_->setValue(zen.short_kana_chars());
   zen_henkan_muhenkan_->setChecked(zen.henkan_muhenkan_on_off());
   UpdateZenEnabled();
 }
@@ -922,6 +933,7 @@ void ConfigDialog::ZenToProto(config::Config::ZenConfig* zen) const {
   zen->set_auto_commit_chars(zen_auto_commit_chars_->value());
   zen->set_enter_commits_to_block(zen_enter_commits_to_block_->isChecked());
   zen->set_resize_kana_ms(zen_resize_kana_ms_->value());
+  zen->set_short_kana_chars(zen_short_kana_chars_->value());
   zen->set_henkan_muhenkan_on_off(zen_henkan_muhenkan_->isChecked());
 }
 

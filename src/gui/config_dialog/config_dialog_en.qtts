@@ -739,6 +739,14 @@
         <translation>While a segment is being resized, it and the next segment are shown in kana, so that the boundary is seen in the reading, until this long after the last resize key.</translation>
     </message>
     <message>
+        <source>Kana for short input:</source>
+        <translation>Kana for short input:</translation>
+    </message>
+    <message>
+        <source>An input of this many characters of reading or fewer is shown in kana, not converted (Space converts it).</source>
+        <translation>An input of this many characters of reading or fewer is shown in kana, not converted (Space converts it).</translation>
+    </message>
+    <message>
         <source>Completion confidence threshold:</source>
         <translation>Completion confidence threshold:</translation>
     </message>
