@@ -823,6 +823,10 @@
         <translation>音声認識 CPU スレッド数:</translation>
     </message>
     <message>
+        <source>Keys and voice</source>
+        <translation>キーと音声</translation>
+    </message>
+    <message>
         <source>AI</source>
         <translation>AI</translation>
     </message>

@@ -800,6 +800,10 @@
         <translation>Speech recognition CPU threads:</translation>
     </message>
     <message>
+        <source>Keys and voice</source>
+        <translation>Keys and voice</translation>
+    </message>
+    <message>
         <source>AI</source>
         <translation>AI</translation>
     </message>

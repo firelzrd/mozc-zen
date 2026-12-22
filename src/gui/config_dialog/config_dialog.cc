@@ -580,16 +580,20 @@ QSpinBox* ZenSpinBox(int min, int max, const QString& suffix) {
 }  // namespace
 
 void ConfigDialog::SetUpZenTab() {
-  // Two tabs: "Mozc Zen", what the input method does for the user, and
-  // "AI", how and where the models run (later the system's settings, when
+  // Three tabs: "Mozc Zen", what the conversion does while the user types;
+  // "Keys and voice", the keys and the voice input; and "AI", how and where
+  // the models run (later the system's settings, when
   // inference is a system service: only where their values are loaded and
   // saved would change).
-  // Both laid out as the other tabs (config_dialog.ui): a column without
+  // All laid out as the other tabs (config_dialog.ui): a column without
   // spacing of groups, each a header (its title and a line) over its rows
   // (styled by kQss), then a stretch.
   auto* tab = new QWidget;
   auto* form = new QVBoxLayout(tab);
   form->setSpacing(0);
+  auto* keys_tab = new QWidget;
+  auto* keys_column = new QVBoxLayout(keys_tab);
+  keys_column->setSpacing(0);
   auto* ai_tab = new QWidget;
   // (the groups at the top, the note on when they apply at the bottom)
   auto* ai = new QVBoxLayout(ai_tab);
@@ -736,12 +740,12 @@ void ConfigDialog::SetUpZenTab() {
   // Keys: turning the IME on / off, the key that shows the reading (as soon
   // as it is pressed: zen/hold_keys.cc PeekKey, no hold time), and the hold
   // time of the keys held (completion, voice).
-  QFormLayout* keys = group(form, tr("Keys"));
+  QFormLayout* keys = group(keys_column, tr("Keys"));
   keys->addRow(zen_henkan_muhenkan_);
   keys->addRow(tr("Show-reading key (while pressed):"),
                zen_peek_key_);
   keys->addRow(tr("Hold time (completion, voice input):"), zen_hold_ms_);
-  QFormLayout* voice = group(form, tr("Voice input"));
+  QFormLayout* voice = group(keys_column, tr("Voice input"));
   // (the engine is loaded while it is on, closed when it is turned off)
   voice->addRow(zen_voice_);
   zen_voice_key_label_ = under_label(tr("Voice input key (hold):"));
@@ -800,8 +804,10 @@ void ConfigDialog::SetUpZenTab() {
   }
 
   form->addStretch(1);
+  keys_column->addStretch(1);
   configDialogTabWidget->insertTab(0, tab, tr("Mozc Zen"));
-  configDialogTabWidget->insertTab(1, ai_tab, tr("AI"));
+  configDialogTabWidget->insertTab(1, keys_tab, tr("Keys and voice"));
+  configDialogTabWidget->insertTab(2, ai_tab, tr("AI"));
   configDialogTabWidget->setCurrentIndex(0);
 }
 
