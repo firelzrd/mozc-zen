@@ -275,6 +275,28 @@ mozc_cc_binary(
     ],
 )
 
+# A simulated user of the learning with the real engine (corrects, commits,
+# types again; zen/learning_sim_main.cc).
+mozc_cc_binary(
+    name = "learning_sim_main",
+    srcs = ["learning_sim_main.cc"],
+    deps = [
+        "//zen/learning:zen_learning",
+        "//base:init_mozc",
+        "//base:system_util",
+        "//base:util",
+        "//base/strings:unicode",
+        "//composer:key_parser",
+        "//protocol:commands_cc_proto",
+        "//session:session_handler",
+        ":zen_engine",
+        ":zenz_switcher",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
 mozc_cc_test(
     name = "zenz_overgeneration_test",
     size = "medium",
