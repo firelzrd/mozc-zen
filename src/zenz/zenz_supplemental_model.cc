@@ -257,6 +257,20 @@ struct ZenzSupplementalModel::Async {
   std::deque<std::pair<CompareJob, bool>> decided ABSL_GUARDED_BY(mutex);
   std::deque<std::pair<CompareJob, double>> priors ABSL_GUARDED_BY(mutex);
 
+  // Decodes `job` in the background, an interim result shown meanwhile:
+  // the decode under way is outdated and stopped, unless it is `job`'s own,
+  // asked for again (a client's refresh asks while it runs: stopped each
+  // time, it would never finish and the interim would stay).
+  void QueueAfterInterim(Job job) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex) {
+    if (running && running_job == job) {
+      pending.reset();
+      return;
+    }
+    if (pending == job) return;
+    pending = std::move(job);
+    cancel = true;
+  }
+
   // Decodes `job` in the background only: a recent result for it, else
   // empty (it comes with the update callback).
   ZenzModel::GreedyResult Queue(Job job, const bool typing)
@@ -602,8 +616,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
                                   1.0);
         interim.unwritten.resize(Util::CharsLen(interim.value), true);
         FinishApplied(interim);
-        a.pending = std::move(job);
-        a.cancel = true;  // the running decode is outdated
+        a.QueueAfterInterim(std::move(job));
         return interim;
       }
       // Deleted from the end: show the last result cut at the new end of the
@@ -615,8 +628,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
           !key.empty() && absl::StartsWith(a.done_job->key, key)) {
         if (std::optional<ZenzModel::GreedyResult> interim =
                 TruncateToReading(a.done_job->key, a.done, key)) {
-          a.pending = std::move(job);
-          a.cancel = true;
+          a.QueueAfterInterim(std::move(job));
           return *std::move(interim);
         }
       }
@@ -632,8 +644,7 @@ ZenzModel::GreedyResult ZenzSupplementalModel::KeystrokeGreedy(
           }
           ZenzModel::GreedyResult interim =
               SliceFromReading(a.done_job->key, a.done, reading.size(), key);
-          a.pending = std::move(job);
-          a.cancel = true;
+          a.QueueAfterInterim(std::move(job));
           return interim;
         }
       }

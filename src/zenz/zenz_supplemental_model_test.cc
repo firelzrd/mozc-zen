@@ -962,6 +962,69 @@ TEST(ZenzSupplementalModelTest, AKeystrokeNeverWaitsForTheModel) {
   EXPECT_NE(later, "今日破いい天気です");
 }
 
+// With a real model: the interim shown after a keystroke (the last result
+// plus the new kana) is replaced by the decode of the whole reading even if
+// the client asks again and again while it runs (a refresh every 40 ms on
+// Windows, every update on fcitx5): asking again does not stop and restart
+// the very decode it waits for.
+TEST(ZenzSupplementalModelTest, AskingAgainDoesNotStopTheDecode) {
+  const char* path = std::getenv("MOZC_ZENZ_TEST_MODEL");
+  if (path == nullptr || *path == '\0') {
+    GTEST_SKIP() << "no MOZC_ZENZ_TEST_MODEL";
+  }
+  ZenzModel::Options model_options;
+  model_options.n_threads = 2;
+  auto zenz = ZenzSupplementalModel::CreateFromFile(
+      path, model_options, ZenzSupplementalModel::Options());
+  ASSERT_NE(zenz, nullptr);
+  zenz->SetUpdateCallback([] {});
+  commands::Request request;
+  request.mutable_decoder_experiment_params()
+      ->set_disable_legacy_rewriter_in_all_conversion_mode(
+          RewriterInterface::kDisableCollocation);
+  auto typed = [&](const std::vector<std::pair<std::string, std::string>>&
+                       segments) {
+    std::string key;
+    for (const auto& [reading, value] : segments) key += reading;
+    const ConversionRequest conversion =
+        ConversionRequestBuilder()
+            .SetConfig(config::Config())
+            .SetRequest(request)
+            .SetRequestType(ConversionRequest::SUGGESTION)
+            .SetKey(key)
+            .Build();
+    prediction::Result mozc = NanjiBase(segments);
+    mozc.attributes |= converter::Attribute::REALTIME_TOP;
+    std::vector<prediction::Result> results = {mozc};
+    zenz->PostCorrect(conversion, results);
+    return results.empty() ? std::string("(none)") : results.front().value;
+  };
+  // The start, decoded (Mozc's own conversion, one the model would not
+  // write, until then).
+  const std::vector<std::pair<std::string, std::string>> start = {
+      {"きょうは", "今日破"}};
+  std::string shown = typed(start);
+  for (int i = 0; i < 600 && shown == "今日破"; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    shown = typed(start);
+  }
+  ASSERT_EQ(shown, "今日は");
+  // Typed on: the interim (the new part in kana) at once, and asked for
+  // every millisecond after that.
+  const std::vector<std::pair<std::string, std::string>> whole = {
+      {"きょうは", "今日破"},
+      {"いいてんきなので", "いい天気なので"},
+      {"さんぽにいきます", "散歩に行きます"}};
+  const std::string interim = typed(whole);
+  EXPECT_EQ(interim, "今日はいいてんきなのでさんぽにいきます");
+  shown = interim;
+  for (int i = 0; i < 30000 && shown == interim; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    shown = typed(whole);
+  }
+  EXPECT_EQ(shown, "今日はいい天気なので散歩に行きます");
+}
+
 // With a real model: Space right after a keystroke, whose decode is still in
 // the background, gives that decode's own result (waited for, not decoded a
 // second time, never the interim display): the same as the live display
