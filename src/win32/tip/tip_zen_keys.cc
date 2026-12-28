@@ -39,6 +39,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
@@ -282,6 +283,48 @@ void Tap(TipTextService* text_service, ITfContext* context,
   g_tapping = false;
 }
 
+// The recording is being recognized, or is about to be (the voice key's
+// release waits a moment, kReleaseTimer).
+bool Recognizing(const TipThreadContext::Zen& zen) {
+  return zen.hold_keys.recognizing() ||
+         (zen.release_pending && zen.pending_key == HoldKeys::Key::kVoice &&
+          zen.hold_keys.listening());
+}
+
+// Whether this key event waits for the recognized text
+// (Zen::keys_while_recognizing).
+bool WaitsForTheVoice(const TipThreadContext::Zen& zen, HoldKeys::Key key,
+                      bool is_key_down, WPARAM wparam) {
+  if (!Recognizing(zen)) return false;
+  if (is_key_down) {
+    return key == HoldKeys::Key::kEnter ||
+           !zen.keys_while_recognizing.empty();
+  }
+  for (const WPARAM down : zen.keys_down_while_recognizing) {
+    if (down == wparam) return true;
+  }
+  return false;
+}
+
+void DropKeysWhileRecognizing(TipThreadContext::Zen& zen) {
+  zen.keys_while_recognizing.clear();
+  zen.keys_down_while_recognizing.clear();
+}
+
+// Sends `command` now (not in an edit session to come), so that keys sent
+// right after it reach the server after it; its output is shown in an edit
+// session (as a held-back key's from a timer).
+void SendZenCommandNow(TipTextService* text_service, ITfContext* context,
+                       const SessionCommand& command) {
+  if (context == nullptr) return;
+  TipPrivateContext* private_context = text_service->GetPrivateContext(context);
+  if (private_context == nullptr) return;
+  commands::Output output;
+  if (private_context->GetClient()->SendCommand(command, &output)) {
+    TipEditSession::OnOutputReceivedAsync(text_service, context, output);
+  }
+}
+
 // Does what the hold keys say.
 void Apply(TipTextService* text_service, ITfContext* context,
            const HoldKeys::Effects& effects, TipZenKeys::UsualOnKey usual) {
@@ -303,6 +346,7 @@ void Apply(TipTextService* text_service, ITfContext* context,
     zen.recording = 0;
     zen.partial.clear();
     text_service->KillZenTimer(kVoicePollTimer);
+    DropKeysWhileRecognizing(zen);
   }
   for (const HoldKeys::Key key : effects.taps) {
     if (key == HoldKeys::Key::kVoice) {
@@ -376,6 +420,35 @@ void SettleRelease(TipTextService* text_service, ITfContext* context,
   g_output_async = false;
 }
 
+// The recognition ended: its text (`text`; null or empty: none) and then
+// the keys that waited for it, as typed, each reaching the server after it.
+void KeysAfterRecognition(TipTextService* text_service, ITfContext* context,
+                          const std::string* text) {
+  TipThreadContext::Zen& zen = ZenOf(text_service);
+  std::vector<std::pair<WPARAM, LPARAM>> keys;
+  keys.swap(zen.keys_while_recognizing);
+  zen.keys_down_while_recognizing.clear();
+  if (text != nullptr && !text->empty()) {
+    // The server ends the microphone with it.
+    zen.voice_shown = false;
+    SessionCommand command;
+    command.set_type(SessionCommand::INSERT_SPOKEN_TEXT);
+    command.set_text(*text);
+    SendZenCommandNow(text_service, context, command);
+  } else if (zen.voice_shown) {
+    zen.voice_shown = false;
+    SessionCommand command;
+    command.set_type(SessionCommand::HIDE_VOICE_OVERLAY);
+    SendZenCommandNow(text_service, context, command);
+  }
+  ZenLog("keys after the recognition: %zu", keys.size());
+  g_output_async = true;  // from a timer: no key event to edit in
+  for (const auto& [wparam, lparam] : keys) {
+    Tap(text_service, context, g_usual, wparam, lparam);
+  }
+  g_output_async = false;
+}
+
 bool Holding(const TipThreadContext::Zen& zen, HoldKeys::Key key) {
   return key == HoldKeys::Key::kVoice ? zen.hold_keys.holding_voice()
                                       : zen.hold_keys.holding_completion();
@@ -406,6 +479,10 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
   ZenLog("testkey vk=%u lparam=%08lx down=%d key=%d open=%d",
          static_cast<unsigned>(wparam), static_cast<unsigned long>(lparam),
          is_key_down, static_cast<int>(key), open);
+  if (WaitsForTheVoice(zen, key, is_key_down, wparam)) {
+    *eaten = TRUE;  // kept in OnKey()
+    return true;
+  }
   bool eat = false;
   switch (key) {
     case HoldKeys::Key::kVoice:
@@ -502,6 +579,14 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
       return true;
     }
     SettleRelease(text_service, context, /*from_timer=*/false);  // first
+  }
+  if (WaitsForTheVoice(zen, key, is_key_down, wparam)) {
+    if (is_key_down) {
+      zen.keys_while_recognizing.emplace_back(wparam, lparam);
+      zen.keys_down_while_recognizing.push_back(wparam);
+    }
+    *eaten = TRUE;
+    return true;
   }
   if (held_key && !is_key_down && Holding(zen, key)) {
     // The release waits a moment for a press that makes it a repeat.
@@ -620,6 +705,7 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
       // The voice process is gone: give up on this recording.
       text_service->KillZenTimer(kVoicePollTimer);
       zen.hold_keys.OnRecognized();
+      KeysAfterRecognition(text_service, context, nullptr);
       HoldKeys::Effects cancel = zen.hold_keys.CancelVoice();
       cancel.redraw = false;
       Apply(text_service, context, cancel, nullptr);
@@ -633,7 +719,9 @@ void TipZenKeys::OnTimer(TipTextService* text_service, ITfContext* context,
     zen.hold_keys.OnRecognized();
     zen.recording = 0;
     zen.partial.clear();
-    if (!state->text.empty() && context != nullptr) {
+    if (!zen.keys_while_recognizing.empty()) {
+      KeysAfterRecognition(text_service, context, &state->text);
+    } else if (!state->text.empty() && context != nullptr) {
       // The server ends the microphone with it.
       zen.voice_shown = false;
       SessionCommand command;

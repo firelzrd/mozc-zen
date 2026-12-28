@@ -35,6 +35,8 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "protocol/commands.pb.h"
 #include "win32/tip/tip_input_mode_manager.h"
@@ -69,6 +71,13 @@ class TipThreadContext {
     uint64_t recording = 0;
     std::string partial;
     int failed_polls = 0;
+    // Enter pressed while the recording was being recognized, and the keys
+    // pressed after it: they wait for the recognized text, then go as
+    // typed (Enter commits that text too, not only what was typed before
+    // it). The presses (as they came), and the keys whose releases are
+    // swallowed with them. Dropped with the recording.
+    std::vector<std::pair<WPARAM, LPARAM>> keys_while_recognizing;
+    std::vector<WPARAM> keys_down_while_recognizing;
     // The voice process could not record for this press of the voice key:
     // the rest of it (repeats, the release) is swallowed.
     bool swallow_voice_key = false;
