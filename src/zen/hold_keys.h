@@ -103,6 +103,8 @@ class HoldKeys {
   bool listening() const {
     return voice_ == Voice::kTalking || voice_ == Voice::kRecognizing;
   }
+  // The voice key has been released and its recording is being recognized.
+  bool recognizing() const { return voice_ == Voice::kRecognizing; }
   bool peeking() const { return peeking_; }
   // The voice key is down and held back (before or after the hold time).
   bool holding_voice() const {

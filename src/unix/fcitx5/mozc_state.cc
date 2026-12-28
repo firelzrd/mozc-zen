@@ -213,6 +213,11 @@ bool MozcState::TrySendRawCommand(const mozc::commands::SessionCommand& command,
 // This function is called when users press or release a key.
 bool MozcState::ProcessKeyEvent(KeySym sym, uint32_t keycode, KeyStates state,
                                 bool layout_is_jp, bool is_key_up) {
+  if (hold_keys_.recognizing()) {
+    keys_while_recognizing_.push_back(
+        {sym, keycode, state, layout_is_jp, is_key_up});
+    return true;
+  }
   // A press of a key that is already down is an automatic repeat.
   bool auto_repeat = false;
   if (is_key_up) {
@@ -366,6 +371,7 @@ bool MozcState::ApplyHoldEffects(const HoldKeys::Effects& effects,
     }
     ++voice_epoch_;
     voice_partial_.clear();
+    keys_while_recognizing_.clear();
   }
   for (const HoldKeys::Key key : effects.taps) {
     // The event's own key keeps its keycode (on its release).
@@ -453,8 +459,28 @@ void MozcState::FinishVoice() {
       } else {
         DrawAll();
       }
+      ReplayKeysWhileRecognizing();
     });
   });
+}
+
+void MozcState::ReplayKeysWhileRecognizing() {
+  std::vector<HeldKeyEvent> keys;
+  keys.swap(keys_while_recognizing_);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    const HeldKeyEvent& k = keys[i];
+    if (hold_keys_.recognizing()) {
+      // The voice key again, recognized again: the rest waits for that.
+      keys_while_recognizing_.insert(keys_while_recognizing_.end(),
+                                     keys.begin() + i, keys.end());
+      return;
+    }
+    if (!ProcessKeyEvent(k.sym, k.keycode, k.state, k.layout_is_jp,
+                         k.is_key_up)) {
+      // Not the input method's: to the application, as it would have gone.
+      ic_->forwardKey(Key(k.sym, k.state, k.keycode), k.is_key_up);
+    }
+  }
 }
 
 void MozcState::CancelVoice() {

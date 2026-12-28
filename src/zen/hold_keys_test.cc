@@ -69,9 +69,11 @@ TEST(HoldKeysTest, HoldingTheVoiceKeyRecordsUntilTheRelease) {
   e = keys.OnKey(Key::kVoice, true, Ready());
   EXPECT_TRUE(e.consumed);
   EXPECT_TRUE(e.finish_voice);
-  EXPECT_TRUE(keys.listening());  // recognizing
+  EXPECT_TRUE(keys.listening());
+  EXPECT_TRUE(keys.recognizing());
   keys.OnRecognized();
   EXPECT_FALSE(keys.listening());
+  EXPECT_FALSE(keys.recognizing());
 }
 
 TEST(HoldKeysTest, ATapOfTheVoiceKeyIsTheKeyOnItsRelease) {

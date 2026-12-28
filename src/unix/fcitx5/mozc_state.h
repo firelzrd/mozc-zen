@@ -40,6 +40,7 @@
 #include <cstdint>
 #include <memory>
 #include <set>
+#include <vector>
 #include <string>
 #include <utility>
 
@@ -235,6 +236,20 @@ class MozcState : public InputContextProperty {
   std::string voice_partial_;
   // A recording's results are dropped once it is cancelled (focus out etc.).
   uint64_t voice_epoch_ = 0;
+  // The key events that came while a recording was being recognized: they
+  // wait for its text and then go as typed, so that Enter commits the text
+  // shown with the microphone too (not what was typed before it, the text
+  // left behind as a new composition) and keys typed on come after it.
+  // Dropped with the recording.
+  struct HeldKeyEvent {
+    KeySym sym;
+    uint32_t keycode;
+    KeyStates state;
+    bool layout_is_jp;
+    bool is_key_up;
+  };
+  std::vector<HeldKeyEvent> keys_while_recognizing_;
+  void ReplayKeysWhileRecognizing();
   // Callbacks check it on the event loop: the state may be gone by then.
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
   std::string aux_;  // error tooltip, or candidate window title.
