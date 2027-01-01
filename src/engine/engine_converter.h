@@ -330,6 +330,10 @@ class EngineConverter : public EngineConverterInterface,
   // its value there, or `shown` itself).
   void PutShownFirst(const converter::Candidate& shown);
 
+  // One candidate of each writing in the single conversion segment's list
+  // (Space's and Tab's; the list while typing is merged by Suggest).
+  void MergeSameWritingsInList();
+
   void FillPreedit(const composer::Composer& composer,
                    commands::Preedit* preedit) const override;
 

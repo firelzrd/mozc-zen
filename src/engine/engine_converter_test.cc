@@ -2805,6 +2805,53 @@ TEST_F(CandidateListsTest, TabGoesOnFromWhatIsShown) {
   EXPECT_EQ(Selected(converter), "公園に行く");
 }
 
+// One writing once: the model's 講演 and Mozc's 講演 with a description
+// commit the same, so the lists keep the first with the description. A
+// text presentation selector (U+FE0E, the model's "↑" U+FE0E) does not make
+// another writing.
+TEST_F(CandidateListsTest, AWritingIsListedOnce) {
+  request_->set_enable_live_conversion(true);
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  Segments typing = Predicted({{"こうえん", "公園"},
+                               {"こうえん", "講演"},
+                               {"こうえん", "好演"},
+                               {"こうえん", "講演"},
+                               {"こうえん", "↑\xEF\xB8\x8E"},
+                               {"こうえん", "↑"}});
+  typing.mutable_conversion_segment(0)->mutable_candidate(3)->description =
+      "説明";
+  typing.mutable_conversion_segment(0)->mutable_candidate(5)->description =
+      "矢印(上)";
+  EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>(typing), Return(true)));
+  const Segments space = Predicted({{"こうえん", "公園"},
+                                    {"こうえん", "後援"},
+                                    {"こうえん", "後援"}});
+  EXPECT_CALL(*mock_converter, StartPredictionWithPreviousSuggestion(_, _, _))
+      .WillRepeatedly(DoAll(SetArgPointee<2>(space), Return(true)));
+  composer_->InsertCharacterPreedit(kReading);
+  ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+  EXPECT_EQ(Values(converter),
+            std::vector<std::string>(
+                {"公園", "講演", "好演", "↑\xEF\xB8\x8E"}));
+  EXPECT_EQ(GetSegments(converter).conversion_segment(0).candidate(1)
+                .description,
+            "説明");
+  EXPECT_EQ(GetSegments(converter).conversion_segment(0).candidate(3)
+                .description,
+            "矢印(上)");
+  ASSERT_TRUE(
+      converter.PredictForLiveConversion(*composer_, Context::default_instance()));
+  const std::vector<std::string> listed = Values(converter);
+  for (const std::string& value : listed) {
+    EXPECT_EQ(std::count(listed.begin(), listed.end(), value), 1) << value;
+  }
+}
+
 // A short input shown in kana (zen_config.short_kana_chars): the list while
 // typing starts with the kana, what is shown, once; Mozc's order follows.
 TEST_F(CandidateListsTest, AShortInputInKanaIsFirstWhileTyping) {

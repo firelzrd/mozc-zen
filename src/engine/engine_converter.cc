@@ -47,6 +47,7 @@
 #include "absl/log/log.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
 #include "base/port.h"
 #include "base/text_normalizer.h"
@@ -91,6 +92,31 @@ void MoveOrInsertFirst(Segment* segment, const converter::Candidate& shown) {
     }
   }
   *segment->push_front_candidate() = shown;
+}
+
+// A writing as it looks: without U+FE0E (VARIATION SELECTOR-15, text
+// presentation), which the model may write after a symbol ("↑" U+FE0E) and
+// which changes nothing there. U+FE0F (emoji presentation) does, and stays.
+std::string AsItLooks(absl::string_view value) {
+  return absl::StrReplaceAll(value, {{"\xEF\xB8\x8E", ""}});
+}
+
+// Keeps one candidate of each writing of a reading: the first, with the
+// description of a later one when it has none (the model's "↑" U+FE0E and
+// Mozc's symbol "↑" [矢印(上)] look the same).
+void MergeSameWritings(Segment* segment) {
+  for (size_t i = 0; i < segment->candidates_size(); ++i) {
+    const std::string looks = AsItLooks(segment->candidate(i).value);
+    for (size_t j = segment->candidates_size(); j-- > i + 1;) {
+      const converter::Candidate& later = segment->candidate(j);
+      converter::Candidate* first = segment->mutable_candidate(i);
+      if (later.key != first->key || AsItLooks(later.value) != looks) {
+        continue;
+      }
+      if (first->description.empty()) first->description = later.description;
+      segment->erase_candidate(j);
+    }
+  }
 }
 
 using ::mozc::commands::Request;
@@ -933,6 +959,10 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
     MoveOrInsertFirst(segments_.mutable_conversion_segment(0), *kana);
   }
   DropKanaWritings(composer);
+  if (request_->enable_live_conversion() &&
+      segments_.conversion_segments_size() == 1) {
+    MergeSameWritings(segments_.mutable_conversion_segment(0));
+  }
 
   // Copy current suggestions so that we can merge
   // prediction/suggestions later
@@ -1246,6 +1276,7 @@ bool EngineConverter::PredictForLiveConversion(
     }
   }
   if (kana.has_value()) PutShownFirst(*kana);
+  MergeSameWritingsInList();
   // What was shown before Space: the first candidate.
   SaveShown();
   if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
@@ -1268,6 +1299,7 @@ bool EngineConverter::PredictFromShown(const composer::Composer& composer,
     shown = kana->value;
     PutShownFirst(*kana);
   }
+  MergeSameWritingsInList();
   // What was shown is the first candidate (live_display_first): Tab goes
   // on to the next, as Space does.
   if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
@@ -2654,6 +2686,16 @@ std::optional<converter::Candidate> EngineConverter::KanaOfShortInput(
               kana.value.size());
   kana.inner_segment_boundary = builder.Build(kana.key, kana.value);
   return kana;
+}
+
+void EngineConverter::MergeSameWritingsInList() {
+  if (segments_.conversion_segments_size() != 1) return;
+  Segment* segment = segments_.mutable_conversion_segment(0);
+  const size_t size = segment->candidates_size();
+  MergeSameWritings(segment);
+  if (segment->candidates_size() == size) return;
+  UpdateCandidateList();
+  InitializeSelectedCandidateIndices();
 }
 
 void EngineConverter::PutShownFirst(const converter::Candidate& shown) {
