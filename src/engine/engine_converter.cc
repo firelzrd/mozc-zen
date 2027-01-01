@@ -47,7 +47,6 @@
 #include "absl/log/log.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
 #include "base/port.h"
 #include "base/text_normalizer.h"
@@ -77,42 +76,36 @@
 #include "engine/commit_record_forms.h"
 #include "zen/form/form_layer.h"
 #include "zenz/reading_alignment.h"
+#include "live/writing.h"
 
 namespace mozc {
 namespace engine {
 namespace {
 
-// Puts `shown` first in `segment`: the candidate of its value there, or
-// `shown` itself.
-void MoveOrInsertFirst(Segment* segment, const converter::Candidate& shown) {
+// Puts `candidate` at `index` of `segment`: the candidate of its value there,
+// or `candidate` itself (one looking the same is merged into it after, by
+// MergeSameWritings).
+void MoveOrInsertAt(Segment* segment, const converter::Candidate& candidate,
+                    const size_t index) {
+  const size_t at = std::min(index, segment->candidates_size());
   for (size_t i = 0; i < segment->candidates_size(); ++i) {
-    if (segment->candidate(i).value == shown.value) {
-      if (i != 0) segment->move_candidate(i, 0);
+    if (segment->candidate(i).value == candidate.value) {
+      if (i != at) segment->move_candidate(i, std::min(at, i));
       return;
     }
   }
-  *segment->push_front_candidate() = shown;
+  *segment->insert_candidate(at) = candidate;
 }
 
-// A writing as it looks: without U+FE0E (VARIATION SELECTOR-15, text
-// presentation), which the model may write after a symbol ("↑" U+FE0E) and
-// which changes nothing there. U+FE0F (emoji presentation) does, and stays.
-std::string AsItLooks(absl::string_view value) {
-  return absl::StrReplaceAll(value, {{"\xEF\xB8\x8E", ""}});
-}
-
-// Keeps one candidate of each writing of a reading: the first, with the
-// description of a later one when it has none (the model's "↑" U+FE0E and
-// Mozc's symbol "↑" [矢印(上)] look the same).
+// Keeps one candidate of each writing (live::SameWriting, L3): the first,
+// with the description of a later one when it has none (the model's "↑"
+// U+FE0E and Mozc's symbol "↑" [矢印(上)] look the same).
 void MergeSameWritings(Segment* segment) {
   for (size_t i = 0; i < segment->candidates_size(); ++i) {
-    const std::string looks = AsItLooks(segment->candidate(i).value);
     for (size_t j = segment->candidates_size(); j-- > i + 1;) {
       const converter::Candidate& later = segment->candidate(j);
       converter::Candidate* first = segment->mutable_candidate(i);
-      if (later.key != first->key || AsItLooks(later.value) != looks) {
-        continue;
-      }
+      if (!live::SameWriting(first->value, later.value)) continue;
       if (first->description.empty()) first->description = later.description;
       segment->erase_candidate(j);
     }
@@ -950,19 +943,25 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   DCHECK_EQ(segments_.conversion_segments_size(), 1);
 
   KeepSpokenInSuggestion(composer);
-  // A short input shown in kana: the list while typing starts with what is
-  // shown, as for a longer input (the kana writings after it are dropped
-  // below, and Tab goes on to the next).
-  if (const std::optional<converter::Candidate> kana =
-          KanaOfShortInput(composer);
-      kana.has_value() && segments_.conversion_segments_size() == 1) {
-    MoveOrInsertFirst(segments_.mutable_conversion_segment(0), *kana);
+  // The list while typing starts with what is shown (L1): the first
+  // candidate when live conversion shows it, else the input in kana (a
+  // short input, or a first candidate of a longer reading).
+  std::vector<converter::Candidate> front;
+  if (segments_.conversion_segments_size() == 1 &&
+      segments_.conversion_segment(0).candidates_size() > 0) {
+    const converter::Candidate& first =
+        segments_.conversion_segment(0).candidate(0);
+    const bool converted =
+        !first.key.empty() &&
+        IsQueryKey(first.key, composer.GetQueryForPrediction()) &&
+        !IsShortInput(composer);
+    if (std::optional<converter::Candidate> kana = KanaOfInput(composer);
+        kana.has_value() && !converted) {
+      front.push_back(*std::move(kana));
+      kana_shown_ = true;
+    }
   }
-  DropKanaWritings(composer);
-  if (request_->enable_live_conversion() &&
-      segments_.conversion_segments_size() == 1) {
-    MergeSameWritings(segments_.mutable_conversion_segment(0));
-  }
+  FinishList(ListKind::kTyping, composer, std::move(front));
 
   // Copy current suggestions so that we can merge
   // prediction/suggestions later
@@ -981,7 +980,8 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   return true;
 }
 
-void EngineConverter::DropKanaWritings(const composer::Composer& composer) {
+void EngineConverter::DropKanaWritings(const composer::Composer& composer,
+                                       const size_t front) {
   if (!ModelDecidesLiveConversion() ||
       segments_.conversion_segments_size() != 1) {
     return;
@@ -991,7 +991,8 @@ void EngineConverter::DropKanaWritings(const composer::Composer& composer) {
   // (completions among the others); without the reading's writings in kana
   // or Latin letters only (F6 to F10 give them).
   const std::string query = composer.GetQueryForPrediction();
-  for (size_t i = segment->candidates_size(); i-- > 1;) {
+  const size_t keep = std::max<size_t>(front, 1);
+  for (size_t i = segment->candidates_size(); i-- > keep;) {
     const converter::Candidate& c = segment->candidate(i);
     if (IsQueryKey(c.key, query) && IsKanaOrLatinOnly(c.value)) {
       segment->erase_candidate(i);
@@ -1152,9 +1153,9 @@ bool EngineConverter::PredictForLiveConversion(
     shown = absl::StrCat(live->value, pending);
     if (pending.empty()) shown_candidate = *live;
   }
-  // A short input shown in kana: the kana is the first candidate, and Space
-  // goes on to the next, the conversion it would have shown.
-  const std::optional<converter::Candidate> kana = ShortInputInKana(composer);
+  // The input shown in kana: the kana is the first candidate, and Space goes
+  // on to the next, the model's conversion.
+  const std::optional<converter::Candidate> kana = ShownInKana(composer);
   if (kana.has_value()) shown = kana->value;
   // Space lists conversions of what was typed; completions of longer
   // readings ("ありがとう" -> "ありがとうございます") are Tab's prediction.
@@ -1222,67 +1223,27 @@ bool EngineConverter::PredictForLiveConversion(
     for (size_t i = 0; i < typed.size(); ++i) {
       *segment->insert_candidate(i) = std::move(typed[i]);
     }
-    UpdateCandidateList();
-    InitializeSelectedCandidateIndices();
   }
-  // The model's conversion is the first candidate. Space goes from what was
-  // shown to the next: when that is it (the keystrokes had decoded it), the
-  // second is selected; else (an interim display, or the shown text from an
-  // older keystroke) the first, which the user has not seen yet, and the
-  // shown text follows it.
-  if (model_top.has_value() && segments_.conversion_segments_size() == 1) {
-    Segment* segment = segments_.mutable_conversion_segment(0);
-    for (size_t i = 0; i < segment->candidates_size(); ++i) {
-      if (segment->candidate(i).value == model_top->value) {
-        if (i != 0) segment->move_candidate(i, 0);
-        break;
-      }
+  // In front (L1, L2): the model's conversion, the first, and what was
+  // shown after it when it differs (an interim display, or the shown text
+  // from an older keystroke: Space selects the first, not seen yet); the
+  // input in kana before them when it was shown. Without the model, what
+  // was shown.
+  std::vector<converter::Candidate> front;
+  if (kana.has_value()) front.push_back(*kana);
+  if (model_top.has_value()) {
+    front.push_back(*model_top);
+    if (!kana.has_value() && shown_candidate.has_value() &&
+        !live::SameWriting(shown, model_top->value)) {
+      front.push_back(*shown_candidate);
     }
-    if (shown_candidate.has_value() && shown != model_top->value) {
-      bool found = false;
-      for (size_t i = 0; i < segment->candidates_size(); ++i) {
-        if (segment->candidate(i).value == shown) {
-          if (i > 1) segment->move_candidate(i, 1);
-          found = true;
-          break;
-        }
-      }
-      if (!found) *segment->insert_candidate(1) = *shown_candidate;
-    }
-    UpdateCandidateList();
-    InitializeSelectedCandidateIndices();
+  } else if (!kana.has_value() && shown_candidate.has_value()) {
+    front.push_back(*shown_candidate);
   }
-  // Without the model: what live conversion showed is the first candidate,
-  // whatever order the prediction found the others in, so that Space goes
-  // from it to the next.
-  if (!model_top.has_value() && shown_candidate.has_value() &&
-      segments_.conversion_segments_size() == 1) {
-    Segment* segment = segments_.mutable_conversion_segment(0);
-    int found = -1;
-    for (size_t i = 0; i < segment->candidates_size(); ++i) {
-      if (segment->candidate(i).value == shown) {
-        found = static_cast<int>(i);
-        break;
-      }
-    }
-    if (found != 0) {
-      if (found > 0) {
-        segment->move_candidate(found, 0);
-      } else {
-        *segment->push_front_candidate() = *shown_candidate;
-      }
-      UpdateCandidateList();
-      InitializeSelectedCandidateIndices();
-    }
-  }
-  if (kana.has_value()) PutShownFirst(*kana);
-  MergeSameWritingsInList();
+  FinishList(ListKind::kSpace, composer, std::move(front));
   // What was shown before Space: the first candidate.
   SaveShown();
-  if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
-      candidate_list_.size() > 1 && GetSelectedCandidateValue(0) == shown) {
-    CandidateNext(composer);
-  }
+  GoOnFromShown(composer, shown);
   return true;
 }
 
@@ -1290,22 +1251,22 @@ bool EngineConverter::PredictFromShown(const composer::Composer& composer,
                                        const commands::Context& context) {
   std::string shown;
   std::string pending;
+  // A copy of what is shown, the first of the candidates below (L1).
+  std::optional<converter::Candidate> shown_candidate;
   if (const converter::Candidate* live = GetLiveCandidate(composer, &pending)) {
     shown = absl::StrCat(live->value, pending);
+    if (pending.empty()) shown_candidate = *live;
   }
-  const std::optional<converter::Candidate> kana = ShortInputInKana(composer);
-  if (!Predict(composer, context)) return false;
-  if (kana.has_value()) {
+  if (std::optional<converter::Candidate> kana = ShownInKana(composer)) {
     shown = kana->value;
-    PutShownFirst(*kana);
+    shown_candidate = std::move(kana);
   }
-  MergeSameWritingsInList();
-  // What was shown is the first candidate (live_display_first): Tab goes
-  // on to the next, as Space does.
-  if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
-      candidate_list_.size() > 1 && GetSelectedCandidateValue(0) == shown) {
-    CandidateNext(composer);
-  }
+  if (!Predict(composer, context)) return false;
+  std::vector<converter::Candidate> front;
+  if (shown_candidate.has_value()) front.push_back(*std::move(shown_candidate));
+  FinishList(ListKind::kTab, composer, std::move(front));
+  // Tab goes on to the next, as Space does.
+  GoOnFromShown(composer, shown);
   return true;
 }
 
@@ -1327,6 +1288,8 @@ void EngineConverter::MaybeExpandPrediction(
   if (!Predict(composer, conversion_preferences_)) {
     return;
   }
+  // The expanded list keeps the rules (FinishList's kind and front).
+  ArrangeList(composer);
 
   DCHECK_LT(previous_index, candidate_list_.size());
   candidate_list_.MoveToId(candidate_list_.candidate(previous_index).id());
@@ -2637,7 +2600,7 @@ const converter::Candidate* EngineConverter::GetLiveCandidate(
   // A short input is shown in kana: converted, it would flicker at the
   // start of every input and is mostly wrong without context. What is shown,
   // Enter, Space and Tab all go by this. A spoken part is shown as spoken.
-  if (IsShortInput(composer)) return nullptr;
+  if (kana_shown_ || IsShortInput(composer)) return nullptr;
   const std::string preedit = composer.GetStringForPreedit();
   const absl::string_view rest =
       Util::Utf8SubString(preedit, Util::CharsLen(query));
@@ -2656,24 +2619,23 @@ bool EngineConverter::IsShortInput(const composer::Composer& composer) const {
          SpokenUnits(composer).empty();
 }
 
-std::optional<converter::Candidate> EngineConverter::ShortInputInKana(
+std::optional<converter::Candidate> EngineConverter::ShownInKana(
     const composer::Composer& composer) const {
   // Only while live conversion shows the input (a password field shows no
   // suggestion: nothing is shown in kana there).
-  if (!CheckState(SUGGESTION)) return std::nullopt;
-  return KanaOfShortInput(composer);
+  if (!CheckState(SUGGESTION) || !kana_shown_) return std::nullopt;
+  return KanaOfInput(composer);
 }
 
-std::optional<converter::Candidate> EngineConverter::KanaOfShortInput(
+std::optional<converter::Candidate> EngineConverter::KanaOfInput(
     const composer::Composer& composer) const {
-  if (!request_->enable_live_conversion() || composer.Empty() ||
-      !IsShortInput(composer)) {
+  if (!request_->enable_live_conversion() || composer.Empty()) {
     return std::nullopt;
   }
   const std::string query = composer.GetQueryForPrediction();
   // Romaji still being typed ("わｎ") is shown as it is, not a candidate.
-  if (Util::CharsLen(composer.GetStringForPreedit()) !=
-      Util::CharsLen(query)) {
+  if (query.empty() || Util::CharsLen(composer.GetStringForPreedit()) !=
+                           Util::CharsLen(query)) {
     return std::nullopt;
   }
   converter::Candidate kana;
@@ -2688,21 +2650,39 @@ std::optional<converter::Candidate> EngineConverter::KanaOfShortInput(
   return kana;
 }
 
-void EngineConverter::MergeSameWritingsInList() {
+void EngineConverter::FinishList(const ListKind kind,
+                                 const composer::Composer& composer,
+                                 std::vector<converter::Candidate> front) {
+  list_kind_ = kind;
+  list_front_ = std::move(front);
+  ArrangeList(composer);
+}
+
+void EngineConverter::ArrangeList(const composer::Composer& composer) {
   if (segments_.conversion_segments_size() != 1) return;
   Segment* segment = segments_.mutable_conversion_segment(0);
-  const size_t size = segment->candidates_size();
-  MergeSameWritings(segment);
-  if (segment->candidates_size() == size) return;
+  for (size_t i = 0; i < list_front_.size(); ++i) {
+    MoveOrInsertAt(segment, list_front_[i], i);
+  }
+  // Space lists the writings in kana too (after the conversions); the
+  // others leave them to F6 to F10 (L4).
+  if (list_kind_ != ListKind::kSpace) {
+    DropKanaWritings(composer, list_front_.size());
+  }
+  if (request_->enable_live_conversion()) MergeSameWritings(segment);
+  // The list while typing is made the candidate list by Suggest.
+  if (list_kind_ == ListKind::kTyping) return;
   UpdateCandidateList();
   InitializeSelectedCandidateIndices();
 }
 
-void EngineConverter::PutShownFirst(const converter::Candidate& shown) {
-  if (segments_.conversion_segments_size() != 1) return;
-  MoveOrInsertFirst(segments_.mutable_conversion_segment(0), shown);
-  UpdateCandidateList();
-  InitializeSelectedCandidateIndices();
+void EngineConverter::GoOnFromShown(const composer::Composer& composer,
+                                    const absl::string_view shown) {
+  if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
+      candidate_list_.size() > 1 &&
+      live::SameWriting(GetSelectedCandidateValue(0), shown)) {
+    CandidateNext(composer);
+  }
 }
 
 void EngineConverter::FillPreedit(const composer::Composer& composer,
@@ -2799,6 +2779,9 @@ void EngineConverter::ResetState() {
   shown_committed_ = 0;
   model_output_as_shown_.clear();
   previous_suggestions_.clear();
+  list_kind_ = ListKind::kTyping;
+  list_front_.clear();
+  kana_shown_ = false;
   candidate_list_visible_ = false;
   candidate_list_.Clear();
   selected_candidate_indices_.clear();

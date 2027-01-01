@@ -552,6 +552,7 @@ mozc_cc_library(
         "//converter:attribute",
         "//live:live_driver",
         "//live:live_editor",
+        "//live:writing",
         "//converter:converter_interface",
         "//converter:converter_util",
         "//engine:supplemental_model_interface",

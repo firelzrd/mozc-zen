@@ -316,23 +316,33 @@ class EngineConverter : public EngineConverterInterface,
   // spoken).
   bool IsShortInput(const composer::Composer& composer) const;
 
-  // While a short input is shown in kana (IsShortInput), the kana as a
-  // candidate (what Enter commits): the list while typing, Space's and Tab's
-  // start with it, and Space and Tab go on to the next. Nothing when
-  // something else is shown.
-  std::optional<converter::Candidate> ShortInputInKana(
+  // The candidate lists (candidate_lists.md §8): the list while typing,
+  // Space's and Tab's.
+  enum class ListKind { kTyping, kSpace, kTab };
+
+  // What is shown when it is the input in kana (live conversion shows no
+  // conversion: a short input, IsShortInput, or a first candidate of a
+  // longer reading), as a candidate: what Enter commits. Nothing when a
+  // conversion is shown or romaji is still being typed.
+  std::optional<converter::Candidate> ShownInKana(
       const composer::Composer& composer) const;
-  // The same, whatever the state: for Suggest, which makes the suggestion.
-  std::optional<converter::Candidate> KanaOfShortInput(
+  // The input in kana as a candidate; nothing while romaji is being typed.
+  std::optional<converter::Candidate> KanaOfInput(
       const composer::Composer& composer) const;
 
-  // Puts `shown` first in the single conversion segment (the candidate of
-  // its value there, or `shown` itself).
-  void PutShownFirst(const converter::Candidate& shown);
-
-  // One candidate of each writing in the single conversion segment's list
-  // (Space's and Tab's; the list while typing is merged by Suggest).
-  void MergeSameWritingsInList();
+  // The rules of the lists in one place, after a path has gathered the
+  // candidates of the single conversion segment (L1 to L5): `front` in
+  // front in its order (what is shown; Space's: the model's conversion and
+  // what was shown), no writings of the reading in kana or Latin letters
+  // only after them (while typing and Tab's), a writing once. Kept for
+  // ArrangeList again when the prediction is expanded.
+  void FinishList(ListKind kind, const composer::Composer& composer,
+                  std::vector<converter::Candidate> front);
+  void ArrangeList(const composer::Composer& composer);
+  // Space and Tab go from what was shown to the next (L2): the second when
+  // the first is `shown`.
+  void GoOnFromShown(const composer::Composer& composer,
+                     absl::string_view shown);
 
   void FillPreedit(const composer::Composer& composer,
                    commands::Preedit* preedit) const override;
@@ -472,9 +482,10 @@ class EngineConverter : public EngineConverterInterface,
   // as recognized (voice_segments.md §5 ④).
   void KeepSpokenInSuggestion(const composer::Composer& composer);
   // Under live conversion with the model: the list while typing (Tab's) in
-  // Mozc's order after what is shown, without the reading's writings in
-  // kana or Latin letters only (candidate_lists.md §2.1).
-  void DropKanaWritings(const composer::Composer& composer);
+  // Mozc's order after the first `front` candidates (what is shown),
+  // without the reading's writings in kana or Latin letters only
+  // (candidate_lists.md §2.1).
+  void DropKanaWritings(const composer::Composer& composer, size_t front);
 
   // Mozc Zen (zenz_learning.md §2): what the conversion shows first, as
   // what was shown before the user changed it (S0).
@@ -529,6 +540,12 @@ class EngineConverter : public EngineConverterInterface,
 
   // Previous suggestions to be merged with the current predictions.
   Segment previous_suggestions_;
+
+  // The list's kind and front (FinishList), and whether the list while
+  // typing starts with the input in kana (ShownInKana).
+  ListKind list_kind_ = ListKind::kTyping;
+  std::vector<converter::Candidate> list_front_;
+  bool kana_shown_ = false;
 
   // A part of Output protobuf to be returned to the client side.
   commands::Result result_;
