@@ -311,6 +311,25 @@ class EngineConverter : public EngineConverterInterface,
   const converter::Candidate* GetLiveCandidate(
       const composer::Composer& composer, std::string* pending = nullptr) const;
 
+  // Whether the input is short enough to be shown in kana under live
+  // conversion (zen_config.short_kana_chars; a spoken part is shown as
+  // spoken).
+  bool IsShortInput(const composer::Composer& composer) const;
+
+  // While a short input is shown in kana (IsShortInput), the kana as a
+  // candidate (what Enter commits): the list while typing, Space's and Tab's
+  // start with it, and Space and Tab go on to the next. Nothing when
+  // something else is shown.
+  std::optional<converter::Candidate> ShortInputInKana(
+      const composer::Composer& composer) const;
+  // The same, whatever the state: for Suggest, which makes the suggestion.
+  std::optional<converter::Candidate> KanaOfShortInput(
+      const composer::Composer& composer) const;
+
+  // Puts `shown` first in the single conversion segment (the candidate of
+  // its value there, or `shown` itself).
+  void PutShownFirst(const converter::Candidate& shown);
+
   void FillPreedit(const composer::Composer& composer,
                    commands::Preedit* preedit) const override;
 

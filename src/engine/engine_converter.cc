@@ -81,6 +81,18 @@ namespace mozc {
 namespace engine {
 namespace {
 
+// Puts `shown` first in `segment`: the candidate of its value there, or
+// `shown` itself.
+void MoveOrInsertFirst(Segment* segment, const converter::Candidate& shown) {
+  for (size_t i = 0; i < segment->candidates_size(); ++i) {
+    if (segment->candidate(i).value == shown.value) {
+      if (i != 0) segment->move_candidate(i, 0);
+      return;
+    }
+  }
+  *segment->push_front_candidate() = shown;
+}
+
 using ::mozc::commands::Request;
 using ::mozc::config::Config;
 
@@ -912,6 +924,14 @@ bool EngineConverter::Suggest(const composer::Composer& composer,
   DCHECK_EQ(segments_.conversion_segments_size(), 1);
 
   KeepSpokenInSuggestion(composer);
+  // A short input shown in kana: the list while typing starts with what is
+  // shown, as for a longer input (the kana writings after it are dropped
+  // below, and Tab goes on to the next).
+  if (const std::optional<converter::Candidate> kana =
+          KanaOfShortInput(composer);
+      kana.has_value() && segments_.conversion_segments_size() == 1) {
+    MoveOrInsertFirst(segments_.mutable_conversion_segment(0), *kana);
+  }
   DropKanaWritings(composer);
 
   // Copy current suggestions so that we can merge
@@ -1102,6 +1122,10 @@ bool EngineConverter::PredictForLiveConversion(
     shown = absl::StrCat(live->value, pending);
     if (pending.empty()) shown_candidate = *live;
   }
+  // A short input shown in kana: the kana is the first candidate, and Space
+  // goes on to the next, the conversion it would have shown.
+  const std::optional<converter::Candidate> kana = ShortInputInKana(composer);
+  if (kana.has_value()) shown = kana->value;
   // Space lists conversions of what was typed; completions of longer
   // readings ("ありがとう" -> "ありがとうございます") are Tab's prediction.
   // The dictionary predictor does not even look them up; other predictors
@@ -1221,6 +1245,7 @@ bool EngineConverter::PredictForLiveConversion(
       InitializeSelectedCandidateIndices();
     }
   }
+  if (kana.has_value()) PutShownFirst(*kana);
   // What was shown before Space: the first candidate.
   SaveShown();
   if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
@@ -1237,7 +1262,12 @@ bool EngineConverter::PredictFromShown(const composer::Composer& composer,
   if (const converter::Candidate* live = GetLiveCandidate(composer, &pending)) {
     shown = absl::StrCat(live->value, pending);
   }
+  const std::optional<converter::Candidate> kana = ShortInputInKana(composer);
   if (!Predict(composer, context)) return false;
+  if (kana.has_value()) {
+    shown = kana->value;
+    PutShownFirst(*kana);
+  }
   // What was shown is the first candidate (live_display_first): Tab goes
   // on to the next, as Space does.
   if (!shown.empty() && segments_.conversion_segments_size() == 1 &&
@@ -2575,12 +2605,7 @@ const converter::Candidate* EngineConverter::GetLiveCandidate(
   // A short input is shown in kana: converted, it would flicker at the
   // start of every input and is mostly wrong without context. What is shown,
   // Enter, Space and Tab all go by this. A spoken part is shown as spoken.
-  const int32_t short_kana = std::clamp<int32_t>(
-      config_->zen_config().short_kana_chars(), 0, 5);
-  if (Util::CharsLen(query) <= static_cast<size_t>(short_kana) &&
-      SpokenUnits(composer).empty()) {
-    return nullptr;
-  }
+  if (IsShortInput(composer)) return nullptr;
   const std::string preedit = composer.GetStringForPreedit();
   const absl::string_view rest =
       Util::Utf8SubString(preedit, Util::CharsLen(query));
@@ -2589,6 +2614,53 @@ const converter::Candidate* EngineConverter::GetLiveCandidate(
   }
   if (pending) *pending = std::string(rest);
   return &candidate;
+}
+
+bool EngineConverter::IsShortInput(const composer::Composer& composer) const {
+  const int32_t short_kana = std::clamp<int32_t>(
+      config_->zen_config().short_kana_chars(), 0, 5);
+  return Util::CharsLen(composer.GetQueryForPrediction()) <=
+             static_cast<size_t>(short_kana) &&
+         SpokenUnits(composer).empty();
+}
+
+std::optional<converter::Candidate> EngineConverter::ShortInputInKana(
+    const composer::Composer& composer) const {
+  // Only while live conversion shows the input (a password field shows no
+  // suggestion: nothing is shown in kana there).
+  if (!CheckState(SUGGESTION)) return std::nullopt;
+  return KanaOfShortInput(composer);
+}
+
+std::optional<converter::Candidate> EngineConverter::KanaOfShortInput(
+    const composer::Composer& composer) const {
+  if (!request_->enable_live_conversion() || composer.Empty() ||
+      !IsShortInput(composer)) {
+    return std::nullopt;
+  }
+  const std::string query = composer.GetQueryForPrediction();
+  // Romaji still being typed ("わｎ") is shown as it is, not a candidate.
+  if (Util::CharsLen(composer.GetStringForPreedit()) !=
+      Util::CharsLen(query)) {
+    return std::nullopt;
+  }
+  converter::Candidate kana;
+  kana.key = query;
+  kana.content_key = query;
+  kana.value = composer.GetStringForSubmission();
+  kana.content_value = kana.value;
+  converter::InnerSegmentBoundaryBuilder builder;
+  builder.Add(kana.key.size(), kana.value.size(), kana.key.size(),
+              kana.value.size());
+  kana.inner_segment_boundary = builder.Build(kana.key, kana.value);
+  return kana;
+}
+
+void EngineConverter::PutShownFirst(const converter::Candidate& shown) {
+  if (segments_.conversion_segments_size() != 1) return;
+  MoveOrInsertFirst(segments_.mutable_conversion_segment(0), shown);
+  UpdateCandidateList();
+  InitializeSelectedCandidateIndices();
 }
 
 void EngineConverter::FillPreedit(const composer::Composer& composer,

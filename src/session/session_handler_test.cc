@@ -1472,6 +1472,26 @@ TEST_F(SessionHandlerTest, AShortInputIsShownInKana) {
   EXPECT_EQ(shown(type("watashin")), "わたしｎ");
   EXPECT_EQ(shown(type("o")), converted + "の");
   enter();
+  // The list while typing and Space's list start with the kana; Space goes
+  // on to the conversion.
+  {
+    const commands::Output output = type("watashi");
+    EXPECT_EQ(shown(output), "わたし");
+    ASSERT_GT(output.candidate_window().candidate_size(), 0);
+    EXPECT_EQ(output.candidate_window().candidate(0).value(), "わたし");
+  }
+  {
+    commands::KeyEvent key;
+    key.set_special_key(commands::KeyEvent::SPACE);
+    EXPECT_EQ(shown(send(key)), converted);
+  }
+  {
+    commands::KeyEvent key;
+    key.set_special_key(commands::KeyEvent::SPACE);
+    key.add_modifier_keys(commands::KeyEvent::SHIFT);
+    EXPECT_EQ(shown(send(key)), "わたし");
+  }
+  EXPECT_EQ(enter().result().value(), "わたし");
   set_chars(2);
 }
 

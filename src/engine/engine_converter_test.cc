@@ -2805,6 +2805,76 @@ TEST_F(CandidateListsTest, TabGoesOnFromWhatIsShown) {
   EXPECT_EQ(Selected(converter), "公園に行く");
 }
 
+// A short input shown in kana (zen_config.short_kana_chars): the list while
+// typing starts with the kana, what is shown, once; Mozc's order follows.
+TEST_F(CandidateListsTest, AShortInputInKanaIsFirstWhileTyping) {
+  config_->mutable_zen_config()->set_short_kana_chars(4);
+  const std::vector<std::string> listed =
+      Suggested(/*live=*/true, /*model_loaded=*/true);
+  ASSERT_GE(listed.size(), 2);
+  EXPECT_EQ(listed[0], "こうえん");
+  EXPECT_EQ(listed[1], "公園");
+  EXPECT_EQ(std::count(listed.begin(), listed.end(), "こうえん"), 1);
+  EXPECT_EQ(std::count(listed.begin(), listed.end(), "コウエン"), 0);
+}
+
+// A short input shown in kana (zen_config.short_kana_chars): the kana is
+// the first of Space's list, and Space goes on to the second, the model's
+// conversion (what would have been shown).
+TEST_F(CandidateListsTest, SpaceGoesOnFromAShortInputInKana) {
+  request_->set_enable_live_conversion(true);
+  config_->mutable_zen_config()->set_short_kana_chars(4);
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>(WhileTyping()), Return(true)));
+  const Segments space = Predicted({{"こうえん", "好演"},
+                                    {"こうえん", "公園"},
+                                    {"こうえん", "こうえん"}});
+  EXPECT_CALL(*mock_converter, StartPredictionWithPreviousSuggestion(_, _, _))
+      .WillRepeatedly(DoAll(SetArgPointee<2>(space), Return(true)));
+  composer_->InsertCharacterPreedit(kReading);
+  ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+  ASSERT_EQ(converter.GetLiveCandidate(*composer_), nullptr);
+  ASSERT_TRUE(
+      converter.PredictForLiveConversion(*composer_, Context::default_instance()));
+  const std::vector<std::string> listed = Values(converter);
+  ASSERT_GE(listed.size(), 2);
+  EXPECT_EQ(listed[0], "こうえん");
+  EXPECT_EQ(listed[1], "好演");  // the model's conversion
+  EXPECT_EQ(std::count(listed.begin(), listed.end(), "こうえん"), 1);
+  EXPECT_EQ(Selected(converter), "好演");
+}
+
+// Tab on a short input shown in kana: the kana first, one Tab to the next.
+TEST_F(CandidateListsTest, TabGoesOnFromAShortInputInKana) {
+  request_->set_enable_live_conversion(true);
+  config_->mutable_zen_config()->set_short_kana_chars(4);
+  auto mock_converter = std::make_shared<MockConverter>();
+  engine::MockSupplementalModel model;
+  ON_CALL(*mock_converter, GetLoadedSupplementalModel())
+      .WillByDefault(Return(&model));
+  EngineConverter converter(mock_converter, request_, config_);
+  EXPECT_CALL(*mock_converter, StartPrediction(_, _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>(WhileTyping()), Return(true)));
+  EXPECT_CALL(*mock_converter, PrependCandidates(_, _, _))
+      .WillRepeatedly([](const ConversionRequest&, const Segment& segment,
+                         Segments* segments) {
+        segments->PrependCandidates(segment);
+      });
+  composer_->InsertCharacterPreedit(kReading);
+  ASSERT_TRUE(converter.Suggest(*composer_, Context::default_instance()));
+  ASSERT_TRUE(
+      converter.PredictFromShown(*composer_, Context::default_instance()));
+  const std::vector<std::string> listed = Values(converter);
+  EXPECT_EQ(listed.front(), "こうえん");
+  EXPECT_EQ(std::count(listed.begin(), listed.end(), "こうえん"), 1);
+  EXPECT_EQ(Selected(converter), "公園");
+}
+
 // Space before the model's conversion of all that is typed was shown (the
 // display was an interim one, or from an older keystroke): that conversion,
 // waited for, is the first candidate and selected, as the user has not seen
