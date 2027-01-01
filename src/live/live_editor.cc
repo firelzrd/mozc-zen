@@ -40,6 +40,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "base/util.h"
+#include "live/writing.h"
 
 namespace mozc {
 namespace live {
@@ -809,9 +810,21 @@ void LiveEditor::OnCandidates(const uint64_t id,
                               std::vector<std::string> candidates) {
   if (!menu_.has_value() || menu_->id != id) return;  // not waited for
   const Span& block = blocks_[focus_];
-  // `value` the `index`th candidate (moved there if listed).
+  // A writing is listed once (candidate_lists.md §8, L3): the first of
+  // those that look the same.
+  for (size_t i = 0; i < candidates.size(); ++i) {
+    for (size_t j = candidates.size(); j-- > i + 1;) {
+      if (SameWriting(candidates[i], candidates[j])) {
+        candidates.erase(candidates.begin() + j);
+      }
+    }
+  }
+  // `value` the `index`th candidate (moved there if listed, as it is or
+  // looking the same).
   auto put = [&candidates](const std::string& value, size_t index) {
-    std::erase(candidates, value);
+    std::erase_if(candidates, [&value](const std::string& c) {
+      return SameWriting(c, value);
+    });
     candidates.insert(candidates.begin() + std::min(index, candidates.size()),
                       value);
   };
@@ -821,7 +834,9 @@ void LiveEditor::OnCandidates(const uint64_t id,
   // text as recognized is the second (one Space goes back to it,
   // voice_segments.md §5 ⑤).
   put(block.display, 0);
-  if (!block.asr.empty() && block.asr != block.display) put(block.asr, 1);
+  if (!block.asr.empty() && !SameWriting(block.asr, block.display)) {
+    put(block.asr, 1);
+  }
   menu_->candidates = std::move(candidates);
   const int size = static_cast<int>(menu_->candidates.size());
   Put((menu_->direction % size + size) % size);

@@ -33,10 +33,17 @@ load("//:build_defs.bzl", "mozc_cc_library", "mozc_cc_test")
 package(default_visibility = ["//:__subpackages__"])
 
 mozc_cc_library(
+    name = "writing",
+    hdrs = ["writing.h"],
+    deps = ["@com_google_absl//absl/strings"],
+)
+
+mozc_cc_library(
     name = "live_editor",
     srcs = ["live_editor.cc"],
     hdrs = ["live_editor.h"],
     deps = [
+        ":writing",
         "//base:util",
         "//zenz:applied_unit",
         "@com_google_absl//absl/strings",

@@ -503,6 +503,22 @@ TEST_F(LiveEditorTest, ResizingClosesTheMenu) {
   EXPECT_EQ(Joined(editor_), "私の|名前");
 }
 
+// A writing is listed once in a block's menu (candidate_lists.md §8, L3):
+// one with U+FE0E looks the same as the one without.
+TEST_F(LiveEditorTest, TheMenuListsAWritingOnce) {
+  provider_.user_words["なまえ"] = "名前\xEF\xB8\x8E";
+  StartWith("わたしのなまえ");
+  ASSERT_TRUE(Move(-1));
+  ASSERT_TRUE(Convert(+1));
+  const std::vector<std::string> menu = editor_.GetView().candidates;
+  EXPECT_EQ(std::count_if(menu.begin(), menu.end(),
+                          [](const std::string& c) {
+                            return c == "名前" || c == "名前\xEF\xB8\x8E";
+                          }),
+            1);
+  EXPECT_EQ(menu.front(), "名前");
+}
+
 TEST_F(LiveEditorTest, SpaceAtTheEndConvertsWhatIsAfterTheFixedBlocks) {
   StartWith("わたしのなまえ");
   ASSERT_TRUE(Move(+1));
