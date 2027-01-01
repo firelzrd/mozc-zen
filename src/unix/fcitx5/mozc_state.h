@@ -236,11 +236,11 @@ class MozcState : public InputContextProperty {
   std::string voice_partial_;
   // A recording's results are dropped once it is cancelled (focus out etc.).
   uint64_t voice_epoch_ = 0;
-  // The key events that came while a recording was being recognized: they
-  // wait for its text and then go as typed, so that Enter commits the text
-  // shown with the microphone too (not what was typed before it, the text
-  // left behind as a new composition) and keys typed on come after it.
-  // Dropped with the recording.
+  // The key events that came while a recording was being recognized (T1,
+  // zen/hold_keys.h): they wait for its text and then go as typed, so that
+  // Enter commits the text shown with the microphone too (not what was
+  // typed before it, the text left behind as a new composition) and keys
+  // typed on come after it. Dropped with the recording.
   struct HeldKeyEvent {
     KeySym sym;
     uint32_t keycode;

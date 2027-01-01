@@ -32,6 +32,7 @@
 #include <msctf.h>
 #include <windows.h>
 
+#include <array>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -83,6 +84,8 @@ thread_local bool g_tapping = false;
 thread_local TipZenKeys::UsualOnKey g_usual = nullptr;
 // Inside SettleRelease() from the timer: no key event to edit within.
 thread_local bool g_output_async = false;
+// The keyboard state of a kept key sent again (KeysAfterRecognition()).
+thread_local const std::array<BYTE, 256>* g_kept_key_state = nullptr;
 
 // Diagnostics: appended to %TEMP%\mozc-zen-tip.log when that file exists.
 void ZenLog(const char* format, ...) {
@@ -291,24 +294,13 @@ bool Recognizing(const TipThreadContext::Zen& zen) {
           zen.hold_keys.listening());
 }
 
-// Whether this key event waits for the recognized text
-// (Zen::keys_while_recognizing).
-bool WaitsForTheVoice(const TipThreadContext::Zen& zen, HoldKeys::Key key,
-                      bool is_key_down, WPARAM wparam) {
-  if (!Recognizing(zen)) return false;
-  if (is_key_down) {
-    return key == HoldKeys::Key::kEnter ||
-           !zen.keys_while_recognizing.empty();
-  }
-  for (const WPARAM down : zen.keys_down_while_recognizing) {
-    if (down == wparam) return true;
-  }
-  return false;
-}
-
-void DropKeysWhileRecognizing(TipThreadContext::Zen& zen) {
-  zen.keys_while_recognizing.clear();
-  zen.keys_down_while_recognizing.clear();
+// Whether this key event waits for the recognized text (T1,
+// zen/hold_keys.h; Zen::keys_while_recognizing). A press also while the
+// voice key's release waits a moment: it is settled first.
+bool WaitsForTheVoice(const TipThreadContext::Zen& zen, bool is_key_down,
+                      WPARAM wparam) {
+  return zen.hold_keys.Waits(static_cast<uint32_t>(wparam), !is_key_down) ||
+         (is_key_down && Recognizing(zen));
 }
 
 // Sends `command` now (not in an edit session to come), so that keys sent
@@ -346,7 +338,7 @@ void Apply(TipTextService* text_service, ITfContext* context,
     zen.recording = 0;
     zen.partial.clear();
     text_service->KillZenTimer(kVoicePollTimer);
-    DropKeysWhileRecognizing(zen);
+    zen.keys_while_recognizing.clear();
   }
   for (const HoldKeys::Key key : effects.taps) {
     if (key == HoldKeys::Key::kVoice) {
@@ -425,9 +417,8 @@ void SettleRelease(TipTextService* text_service, ITfContext* context,
 void KeysAfterRecognition(TipTextService* text_service, ITfContext* context,
                           const std::string* text) {
   TipThreadContext::Zen& zen = ZenOf(text_service);
-  std::vector<std::pair<WPARAM, LPARAM>> keys;
+  std::vector<TipThreadContext::Zen::KeptKey> keys;
   keys.swap(zen.keys_while_recognizing);
-  zen.keys_down_while_recognizing.clear();
   if (text != nullptr && !text->empty()) {
     // The server ends the microphone with it.
     zen.voice_shown = false;
@@ -443,8 +434,11 @@ void KeysAfterRecognition(TipTextService* text_service, ITfContext* context,
   }
   ZenLog("keys after the recognition: %zu", keys.size());
   g_output_async = true;  // from a timer: no key event to edit in
-  for (const auto& [wparam, lparam] : keys) {
-    Tap(text_service, context, g_usual, wparam, lparam);
+  for (const TipThreadContext::Zen::KeptKey& key : keys) {
+    // With the modifiers as they were when it was pressed.
+    g_kept_key_state = &key.key_state;
+    Tap(text_service, context, g_usual, key.wparam, key.lparam);
+    g_kept_key_state = nullptr;
   }
   g_output_async = false;
 }
@@ -479,7 +473,7 @@ bool TipZenKeys::OnTestKey(TipTextService* text_service, ITfContext* context,
   ZenLog("testkey vk=%u lparam=%08lx down=%d key=%d open=%d",
          static_cast<unsigned>(wparam), static_cast<unsigned long>(lparam),
          is_key_down, static_cast<int>(key), open);
-  if (WaitsForTheVoice(zen, key, is_key_down, wparam)) {
+  if (WaitsForTheVoice(zen, is_key_down, wparam)) {
     *eaten = TRUE;  // kept in OnKey()
     return true;
   }
@@ -580,10 +574,12 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
     }
     SettleRelease(text_service, context, /*from_timer=*/false);  // first
   }
-  if (WaitsForTheVoice(zen, key, is_key_down, wparam)) {
+  if (WaitsForTheVoice(zen, is_key_down, wparam)) {
+    zen.hold_keys.Keep(static_cast<uint32_t>(wparam), !is_key_down);
     if (is_key_down) {
-      zen.keys_while_recognizing.emplace_back(wparam, lparam);
-      zen.keys_down_while_recognizing.push_back(wparam);
+      TipThreadContext::Zen::KeptKey kept = {wparam, lparam, {}};
+      ::GetKeyboardState(kept.key_state.data());
+      zen.keys_while_recognizing.push_back(kept);
     }
     *eaten = TRUE;
     return true;
@@ -640,6 +636,17 @@ bool TipZenKeys::OnKey(TipTextService* text_service, ITfContext* context,
 }
 
 bool TipZenKeys::OutputAsync() { return g_output_async; }
+
+void TipZenKeys::KeptKeyState(BYTE key_state[256]) {
+  if (g_kept_key_state == nullptr) return;
+  // Only the modifiers: the locks are as they are now (the usual handling
+  // may write the state back to unlock the kana lock).
+  for (const int vk : {VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL,
+                       VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU,
+                       VK_RMENU}) {
+    key_state[vk] = (*g_kept_key_state)[vk];
+  }
+}
 
 bool TipZenKeys::IsTimer(UINT_PTR timer) {
   return timer == kVoiceHoldTimer || timer == kVoicePollTimer ||

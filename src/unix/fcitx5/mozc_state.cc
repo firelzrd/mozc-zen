@@ -213,7 +213,9 @@ bool MozcState::TrySendRawCommand(const mozc::commands::SessionCommand& command,
 // This function is called when users press or release a key.
 bool MozcState::ProcessKeyEvent(KeySym sym, uint32_t keycode, KeyStates state,
                                 bool layout_is_jp, bool is_key_up) {
-  if (hold_keys_.recognizing()) {
+  if (hold_keys_.Waits(keycode, is_key_up)) {
+    // T1 (zen/hold_keys.h): after the recognized text.
+    hold_keys_.Keep(keycode, is_key_up);
     keys_while_recognizing_.push_back(
         {sym, keycode, state, layout_is_jp, is_key_up});
     return true;
@@ -467,14 +469,9 @@ void MozcState::FinishVoice() {
 void MozcState::ReplayKeysWhileRecognizing() {
   std::vector<HeldKeyEvent> keys;
   keys.swap(keys_while_recognizing_);
-  for (size_t i = 0; i < keys.size(); ++i) {
-    const HeldKeyEvent& k = keys[i];
-    if (hold_keys_.recognizing()) {
-      // The voice key again, recognized again: the rest waits for that.
-      keys_while_recognizing_.insert(keys_while_recognizing_.end(),
-                                     keys.begin() + i, keys.end());
-      return;
-    }
+  for (const HeldKeyEvent& k : keys) {
+    // (A voice key among them may record again: the rest waits for that,
+    // through ProcessKeyEvent().)
     if (!ProcessKeyEvent(k.sym, k.keycode, k.state, k.layout_is_jp,
                          k.is_key_up)) {
       // Not the input method's: to the application, as it would have gone.

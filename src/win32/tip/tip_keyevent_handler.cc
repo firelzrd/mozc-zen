@@ -345,6 +345,7 @@ HRESULT OnKey(TipTextService* text_service, ITfContext* context,
     *eaten = FALSE;
     return S_OK;
   }
+  TipZenKeys::KeptKeyState(key_state);
 
   bool open = false;
   uint32_t logical_mode = 0;

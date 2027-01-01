@@ -389,6 +389,7 @@ mozc_cc_test(
     deps = [
         ":hold_keys",
         "//testing:gunit_main",
+        "@com_google_absl//absl/strings",
     ],
 )
 

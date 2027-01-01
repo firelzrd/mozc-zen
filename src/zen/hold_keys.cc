@@ -29,6 +29,9 @@
 
 #include "zen/hold_keys.h"
 
+#include <algorithm>
+#include <cstdint>
+
 namespace mozc {
 namespace zen {
 
@@ -181,11 +184,25 @@ void HoldKeys::OnRecognized() {
   if (voice_ == Voice::kRecognizing) {
     voice_ = Voice::kIdle;
   }
+  // The kept events go again now, as if they came now.
+  kept_down_.clear();
+}
+
+bool HoldKeys::Waits(uint32_t id, bool release) const {
+  if (!release) return recognizing();
+  // A release goes with its press: kept, or already gone as usual.
+  return std::find(kept_down_.begin(), kept_down_.end(), id) !=
+         kept_down_.end();
+}
+
+void HoldKeys::Keep(uint32_t id, bool release) {
+  if (!release) kept_down_.push_back(id);
 }
 
 HoldKeys::Effects HoldKeys::CancelVoice() {
   Effects effects;
   effects.stop_timers.push_back(Timer::kVoice);
+  kept_down_.clear();  // the kept events are dropped with the recording
   if (voice_ != Voice::kIdle) {
     effects.cancel_voice = true;
     effects.redraw = listening();

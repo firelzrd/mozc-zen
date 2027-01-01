@@ -73,6 +73,10 @@ class TipZenKeys {
   // True while a held-back key goes through the usual handling outside a
   // key event (from a timer): its output needs an async edit session.
   static bool OutputAsync();
+  // The usual handling of a key pressed while the voice was recognized, sent
+  // again after its text: the modifiers in `key_state` (GetKeyboardState()'s)
+  // become the ones of when it was pressed. Otherwise unchanged.
+  static void KeptKeyState(BYTE key_state[256]);
   // `context`: the focused one (may be null).
   static void OnTimer(TipTextService* text_service, ITfContext* context,
                       UINT_PTR timer);

@@ -41,7 +41,14 @@
 // time and the end of a recognition, and does what it returns (Effects).
 // Which keys they are (the settings, the modifiers) and the hold time are
 // the frontend's.
+//
+// T1: keys act in the order they were pressed. A key event that comes
+// while a recording is being recognized waits for its text: the frontend
+// keeps it (Keep()) and sends the kept events again, in order, after the
+// text (OnRecognized()), each as if it came then. So Enter commits the text
+// too, and the characters typed on come after it.
 
+#include <cstdint>
 #include <vector>
 
 namespace mozc {
@@ -91,9 +98,17 @@ class HoldKeys {
 
   Effects OnKey(Key key, bool release, const Context& context);
   Effects OnTimer(Timer timer, const Context& context);
-  // The recognition asked for by finish_voice has ended (the frontend
-  // inserts its text).
+  // The recognition asked for by finish_voice has ended: the frontend
+  // inserts its text, then sends the events it kept (T1) again.
   void OnRecognized();
+
+  // T1: whether a key event that comes now waits for the recognized text.
+  // A press does while a recording is being recognized; a release does if
+  // its press waited (a key pressed before goes on as usual). `id` tells
+  // the keys apart (the keycode).
+  bool Waits(uint32_t id, bool release) const;
+  // The frontend keeps an event that Waits().
+  void Keep(uint32_t id, bool release);
   // Drops what goes on with the voice key / the completion key (focus out,
   // reset).
   Effects CancelVoice();
@@ -128,6 +143,8 @@ class HoldKeys {
   Voice voice_ = Voice::kIdle;
   Completion completion_ = Completion::kIdle;
   bool peeking_ = false;
+  // The keys whose presses were kept (T1): their releases are kept too.
+  std::vector<uint32_t> kept_down_;
 };
 
 }  // namespace zen
