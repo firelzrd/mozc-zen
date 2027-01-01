@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -174,6 +175,34 @@ NumberUtil::NumberString::Style GetStyle(
   }
 }
 
+// Spaces and punctuation: they belong to the writing of any script.
+bool IsSpaceOrPunctuation(const char32_t c) {
+  return (c >= 0x20 && c <= 0x2F) || (c >= 0x3A && c <= 0x40) ||
+         (c >= 0x5B && c <= 0x60) || (c >= 0x7B && c <= 0x7E) ||
+         (c >= 0xA0 && c <= 0xBF) ||      // Latin-1 punctuation
+         (c >= 0x2000 && c <= 0x206F) ||  // General Punctuation
+         (c >= 0x3000 && c <= 0x303F) ||  // CJK Symbols and Punctuation
+         (c >= 0xFF01 && c <= 0xFF0F) || (c >= 0xFF1A && c <= 0xFF20) ||
+         (c >= 0xFF3B && c <= 0xFF40) || (c >= 0xFF5B && c <= 0xFF65) ||
+         (c >= 0xFFE0 && c <= 0xFFE6);
+}
+
+// The character form that a candidate's description tells ("ひらがな" and
+// so on): the script of all its characters, spaces and punctuation aside.
+// With a symbol such as "↑" or "☆" among them it is not of that script
+// only, which Util::GetScriptTypeWithoutSymbols() does not tell.
+Util::ScriptType CharacterFormOf(absl::string_view value) {
+  const Util::ScriptType type = Util::GetScriptTypeWithoutSymbols(value);
+  if (type == Util::UNKNOWN_SCRIPT) return type;
+  for (const char32_t c : Utf8AsChars32(value)) {
+    if (Util::GetScriptType(c) == Util::UNKNOWN_SCRIPT &&
+        !IsSpaceOrPunctuation(c)) {
+      return Util::UNKNOWN_SCRIPT;
+    }
+  }
+  return type;
+}
+
 }  // namespace
 
 // static
@@ -204,8 +233,7 @@ std::string VariantsRewriter::GetDescription(const PosMatcher pos_matcher,
 
   // Add Character form.
   if (description_type & CHARACTER_FORM) {
-    const Util::ScriptType type =
-        Util::GetScriptTypeWithoutSymbols(candidate.value);
+    const Util::ScriptType type = CharacterFormOf(candidate.value);
     switch (type) {
       case Util::HIRAGANA:
         character_form_message = kHiragana;

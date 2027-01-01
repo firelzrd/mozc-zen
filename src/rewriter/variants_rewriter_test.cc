@@ -1,4 +1,5 @@
 // Copyright 2010-2021, Google Inc.
+// Copyright 2026, Masahito Suzuki.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -65,6 +66,8 @@ using ::mozc::commands::Request;
 using ::mozc::config::CharacterFormManager;
 using ::mozc::config::Config;
 using ::mozc::dictionary::PosMatcher;
+using ::testing::HasSubstr;
+using ::testing::Not;
 
 class VariantsRewriterTest : public testing::TestWithTempUserProfile {
  protected:
@@ -402,6 +405,28 @@ TEST_F(VariantsRewriterTest, SetDescriptionForCandidate) {
     VariantsRewriter::SetDescriptionForCandidate(pos_matcher_, &candidate);
     // "カタカナ"
     EXPECT_EQ(candidate.description, VariantsRewriter::kKatakana);
+  }
+  {
+    // Punctuation does not change the character form.
+    converter::Candidate candidate;
+    candidate.value = "ありがとう！";
+    candidate.content_value = candidate.value;
+    candidate.content_key = "ありがとう！";
+    VariantsRewriter::SetDescriptionForCandidate(pos_matcher_, &candidate);
+    EXPECT_EQ(candidate.description, VariantsRewriter::kHiragana);
+  }
+  {
+    // A symbol among the kana: not hiragana only.
+    for (const char* value : {"↑や", "↑\xEF\xB8\x8Eや", "ひとの☆なまえ"}) {
+      converter::Candidate candidate;
+      candidate.value = value;
+      candidate.content_value = candidate.value;
+      candidate.content_key = "うえや";
+      VariantsRewriter::SetDescriptionForCandidate(pos_matcher_, &candidate);
+      EXPECT_THAT(candidate.description,
+                  Not(HasSubstr(VariantsRewriter::kHiragana)))
+          << value;
+    }
   }
   {
     converter::Candidate candidate;
